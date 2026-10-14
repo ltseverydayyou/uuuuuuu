@@ -6794,6 +6794,7 @@ end
 
 local SCRIPTBLOX_BASE = "https://scriptblox.com"
 local RSCRIPTS_BASE = "https://rscripts.net"
+local ROSCRIPTS_BASE = "https://roscripts.io"
 local HAXHELL_BASE = "https://haxhell.com"
 local IMAGE_CACHE_DIR = "DeltaCustom/ScriptHubImages"
 local MUSIC_CACHE_DIR = "DeltaCustom/DeltaMusic"
@@ -7445,6 +7446,22 @@ local function resolveRScriptsImage(d)
 	})
 end
 
+local function resolveRoScriptsImage(d)
+	if not d then
+		return nil
+	end
+	local url = normalizeImageUrl(d.image, ROSCRIPTS_BASE)
+	if url and isMeaningfulImageUrl(url) then
+		return url
+	end
+	local gameData = type(d.game) == "table" and d.game or nil
+	url = normalizeImageUrl(gameData and gameData.image, ROSCRIPTS_BASE)
+	if url and isMeaningfulImageUrl(url) then
+		return url
+	end
+	return nil
+end
+
 local function resolveHaxHellImage(d)
 	if not d then
 		return nil
@@ -7801,6 +7818,9 @@ end
 local function getRw(d)
 	if eng == "RScripts" then
 		return d.rawScript or d.scriptLink or d.raw or "", true
+	elseif eng == "RoScripts" then
+		local url = d.loadstring or d.rawUrl or ""
+		return url, type(url) == "string" and url:match("^https?://") ~= nil
 	elseif eng == "RobloxScripts" then
 		local source = d.script or ""
 		if source ~= "" then
@@ -7871,7 +7891,11 @@ local function getInfo(d)
 	local v = tostring(d.views or d.viewCount or stats.views or 0)
 	local l = tostring(d.likes or d.likeCount or stats.likes or 0)
 	local k = keyReq(d) and "Key" or "Keyless"
-	if eng == "RobloxScripts" and type(d.accessType) == "string" then
+	if eng == "RoScripts" then
+		if d.scriptType == "paid" then
+			k = "Paid"
+		end
+	elseif eng == "RobloxScripts" and type(d.accessType) == "string" then
 		local access = d.accessType:lower()
 		if access == "paid" then
 			k = "Paid"
@@ -7881,12 +7905,19 @@ local function getInfo(d)
 	elseif eng == "HaxHell" and flags.isPaid == true then
 		k = "Paid"
 	end
-	local s = eng == "RobloxScripts" and "Published" or (d.isPatched == true or flags.patched == true) and "Patched" or "Working"
+	local s = eng == "RobloxScripts" and "Published" or (d.isPatched == true or d.patched == true or flags.patched == true) and "Patched" or "Working"
 	local info = string.format("%s | Views %s | Likes %s | %s", k, v, l, s)
 	if eng == "RScripts" and d.discord and d.discord ~= "" then
 		info = info .. " | Discord"
 	elseif eng == "RobloxScripts" and d.author and d.author.verified == true then
 		info = info .. " | Verified"
+	elseif eng == "RoScripts" then
+		if d.verified == true or type(d.owner) == "table" and d.owner.verified == true then
+			info = info .. " | Verified"
+		end
+		if d.universal == true then
+			info = info .. " | Universal"
+		end
 	elseif eng == "HaxHell" then
 		local verified = flags.verified == true or type(d.author) == "table" and d.author.isScripterVerified == true
 		if verified then
@@ -7922,7 +7953,7 @@ local function mkCard(par, i, d)
 		placeId = d.game and d.game.gameId
 	elseif eng == "RScripts" then
 		placeId = d.game and (d.game.placeId or d.game.gameLink and d.game.gameLink:match("/games/(%d+)"))
-	elseif eng == "HaxHell" then
+	elseif eng == "HaxHell" or eng == "RoScripts" then
 		placeId = d.game and d.game.placeId or d.placeId
 	end
 	placeId = tonumber(placeId)
@@ -7932,6 +7963,8 @@ local function mkCard(par, i, d)
 		bgUrl = resolveScriptBloxImage(d)
 	elseif eng == "RScripts" then
 		bgUrl = resolveRScriptsImage(d)
+	elseif eng == "RoScripts" then
+		bgUrl = resolveRoScriptsImage(d)
 	elseif eng == "HaxHell" then
 		bgUrl = resolveHaxHellImage(d)
 	else
@@ -8074,12 +8107,10 @@ local function mkCard(par, i, d)
 	if cp then
 		cp.ZIndex = 3
 	end
-	local dc = eng == "RScripts"
-			and d.discord
-			and d.discord ~= ""
-			and setclipboard
-			and mkb(row, "Discord", Color3.fromRGB(28, 116, 224))
-		or nil
+	local extra = eng == "RScripts" and d.discord or eng == "RoScripts" and (d.marketplaceUrl or d.discordUrl)
+	local extraLabel = eng == "RoScripts" and d.marketplaceUrl and "Store" or "Discord"
+	local dc = type(extra) == "string" and extra ~= "" and setclipboard
+		and mkb(row, extraLabel, Color3.fromRGB(28, 116, 224)) or nil
 	if dc then
 		dc.ZIndex = 3
 	end
@@ -8129,7 +8160,9 @@ local function mkCard(par, i, d)
 		con(cp.MouseButton1Click:Connect(function()
 			pcall(function()
 				local src = rw
-				if rwIsUrl then
+				if eng == "RoScripts" and type(d.loadstring) == "string" and d.loadstring ~= "" then
+					src = "loadstring(game:HttpGet(" .. string.format("%q", d.loadstring) .. "))()"
+				elseif rwIsUrl then
 					local headers
 					if eng == "RScripts" then
 						headers = { Referer = RSCRIPTS_BASE }
@@ -8156,12 +8189,12 @@ local function mkCard(par, i, d)
 	if dc then
 		con(dc.MouseButton1Click:Connect(function()
 			pcall(function()
-				setclipboard(d.discord)
+				setclipboard(extra)
 			end)
 			dc.Text = "Copied"
 			task.delay(0.8, function()
 				if dc and dc.Parent then
-					dc.Text = "Discord"
+					dc.Text = extraLabel
 				end
 			end)
 		end))
@@ -8240,6 +8273,12 @@ local function fetch(q2, tr2, p2)
 		if requestQuery ~= "" then
 			u = u .. "&q=" .. enc
 		end
+	elseif eng == "RoScripts" then
+		if requestQuery == "" then
+			u = string.format("https://api.roscripts.io/v1/scripts?page=%d&max=20&sortBy=updatedAt&order=desc", p2)
+		else
+			u = string.format("https://api.roscripts.io/v1/scripts/search?q=%s&page=%d&max=20", enc, p2)
+		end
 	elseif eng == "RobloxScripts" then
 		p2 = math.min(p2, 200)
 		cur = p2
@@ -8281,6 +8320,13 @@ local function fetch(q2, tr2, p2)
 	if eng == "RScripts" then
 		arr = dec.scripts
 		maxp = math.max(dec.info and dec.info.maxPages or 1, 1)
+	elseif eng == "RoScripts" then
+		local result = dec.result or {}
+		local meta = dec.meta or {}
+		arr = type(result.scripts) == "table" and result.scripts or {}
+		local pages = tonumber(result.totalPages or meta.totalPages)
+		maxp = math.max(math.floor(pages or 1), 1)
+		cur = tonumber(result.page or meta.page) or p2
 	elseif eng == "RobloxScripts" then
 		arr = dec.data
 		local pg = dec.pagination or {}
@@ -8328,6 +8374,10 @@ con(engb.MouseButton1Click:Connect(function()
 		engb.BackgroundColor3 = Color3.fromRGB(45, 49, 58)
 		sbox.PlaceholderText = "Search for scripts (rscripts.net)"
 	elseif eng == "RScripts" then
+		eng = "RoScripts"
+		engb.BackgroundColor3 = Color3.fromRGB(45, 68, 62)
+		sbox.PlaceholderText = "Search for scripts (roscripts.io)"
+	elseif eng == "RoScripts" then
 		eng = "RobloxScripts"
 		engb.BackgroundColor3 = Color3.fromRGB(38, 52, 68)
 		sbox.PlaceholderText = "Search for scripts (robloxscripts.com)"

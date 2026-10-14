@@ -37,7 +37,7 @@ This repo exposes a TopbarPlus-style icon module through raw GitHub files.
 Load the root `Icon.luau` entrypoint:
 
 ```lua
-local Icon = loadstring(game:HttpGet("https://raw.githubusercontent.com/ltseverydayyou/uuuuuuu/refs/heads/main/Icon.luau"))()
+local Icon = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Icon.luau"))()
 ```
 
 The returned `Icon` object is the API used to create, style, align, group, and destroy topbar buttons.
@@ -45,7 +45,7 @@ The returned `Icon` object is the API used to create, style, align, group, and d
 ### Quick Start
 
 ```lua
-local Icon = loadstring(game:HttpGet("https://raw.githubusercontent.com/ltseverydayyou/uuuuuuu/refs/heads/main/Icon.luau"))()
+local Icon = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Icon.luau"))()
 
 local myIcon = Icon.new()
 	:setName("Demo")
@@ -314,7 +314,7 @@ Overflow:
 Example stress test:
 
 ```lua
-local Icon = loadstring(game:HttpGet("https://raw.githubusercontent.com/ltseverydayyou/uuuuuuu/refs/heads/main/Icon.luau"))()
+local Icon = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Icon.luau"))()
 
 for i = 1, 20 do
 	Icon.new()
@@ -437,7 +437,7 @@ Icon.modifyBaseTheme({
 Use the Classic theme file:
 
 ```lua
-local Classic = loadstring(game:HttpGet("https://raw.githubusercontent.com/ltseverydayyou/uuuuuuu/refs/heads/main/Topbar/Features/Themes/Classic.luau"))()
+local Classic = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Topbar/Features/Themes/Classic.luau"))()
 Icon.modifyBaseTheme(Classic)
 ```
 
@@ -877,7 +877,7 @@ Instance signals:
 Basic toggle:
 
 ```lua
-local Icon = loadstring(game:HttpGet("https://raw.githubusercontent.com/ltseverydayyou/uuuuuuu/refs/heads/main/Icon.luau"))()
+local Icon = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Icon.luau"))()
 
 local toggle = Icon.new()
 	:setName("Demo")
@@ -1067,7 +1067,7 @@ A simple, gamepad-friendly error prompt UI (title + message + buttons) with opti
 ```lua
 local Players = game:GetService("Players")
 
-local TrollErrorPrompt = loadstring(game:HttpGet("https://raw.githubusercontent.com/ltseverydayyou/uuuuuuu/refs/heads/main/ErrorPrompter.lua"))()
+local TrollErrorPrompt = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/ErrorPrompter.lua"))()
 
 local player = Players.LocalPlayer
 local pg = player:WaitForChild("PlayerGui")

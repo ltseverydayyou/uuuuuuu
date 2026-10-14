@@ -22,7 +22,7 @@ local __lt = (function()
 	end
 
 	local host = type(sh) == "table" and sh or (type(ge) == "table" and ge or nil)
-	local srUrl = "https://raw.githubusercontent.com/ltseverydayyou/ltseverydayyou.github.io/refs/heads/main/ServiceResolver.luau"
+	local srUrl = "https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/ServiceResolver.luau"
 
 	local geturl = function(url)
 		local ok, body = pcall(function()

@@ -92,8 +92,8 @@ local function loadRemoteModule(url, chunkName)
     return nil
 end
 
-local Resolver = loadRemoteModule("https://ltseverydayyou.github.io/ServiceResolver.luau", "@ServiceResolver.luau")
-local UIProtector = loadRemoteModule("https://ltseverydayyou.github.io/UIprotector.luau", "@UIprotector.luau")
+local Resolver = loadRemoteModule("https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/ServiceResolver.luau", "@ServiceResolver.luau")
+local UIProtector = loadRemoteModule("https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/UIprotector.luau", "@UIprotector.luau")
 local ref = cloneref and type(cloneref) == "function" and cloneref or function(v)
     return v
 end

@@ -12,7 +12,7 @@ local __lt = (function()
 	if type(loader) ~= "function" then
 		error("Service resolver loader unavailable");
 	end;
-	local resolver = loader(game:HttpGet("https://ltseverydayyou.github.io/ServiceResolver.luau"), "@ServiceResolver.luau");
+	local resolver = loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau");
 	if type(resolver) ~= "function" then
 		error("Service resolver failed to compile");
 	end;
@@ -40,7 +40,7 @@ local __NAUIProtector = (function()
 		return nil;
 	end;
 	local okSource, source = pcall(function()
-		return game:HttpGet("https://ltseverydayyou.github.io/UIprotector.luau");
+		return game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/UIprotector.luau");
 	end);
 	if not okSource or type(source) ~= "string" or source == "" then
 		return nil;
@@ -122,7 +122,7 @@ do
 	repeat
 		tries += 1;
 		local s, r = pcall(function()
-			return (loadstring(game:HttpGet("https://raw.githubusercontent.com/ltseverydayyou/Nameless-Admin/main/NamelessAdminNotifications.lua")))();
+			return (loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/Nameless-Admin/-/raw/main/NamelessAdminNotifications.lua")))();
 		end);
 		if s and type(r) == "table" and type(r.Notify) == "function" then
 			n = r;
@@ -407,7 +407,7 @@ task.defer(function()
 			local clickable = newBtn:FindFirstChildWhichIsA("GuiButton") or newBtn;
 			local function runNA()
 				pcall(function()
-					(loadstring(game:HttpGet("https://raw.githubusercontent.com/ltseverydayyou/Nameless-Admin/main/Source.lua")))();
+					(loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/Nameless-Admin/-/raw/main/Source.lua")))();
 				end);
 			end;
 			if clickable:IsA("GuiButton") then

@@ -1,4 +1,4 @@
-local BASE_URL = "https://raw.githubusercontent.com/ltseverydayyou/uuuuuuu/refs/heads/main/Topbar/";
+local BASE_URL = "https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Topbar/";
 local loader = rawget(_G, "__TopbarHttpLoader");
 if not loader then
 	loader = {

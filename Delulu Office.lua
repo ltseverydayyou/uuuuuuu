@@ -13,7 +13,7 @@ local __NAUIProtector = (function()
 		return nil;
 	end;
 	local okSource, source = pcall(function()
-		return game:HttpGet("https://ltseverydayyou.github.io/UIprotector.luau");
+		return game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/UIprotector.luau");
 	end);
 	if not okSource or type(source) ~= "string" or source == "" then
 		return nil;
@@ -155,7 +155,7 @@ local function resolver()
 		return nil
 	end
 	local ok, src = pcall(function()
-		return game:HttpGet("https://ltseverydayyou.github.io/ServiceResolver.luau")
+		return game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/ServiceResolver.luau")
 	end)
 	if not ok or type(src) ~= "string" then
 		return nil

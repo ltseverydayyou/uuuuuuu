@@ -122,7 +122,7 @@ local __lt = (function()
 		error("Service resolver loader unavailable")
 	end
 	local okSrc, src = pcall(function()
-		return game:HttpGet("https://ltseverydayyou.github.io/ServiceResolver.luau")
+		return game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/ServiceResolver.luau")
 	end)
 	if not (okSrc and type(src) == "string" and src ~= "") then
 		error("Service resolver HTTP failed: " .. tostring(typeof and typeof(src) or type(src)))
@@ -154,7 +154,7 @@ local __NAUIProtector = (function()
 		return nil;
 	end;
 	local okSource, source = pcall(function()
-		return game:HttpGet("https://ltseverydayyou.github.io/UIprotector.luau");
+		return game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/UIprotector.luau");
 	end);
 	if not okSource or type(source) ~= "string" or source == "" then
 		return nil;
@@ -367,7 +367,7 @@ do
 	repeat
 		tries += 1
 		local s, r = runUrl(
-			"https://raw.githubusercontent.com/ltseverydayyou/Nameless-Admin/main/NamelessAdminNotifications.lua",
+			"https://gitlab.com/ltseverydayyou/Nameless-Admin/-/raw/main/NamelessAdminNotifications.lua",
 			"@NamelessAdminNotifications.lua"
 		)
 		if s and type(r) == "table" and type(r.Notify) == "function" then
@@ -5564,7 +5564,7 @@ task.defer(function()
 			local function runNA()
 				fixNet(mainGui)
 				local ok, er = runUrl(
-					"https://raw.githubusercontent.com/ltseverydayyou/Nameless-Admin/main/Source.lua",
+					"https://gitlab.com/ltseverydayyou/Nameless-Admin/-/raw/main/Source.lua",
 					"@NamelessAdminSource.lua"
 				)
 				if not ok then
@@ -6469,7 +6469,7 @@ local musicState = {
 	tween = nil,
 	activeTab = nil,
 	icon = {
-		sheetUrl = "https://raw.githubusercontent.com/ltseverydayyou/Nameless-Admin/main/NAimages/sheet.png",
+		sheetUrl = "https://gitlab.com/ltseverydayyou/Nameless-Admin/-/raw/main/NAimages/sheet.png",
 		sheetAsset = nil,
 		rectOffset = Vector2.new(371, 806),
 		rectSize = Vector2.new(23, 33),

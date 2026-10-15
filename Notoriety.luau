@@ -29,7 +29,7 @@ if type(NState.ServiceResolver) ~= "table" then
 	end
 
 	local ResolverSource = game:HttpGet(
-		"https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/ServiceResolver.luau"
+		"https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"
 	)
 
 	local ResolverChunk, ResolverCompileError = Loader(
@@ -51,7 +51,7 @@ if type(NState.ServiceResolver) ~= "table" then
 	NState.Environment.__lt_service_resolver = NState.ServiceResolver
 end
 
-NState.UIProtectorURL = "https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/UIprotector.luau"
+NState.UIProtectorURL = "https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/UIprotector.luau"
 
 NState.loadUIProtector = function()
 	local Loader = loadstring

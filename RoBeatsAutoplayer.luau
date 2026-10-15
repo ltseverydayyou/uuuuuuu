@@ -22,7 +22,7 @@ local __lt = (function()
         error("Service resolver loader unavailable")
     end
 
-    local resolver = loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
+    local resolver = loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
     if type(resolver) ~= "function" then
         error("Service resolver failed to compile")
     end

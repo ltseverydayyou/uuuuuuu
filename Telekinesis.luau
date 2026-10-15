@@ -7,8 +7,8 @@ end
 local loader = loadstring or load
 assert(type(loader) == "function", "Telekinesis: loadstring/load unavailable")
 
-local SR = assert(loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau"))()
-local UIP = assert(loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/UIprotector.luau"), "@UIprotector.luau"))()
+local SR = assert(loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau"))()
+local UIP = assert(loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/UIprotector.luau"), "@UIprotector.luau"))()
 assert(type(SR) == "table" and type(SR.cs) == "function", "Telekinesis: ServiceResolver failed")
 assert(type(UIP) == "table" and type(UIP.protectUI) == "function", "Telekinesis: UIprotector failed")
 

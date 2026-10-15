@@ -11,7 +11,7 @@ if env.FNP_AutoPlayer and type(env.FNP_AutoPlayer.Destroy) == "function" then
     pcall(env.FNP_AutoPlayer.Destroy)
 end
 
-local SERVICE_RESOLVER_URL = "https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/ServiceResolver.luau"
+local SERVICE_RESOLVER_URL = "https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"
 local ServiceResolver = assert(loadstring(game:HttpGet(SERVICE_RESOLVER_URL)))()
 
 assert(type(ServiceResolver) == "table" and type(ServiceResolver.gs) == "function", "ServiceResolver failed to load")

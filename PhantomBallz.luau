@@ -73,7 +73,7 @@ local __lt = (function()
 	local loader = loadstring or load
 	if type(loader) == "function" then
 		local okSrc, src = pcall(function()
-			return game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/ServiceResolver.luau")
+			return game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau")
 		end)
 		if okSrc and type(src) == "string" and src ~= "" then
 			local okCompile, resolver = pcall(function()

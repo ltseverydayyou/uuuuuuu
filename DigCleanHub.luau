@@ -4,7 +4,7 @@ local cloneref = cloneref or function(value)
 	return value
 end
 
-local SR = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.github.io/-/raw/main/ServiceResolver.luau"))()
+local SR = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"))()
 
 local Players = SR.cs("Players", cloneref)
 local ReplicatedStorage = SR.cs("ReplicatedStorage", cloneref)

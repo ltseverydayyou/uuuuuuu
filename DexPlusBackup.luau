@@ -1101,49 +1101,23 @@ Main = (function()
 
 	Main.FetchRepoFile = function(path)
 		local branch = Main.GitRepoBranch or "main"
-		local apiUrl = ("https://api.github.com/repos/%s/contents/%s?ref=%s"):format(Main.GitRepoName, path, branch)
-		local base64Error
-		local apiError
-		local success, body = pcall(oldgame.HttpGet, game, apiUrl)
-		if success then
-			local ok, payload = pcall(service.HttpService.JSONDecode, service.HttpService, body)
-			if ok and type(payload) == "table" then
-				base64Error = nil
-				if payload.content and payload.encoding == "base64" then
-					local decodeSuccess, decoded = decodeBase64(payload.content)
-					if decodeSuccess then
-						return true, decoded
-					else
-						base64Error = decoded
-					end
-				end
-
-				if payload.download_url then
-					local rawSuccess, rawBody = pcall(oldgame.HttpGet, game, payload.download_url)
-					if rawSuccess then
-						return true, rawBody
-					else
-						apiError = tostring(rawBody)
-					end
-				end
-
-				if payload.message then
-					apiError = tostring(payload.message)
-				end
-			else
-				apiError = "Failed to decode GitHub metadata: "..tostring(payload)
+		local repo = Main.GitRepoName
+		local function encode(value)
+			return (tostring(value):gsub("[^%w%._~%-]", function(char)
+				return ("%%%02X"):format(char:byte())
+			end))
+		end
+		local rawUrl = ("https://gitlab.com/%s/-/raw/%s/%s"):format(repo, branch, path)
+		local apiUrl = ("https://gitlab.com/api/v4/projects/%s/repository/files/%s/raw?ref=%s"):format(encode(repo), encode(path), encode(branch))
+		local errors = {}
+		for _, endpoint in {{"raw", rawUrl}, {"api", apiUrl}} do
+			local ok, body = pcall(oldgame.HttpGet, game, endpoint[2])
+			if ok and type(body) == "string" and body ~= "" and not body:match("^%s*<") and not body:match("^%s*404[%s:]") then
+				return true, body
 			end
-		else
-			apiError = tostring(body)
+			errors[#errors + 1] = endpoint[1]..": "..(ok and "invalid response" or tostring(body))
 		end
-
-		local rawUrl = ("https://raw.githubusercontent.com/%s/%s/%s"):format(Main.GitRepoName, branch, path)
-		local rawSuccess, rawBody = pcall(oldgame.HttpGet, game, rawUrl)
-		if rawSuccess then
-			return true, rawBody
-		end
-
-		return false, tostring(rawBody or apiError or base64Error or body or ("Unknown error fetching "..path))
+		return false, table.concat(errors, " | ")
 	end
 
 	Main.LoadModule = function(name)

@@ -504,6 +504,147 @@ local function GetOffset(guiObject: GuiObject, point: Vector2): number
 	return (centerPoint - point).Magnitude
 end
 
+function BPX.EndDrag(point, cancel)
+	local drag = BPX.Drag
+	if not drag then
+		return
+	end
+	BPX.Drag = nil
+	if drag.conn then
+		drag.conn:Disconnect()
+		drag.conn = nil
+	end
+	if cancel then
+		drag.slot.NoClick = true
+	end
+	if not drag.active then
+		return
+	end
+	drag.slot:ResetDrag()
+	ScrollingFrame.ScrollingEnabled = drag.scroll
+	if not cancel and point and not BPX.Unloaded and drag.slot.Tool then
+		drag.slot:Drop(point.X, point.Y)
+	end
+	if not BPX.Unloaded then
+		AdjustHotbarFrames()
+		UpdateScrollingFrameCanvasSize()
+	end
+end
+
+function BPX.CancelDrag()
+	BPX.EndDrag(nil, true)
+end
+
+function BPX.PressInput(obj)
+	local drag = BPX.Drag
+	if not drag or obj == drag.input then
+		return
+	end
+	local kind = obj.UserInputType
+	local old = drag.input.UserInputType
+	if (kind == Enum.UserInputType.Touch and old == Enum.UserInputType.MouseButton1)
+		or (kind == Enum.UserInputType.MouseButton1 and old == Enum.UserInputType.Touch) then
+		BPX.CancelDrag()
+	end
+end
+
+function BPX.EndInput(obj)
+	local drag = BPX.Drag
+	if not drag then
+		return
+	end
+	local mouse = drag.input.UserInputType == Enum.UserInputType.MouseButton1
+	if obj ~= drag.input and not (mouse and obj.UserInputType == Enum.UserInputType.MouseButton1) then
+		return
+	end
+	local point = mouse and drag.last or Vector2.new(obj.Position.X, obj.Position.Y)
+	BPX.EndDrag(point, obj.UserInputState == Enum.UserInputState.Cancel)
+end
+
+function BPX.PressSlot(slot, obj)
+	local kind = obj.UserInputType
+	if kind ~= Enum.UserInputType.Touch and kind ~= Enum.UserInputType.MouseButton1 then
+		if not BPX.Drag then
+			slot.NoClick = false
+		end
+		return
+	end
+	if BPX.Drag and BPX.Drag.input.UserInputType == Enum.UserInputType.Touch
+		and kind == Enum.UserInputType.Touch then
+		if obj ~= BPX.Drag.input then
+			slot.NoClick = true
+		end
+		return
+	end
+	BPX.PressInput(obj)
+	slot.NoClick = false
+	if BPX.Unloaded or not slot.CanDrag or not slot.Tool or not BackpackScript.IsOpen
+		or not BackpackEnabled or not BackpackGui.Enabled or not MainFrame.Visible
+		or BPX.Confirm.Visible then
+		return
+	end
+	if BPX.Drag then
+		if BPX.Drag.input == obj then
+			return
+		end
+		BPX.CancelDrag()
+	end
+	local point = Vector2.new(obj.Position.X, obj.Position.Y)
+	local drag = { slot = slot, input = obj, first = point, last = point, time = os.clock() }
+	BPX.Drag = drag
+	drag.conn = obj:GetPropertyChangedSignal("UserInputState"):Connect(function()
+		if BPX.Drag == drag and (obj.UserInputState == Enum.UserInputState.End
+			or obj.UserInputState == Enum.UserInputState.Cancel) then
+			BPX.EndInput(obj)
+		end
+	end)
+end
+
+function BPX.MoveDrag(obj)
+	local drag = BPX.Drag
+	if not drag then
+		return
+	end
+	local kind = drag.input.UserInputType
+	if kind == Enum.UserInputType.Touch then
+		if obj ~= drag.input then
+			return
+		end
+	elseif obj.UserInputType ~= Enum.UserInputType.MouseMovement then
+		return
+	end
+	local point = Vector2.new(obj.Position.X, obj.Position.Y)
+	drag.last = point
+	local delta = point - drag.first
+	if not drag.active then
+		if delta.Magnitude < 8 then
+			return
+		end
+		if kind == Enum.UserInputType.Touch and drag.slot.Index > NumberOfHotbarSlots
+			and os.clock() - drag.time < 0.18 then
+			BPX.CancelDrag()
+			return
+		end
+		if not drag.slot.CanDrag or not drag.slot.Tool or not BackpackScript.IsOpen
+			or not BackpackEnabled or not BackpackGui.Enabled or not MainFrame.Visible
+			or BPX.Confirm.Visible then
+			BPX.CancelDrag()
+			return
+		end
+		drag.slot:BeginDrag()
+		drag.active = true
+		drag.slot.NoClick = true
+		drag.origin = drag.slot.Frame.Position
+		drag.scroll = ScrollingFrame.ScrollingEnabled
+		ScrollingFrame.ScrollingEnabled = false
+	end
+	local origin = drag.origin
+	drag.slot.Frame.Position = UDim2.new(
+		origin.X.Scale, origin.X.Offset + delta.X,
+		origin.Y.Scale, origin.Y.Offset + delta.Y
+	)
+end
+
 local function DisableActiveHopper(): ()
 	ActiveHopper:ToggleSelect()
 	SlotsByTool[ActiveHopper]:UpdateEquipView()
@@ -539,6 +680,8 @@ local function MakeSlot(parent: Instance, initIndex: number?): GuiObject
 	slot.Tool = nil :: any
 	slot.Index = index :: number
 	slot.Frame = nil :: any
+	slot.CanDrag = false
+	slot.NoClick = false
 
 	local SlotFrame: any = nil
 	local SlotScale: UIScale = nil
@@ -558,7 +701,7 @@ local function MakeSlot(parent: Instance, initIndex: number?): GuiObject
 
 	local function UpdateSlotFading(): ()
 		SlotFrame.SelectionImageObject = nil
-		SlotFrame.BackgroundTransparency = SlotFrame.Draggable and 0 or SLOT_LOCKED_TRANSPARENCY
+		SlotFrame.BackgroundTransparency = slot.CanDrag and 0 or SLOT_LOCKED_TRANSPARENCY
 	end
 
 
@@ -617,11 +760,8 @@ local function MakeSlot(parent: Instance, initIndex: number?): GuiObject
 		end)
 
 		local hotbarSlot: boolean = (self.Index <= NumberOfHotbarSlots)
-		local inventoryOpen: boolean = InventoryFrame.Visible
-
-		if (not hotbarSlot or inventoryOpen) and not UserInputService.VREnabled then
-			SlotFrame.Draggable = true
-		end
+		local inventoryOpen: boolean = BackpackScript.IsOpen
+		self.CanDrag = (not hotbarSlot or inventoryOpen) and not UserInputService.VREnabled
 
 		self:UpdateEquipView()
 
@@ -651,6 +791,9 @@ local function MakeSlot(parent: Instance, initIndex: number?): GuiObject
 
 
 	function slot:Clear(): ...any
+		if BPX.Drag and BPX.Drag.slot == self then
+			BPX.CancelDrag()
+		end
 		if not self.Tool then
 			return
 		end
@@ -667,7 +810,7 @@ local function MakeSlot(parent: Instance, initIndex: number?): GuiObject
 			ToolTip.Text = ""
 			ToolTip.Visible = false
 		end
-		SlotFrame.Draggable = false
+		self.CanDrag = false
 
 		self:UpdateEquipView(true)
 
@@ -715,6 +858,9 @@ local function MakeSlot(parent: Instance, initIndex: number?): GuiObject
 	end
 
 	function slot:Delete(): ...any
+		if BPX.Drag and BPX.Drag.slot == self then
+			BPX.CancelDrag()
+		end
 		SlotFrame:Destroy()
 		table.remove(Slots, self.Index)
 		local newSize: number = #Slots
@@ -756,9 +902,9 @@ local function MakeSlot(parent: Instance, initIndex: number?): GuiObject
 	function slot:SetClickability(on: boolean): ...any
 		if self.Tool then
 			if UserInputService.VREnabled then
-				SlotFrame.Draggable = false
+				self.CanDrag = false
 			else
-				SlotFrame.Draggable = not on
+				self.CanDrag = not on
 			end
 			UpdateSlotFading()
 		end
@@ -828,7 +974,12 @@ local function MakeSlot(parent: Instance, initIndex: number?): GuiObject
 	SlotScale.Scale = 1
 	SlotScale.Parent = SlotFrame
 	SlotFrame.MouseButton1Click:Connect(function(): ()
-		changeSlot(slot)
+		if not slot.NoClick and not next(Dragging) then
+			changeSlot(slot)
+		end
+	end)
+	SlotFrame.InputBegan:Connect(function(obj: InputObject): ()
+		BPX.PressSlot(slot, obj)
 	end)
 	local searchFrameCorner: UICorner = Instance.new("UICorner")
 	searchFrameCorner.Name = "Corner"
@@ -975,10 +1126,16 @@ local function MakeSlot(parent: Instance, initIndex: number?): GuiObject
 		local startPoint: UDim2 = SlotFrame.Position
 		local lastUpTime: number = 0
 		local startParent: any = nil
+		local dragView: any = nil
 
-		SlotFrame.DragBegin:Connect(function(dragPoint: UDim2): ()
+		function slot:BeginDrag()
 			Dragging[SlotFrame] = true
-			startPoint = dragPoint
+			startPoint = SlotFrame.Position
+			startParent = SlotFrame.Parent
+			dragView = {
+				frame = SlotFrame.ZIndex, icon = ToolIcon.ZIndex, name = ToolName.ZIndex,
+				parent = startParent.ZIndex, number = SlotNumber and SlotNumber.ZIndex,
+			}
 
 			SlotFrame.BorderSizePixel = 2
 			inventoryIcon:lock()
@@ -999,7 +1156,6 @@ local function MakeSlot(parent: Instance, initIndex: number?): GuiObject
 
 
 
-			startParent = SlotFrame.Parent
 			if startParent == UIGridFrame then
 				local newPosition: UDim2 = UDim2.new(
 					0,
@@ -1017,29 +1173,31 @@ local function MakeSlot(parent: Instance, initIndex: number?): GuiObject
 				FakeSlotFrame.BackgroundTransparency = 1
 				FakeSlotFrame.Parent = UIGridFrame
 			end
-		end)
+		end
 
-		SlotFrame.DragStopped:Connect(function(x: number, y: number): ()
+		function slot:ResetDrag()
+			if not Dragging[SlotFrame] then
+				return
+			end
 			if FakeSlotFrame then
 				FakeSlotFrame:Destroy()
+				FakeSlotFrame = nil
 			end
 
-			local now: number = os.clock()
-
-			SlotFrame.Position = startPoint
 			SlotFrame.Parent = startParent
+			SlotFrame.Position = startPoint
 
 			SlotFrame.BorderSizePixel = 0
 			inventoryIcon:unlock()
 
 
-			SlotFrame.ZIndex = 1
-			ToolIcon.ZIndex = 1
-			ToolName.ZIndex = 1
-			startParent.ZIndex = 1
+			SlotFrame.ZIndex = dragView.frame
+			ToolIcon.ZIndex = dragView.icon
+			ToolName.ZIndex = dragView.name
+			startParent.ZIndex = dragView.parent
 
 			if SlotNumber then
-				SlotNumber.ZIndex = 1
+				SlotNumber.ZIndex = dragView.number
 			end
 
 
@@ -1049,7 +1207,12 @@ local function MakeSlot(parent: Instance, initIndex: number?): GuiObject
 
 
 			Dragging[SlotFrame] = nil
+			startParent = nil
+			dragView = nil
+		end
 
+		function slot:Drop(x: number, y: number)
+			local now: number = os.clock()
 
 			if not slot.Tool then
 				return
@@ -1110,7 +1273,7 @@ local function MakeSlot(parent: Instance, initIndex: number?): GuiObject
 			end
 
 			lastUpTime = now
-		end)
+		end
 	end
 
 
@@ -1231,6 +1394,7 @@ local function OnChildRemoved(child: Instance): ()
 end
 
 local function OnCharacterAdded(character: Model): ()
+	BPX.CancelDrag()
 
 	for i: number = #Slots, 1, -1 do
 		local slot = Slots[i]
@@ -1271,6 +1435,7 @@ local function OnCharacterAdded(character: Model): ()
 end
 
 local function OnInputBegan(input: InputObject, isProcessed: boolean): ()
+	BPX.PressInput(input)
 	local ChatInputBarConfiguration =
 		TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration") :: ChatInputBarConfiguration
 
@@ -1302,41 +1467,14 @@ local function OnInputBegan(input: InputObject, isProcessed: boolean): ()
 	end
 end
 
-local function OnUISChanged(): ()
-
-	if UserInputService:GetLastInputType() == Enum.UserInputType.Touch then
-		for i: number = 1, NumberOfHotbarSlots do
-			Slots[i]:TurnNumber(false)
-		end
+local function OnUISChanged(kind: Enum.UserInputType?): ()
+	kind = kind or UserInputService:GetLastInputType()
+	local show = kind == Enum.UserInputType.Keyboard or MOUSE_INPUT_TYPES[kind] == true
+	if not show and kind ~= Enum.UserInputType.Touch and not GAMEPAD_INPUT_TYPES[kind] then
 		return
 	end
-
-
-	if UserInputService:GetLastInputType() == Enum.UserInputType.Keyboard then
-		for i: number = 1, NumberOfHotbarSlots do
-			Slots[i]:TurnNumber(true)
-		end
-		return
-	end
-
-
-	for _, mouse: any in pairs(MOUSE_INPUT_TYPES) do
-		if UserInputService:GetLastInputType() == mouse then
-			for i: number = 1, NumberOfHotbarSlots do
-				Slots[i]:TurnNumber(true)
-			end
-			return
-		end
-	end
-
-
-	for _, gamepad: any in pairs(GAMEPAD_INPUT_TYPES) do
-		if UserInputService:GetLastInputType() == gamepad then
-			for i: number = 1, NumberOfHotbarSlots do
-				Slots[i]:TurnNumber(false)
-			end
-			return
-		end
+	for i: number = 1, NumberOfHotbarSlots do
+		Slots[i]:TurnNumber(show)
 	end
 end
 
@@ -2102,6 +2240,7 @@ function BPX.Unload(): boolean
 	if BPX.Unloaded then
 		return true
 	end
+	BPX.CancelDrag()
 	BPX.Unloaded = true
 	BPX.Collapsed = false
 	BPX.InventoryAnimationId += 1
@@ -2584,6 +2723,7 @@ end
 
 
 BPX.TrackConnection(GuiService.MenuOpened:Connect(function(): ()
+	BPX.CancelDrag()
 	BackpackGui.Enabled = false
 	inventoryIcon:setEnabled(false)
 end))
@@ -2616,6 +2756,7 @@ do
 		if next(Dragging) then
 			return
 		end
+		BPX.CancelDrag()
 		local nowOpen: boolean = not BackpackScript.IsOpen
 		BackpackScript.IsOpen = nowOpen
 		BPX.AnimateInventory(nowOpen)
@@ -2677,6 +2818,9 @@ end
 do
 
 	BPX.TrackConnection(UserInputService.InputBegan:Connect(OnInputBegan))
+	BPX.TrackConnection(UserInputService.InputChanged:Connect(BPX.MoveDrag))
+	BPX.TrackConnection(UserInputService.InputEnded:Connect(BPX.EndInput))
+	BPX.TrackConnection(UserInputService.WindowFocusReleased:Connect(BPX.CancelDrag))
 
 
 	BPX.TrackConnection(UserInputService.TextBoxFocused:Connect(function(): ()
@@ -2715,6 +2859,9 @@ end
 
 
 function BackpackScript:SetBackpackEnabled(Enabled: boolean): ()
+	if not Enabled then
+		BPX.CancelDrag()
+	end
 	BackpackEnabled = Enabled
 end
 

@@ -29,12 +29,17 @@ function App:load(path)
     return fn()
 end
 
-function App:require(mod)
+function App:call(fn, ...)
     local prev = getthreadidentity and getthreadidentity()
-    if prev and setthreadidentity then pcall(setthreadidentity, 2) end
-    local ok, data = pcall(require, mod)
-    if prev and setthreadidentity then pcall(setthreadidentity, prev) end
-    return ok, data
+    if prev and prev ~= 2 and setthreadidentity then setthreadidentity(2) end
+    local out = table.pack(pcall(fn, ...))
+    if prev and prev ~= 2 and setthreadidentity then setthreadidentity(prev) end
+    if not out[1] then error(out[2], 0) end
+    return table.unpack(out, 2, out.n)
+end
+
+function App:require(mod)
+    return pcall(self.call, self, require, mod)
 end
 
 function App:flag(key, fallback)
@@ -93,7 +98,11 @@ function App:boot()
     local root = gethui and gethui() or Player:WaitForChild("PlayerGui", 10)
     assert(root, "No UI parent is available")
     local old = root:FindFirstChild("DuelingGroundsSession")
+    local legacy = false
     if old and old:IsA("BindableFunction") then
+        local ok, data = pcall(function() return old:Invoke("Status") end)
+        legacy = ok and type(data) == "table" and data.native and not data.camera
+            and (data.auto or (data.failures or 0) > 0)
         pcall(function() old:Invoke("Unload") end)
         old:Destroy()
     end
@@ -109,7 +118,7 @@ function App:boot()
             return { ready = S.ready, native = C.native, mode = S.mode, fighters = count,
                 attacks = S.stats.attacks, parries = S.stats.parries, dodges = S.stats.dodges,
                 failures = S.failures, auto = self:flag("AutoAttack", false),
-                master = self:flag("Master", true), recovery = S.recover > 0 }
+                master = self:flag("Master", true), recovery = S.recover > 0, camera = 2 }
         end
     end
     Gate.Parent = root
@@ -119,9 +128,7 @@ function App:boot()
     Req = folder:WaitForChild("Request", 10)
     C.updates = folder:WaitForChild("Update", 10)
     assert(Req and C.updates, "Combat remotes are still loading")
-    local ident = getthreadidentity and getthreadidentity()
-    if setthreadidentity then pcall(setthreadidentity, 2) end
-    local ok = pcall(function()
+    local ok = pcall(self.call, self, function()
         local mod = RS:FindFirstChild("GameManager")
         assert(mod, "GameManager is unavailable")
         local gm = require(mod)
@@ -129,9 +136,15 @@ function App:boot()
         C.lock = gm:GetController("TargetLockController")
         C.match = gm:GetController("MatchController")
         C.ping = gm:GetController("PingController")
-        assert(C.chars and C.chars:GetLocalCharacterHandler(), "Character is not ready")
+        local h = C.chars and C.chars:GetLocalCharacterHandler()
+        assert(h, "Character is not ready")
+        local stuck = legacy and h.OriginalModel:GetAttribute("InSafeZone")
+            and not C.lock.ForcedPlayerLock and C.lock.ForcedTargetLock
+        if stuck and C.lock.Target == stuck then
+            C.lock:SetForcedTargetLock(nil)
+            C.lock:SetTarget(nil)
+        end
     end)
-    if ident and setthreadidentity then pcall(setthreadidentity, ident) end
     C.native = ok
     C.desktop = Input.KeyboardEnabled and Input.MouseEnabled
     if not ok then
@@ -150,6 +163,14 @@ function App:boot()
     self:link(Player.CharacterAdded, function() self:bind() end)
     self:link(Player.CharacterRemoving, function() self:halt() self:bind(nil, true) end)
     if C.native then
+        self:link(C.lock.TargetChanged, function(root) self:syncLock(root) end)
+        local action = self:input("Lock")
+        if action then
+            self:link(action.Pressed, function()
+                S.manual = true
+                S.locked = nil
+            end)
+        end
         self:link(C.chars.LocalCharacterLoaded, function() self:bind() end)
         self:link(C.chars.CharacterLoaded, function(h)
             if h and h.OriginalModel then self:add(h.OriginalModel) end
@@ -211,7 +232,8 @@ function App:makeUI()
     tog(main, "PauseText", "Pause while typing", true)
     local target = tabs.Main:AddRightGroupbox("Target")
     tog(target, "AutoTarget", "Pick a target", true)
-    tog(target, "LockTarget", "Lock camera to target", true)
+    tog(target, "LockTarget", "Lock camera to target", true,
+        "Manual target changes keep camera control until you restart auto attack.")
     pick(target, "Priority", "Priority", { "Nearest", "Lowest Health", "Lowest Posture" }, "Nearest")
     slide(target, "PickRange", "Search distance", 90, 10, 180, 0, " studs")
     slide(target, "Stickiness", "Keep current target", 20, 0, 60, 0, "%")
@@ -274,6 +296,7 @@ function App:makeUI()
     UI.hud = lib:AddDraggableLabel("Ready")
     self:place()
     lib.Toggles.AutoAttack:OnChanged(function(value)
+        S.manual = false
         if not value then
             self:cancel()
             self:move(Vector3.zero)
@@ -289,7 +312,13 @@ function App:makeUI()
     lib.Toggles.Float:OnChanged(function(value) UI.float.Button.Visible = value end)
     lib.Toggles.HUD:OnChanged(function(value) UI.hud:SetVisible(value) end)
     lib.Toggles.LockTarget:OnChanged(function(value)
+        S.manual = false
         if not value then self:unlock() else self:lock(S.target) end
+    end)
+    lib.Toggles.AutoTarget:OnChanged(function()
+        self:unlock()
+        S.manual = false
+        self:setTarget(nil)
     end)
     local ok, err = pcall(function()
         UI.theme = self:load("addons/ThemeManager.lua")
@@ -335,7 +364,7 @@ end
 function App:handler(model)
     if not model or not model.Parent then return end
     if C.native then
-        return C.chars:GetCharacterHandler(model)
+        return self:call(C.chars.GetCharacterHandler, C.chars, model)
     end
     local vis = self:visual(model)
     local hum = vis and vis:FindFirstChildOfClass("Humanoid")
@@ -345,7 +374,7 @@ function App:handler(model)
 end
 
 function App:localH()
-    if C.native then return C.chars:GetLocalCharacterHandler() end
+    if C.native then return self:call(C.chars.GetLocalCharacterHandler, C.chars) end
     return self:handler(Player.Character)
 end
 
@@ -368,7 +397,7 @@ end
 function App:enemy(model)
     if not model or model == Player.Character or model:GetAttribute("UserId") == Player.UserId then return false end
     if C.match then
-        local ok, result = pcall(C.match.IsCharacterEnemyOfLocalPlayer, C.match, model)
+        local ok, result = pcall(self.call, self, C.match.IsCharacterEnemyOfLocalPlayer, C.match, model)
         if ok and result ~= nil then return result == true end
     end
     local own = Player.Character
@@ -386,7 +415,7 @@ function App:weapon(h)
     if os.clock() < (S.loadNext[name] or 0) then return end
     local defs
     if C.native and h.GetEquippedWeaponHandler then
-        local ok, handler = pcall(h.GetEquippedWeaponHandler, h)
+        local ok, handler = pcall(self.call, self, h.GetEquippedWeaponHandler, h)
         if ok and handler and handler.WeaponInfo then
             defs = handler.WeaponInfo.BasicAttackTypes
         end
@@ -579,6 +608,7 @@ function App:bind(_, clear)
     self:halt()
     self:drop(S.own)
     S.h = h
+    S.manual = false
     S.epoch += 1
     S.recover, S.recoverAt, S.stableAt = 0, 0, 0
     S.lastStun, S.counter, S.lastFoe, S.parryAt = nil, nil, nil, nil
@@ -666,7 +696,7 @@ end
 
 function App:pick(now)
     if not self:flag("AutoTarget", true) then
-        local root = C.lock and C.lock._Target
+        local root = C.lock and C.lock.Target
         for _, rec in S.foes do
             if rec.h.Root == root and self:valid(rec, self:flag("PickRange", 90)) then return rec end
         end
@@ -688,16 +718,34 @@ function App:pick(now)
     return best
 end
 
+function App:syncLock(root)
+    if C.lock and C.lock.Target ~= root then return end
+    if S.locked and root ~= S.locked then
+        local prev = S.locked
+        S.locked = nil
+        if not root and S.target and S.target.h.Root == prev
+            and not self:valid(S.target, self:flag("PickRange", 90)) then return end
+        S.manual = true
+    end
+end
+
 function App:unlock()
-    if not S.locked then return end
+    local root = S.locked
+    if not root then return end
+    S.locked = nil
     if C.lock then
-        C.lock:SetForcedTargetLock(nil)
-        if C.lock._Target == S.locked then C.lock:SetTarget(nil) end
+        if C.lock.ForcedPlayerLock or C.lock.ForcedTargetLock then return end
+        if C.lock.Target == root then
+            local ok, err = pcall(self.call, self, C.lock.SetTarget, C.lock, nil)
+            if not ok then
+                if C.lock.Target == root then S.locked = root end
+                error(err, 0)
+            end
+        end
     else
         local remote = Req and Req:FindFirstChild("SetTargetLock")
         if remote then remote:FireServer(nil) end
     end
-    S.locked = nil
 end
 
 function App:lock(rec)
@@ -706,15 +754,28 @@ function App:lock(rec)
         return
     end
     local root = rec.h.Root
-    if root == S.locked then return end
     if C.lock then
-        C.lock:SetForcedTargetLock(root)
-        C.lock:SetTarget(root)
+        self:syncLock(C.lock.Target)
+        if C.lock.ForcedPlayerLock or C.lock.ForcedTargetLock then
+            S.locked = nil
+            return
+        end
+        if not S.locked and C.lock.Target then S.manual = true end
+        if S.manual or root == S.locked then return end
+        local prev = S.locked
+        S.locked = root
+        local ok, err = pcall(self.call, self, C.lock.SetTarget, C.lock, root)
+        if not ok then
+            pcall(self.call, self, C.lock.SetTarget, C.lock, prev)
+            S.locked = prev
+            error(err, 0)
+        end
     else
+        if root == S.locked then return end
         local remote = Req:FindFirstChild("SetTargetLock")
         if remote then remote:FireServer(root) end
+        S.locked = root
     end
-    S.locked = root
 end
 
 function App:setTarget(rec)
@@ -725,19 +786,24 @@ function App:setTarget(rec)
     self:lock(rec)
 end
 
-function App:key(kind)
+function App:input(kind)
     local names = { Light = "LightAttackAction", Heavy = "HeavyAttackAction", Guard = "GuardAction",
-        Dodge = "DodgeAction", Ultimate = "UltimateAbility" }
-    local defaults = { Light = Enum.KeyCode.MouseLeftButton, Heavy = Enum.KeyCode.MouseRightButton,
-        Guard = Enum.KeyCode.F, Dodge = Enum.KeyCode.Q, Ultimate = Enum.KeyCode.R }
+        Dodge = "DodgeAction", Ultimate = "UltimateAbility", Lock = "LockToTarget" }
     local ctrls = RS:FindFirstChild("Controllers")
     local ctrl = ctrls and ctrls:FindFirstChild("PlayerInputController")
     local actions = ctrl and ctrl:FindFirstChild("InputActions")
     local ctx = actions and actions:FindFirstChild("CharacterGameplayContext")
     local eq = ctx and ctx:FindFirstChild("EquippedWeaponContext")
     local parent = kind == "Dodge" and ctx or eq
+    if kind == "Lock" then parent = actions and actions:FindFirstChild("CameraGameplayContext") end
     if kind == "Ultimate" then parent = eq and eq:FindFirstChild("UltimateAvailableContext") end
-    local action = parent and parent:FindFirstChild(names[kind])
+    return parent and parent:FindFirstChild(names[kind])
+end
+
+function App:key(kind)
+    local defaults = { Light = Enum.KeyCode.MouseLeftButton, Heavy = Enum.KeyCode.MouseRightButton,
+        Guard = Enum.KeyCode.F, Dodge = Enum.KeyCode.Q, Ultimate = Enum.KeyCode.R }
+    local action = self:input(kind)
     if action then
         for _, name in { "KeyboardBinding", "KeyboardBinding2" } do
             local bind = action:FindFirstChild(name)
@@ -750,6 +816,12 @@ function App:key(kind)
         end
     end
     return defaults[kind]
+end
+
+function App:held(kind)
+    local action = self:input(kind)
+    if action then return action:GetState() == true end
+    return Input:IsKeyDown(self:key(kind))
 end
 
 function App:send(key, down)
@@ -798,7 +870,7 @@ function App:cancel()
             local am = h.ActionManager
             if am and am._queuedActionType == "BasicAttack"
                 and (not S.queueData or am._queuedActionProperties == S.queueData) then
-                am:_clearQueuedAction()
+                self:call(am._clearQueuedAction, am)
             end
         end
     else
@@ -819,7 +891,7 @@ function App:releaseGuard()
             end
         end
         local block = h.ActionManager and h.ActionManager.BlockAction
-        if block and not Input:IsKeyDown(Enum.KeyCode.F) then block._wantsToRelease = true end
+        if block and not self:held("Guard") then block._wantsToRelease = true end
     else
         self:release("Guard")
     end
@@ -832,7 +904,7 @@ function App:parry(now)
     if not h or not h.EquippedWeapon then return false end
     if C.native then
         local am = h.ActionManager
-        if not am or am.BlockAction or not am:CanStartBlock() or not h._blockInputQueue then return false end
+        if not am or am.BlockAction or not self:call(am.CanStartBlock, am) or not h._blockInputQueue then return false end
         self:cancel()
         local item = { state = true }
         table.insert(h._blockInputQueue, item)
@@ -896,13 +968,13 @@ function App:dodge(rec, now)
     if C.native then
         local am = h and h.ActionManager
         if not am then return false end
-        if not am:CanStartDodge() and S.guardHeld and am.BlockAction
+        if not self:call(am.CanStartDodge, am) and S.guardHeld and am.BlockAction
             and am.BlockAction.CanCancel and (am._dodgeStamina or 0) >= 1 then
             local block = am.BlockAction
             self:releaseGuard()
-            if block._checkForRelease then block:_checkForRelease() end
+            if block._checkForRelease then self:call(block._checkForRelease, block) end
         end
-        if not am:CanStartDodge() then return false end
+        if not self:call(am.CanStartDodge, am) then return false end
     end
     local away = self:away(rec)
     local mode = self:flag("DodgeDir", "Smart")
@@ -925,7 +997,7 @@ function App:dodge(rec, now)
         local reverse = (h.TargetLock or h.AimingWithCamera) and cam
             and cam.CFrame:VectorToObjectSpace(dir).Z > 0.85 or false
         h._desiredDodge = nil
-        local action = am:SwitchToAction("Dodge", {
+        local action = self:call(am.SwitchToAction, am, "Dodge", {
             direction = dir, isReverse = reverse, dodgeStamina = am._dodgeStamina,
         })
         ok = action ~= nil
@@ -1209,7 +1281,7 @@ function App:queue(kind, rec, now)
         local action = kind == "Ultimate" and "Ultimate" or kind .. "Attack"
         local am = S.h.ActionManager
         if C.desktop and am and am.TryQueueBasicAttack then
-            ok = am:TryQueueBasicAttack(kind) == true
+            ok = self:call(am.TryQueueBasicAttack, am, kind) == true
             if ok then
                 S.queueData = am._queuedActionProperties
                 S.queuedInput = false
@@ -1411,7 +1483,7 @@ function App:step(dt)
     if now - S.lastPing >= 2 then
         S.lastPing = now
         if C.ping then
-            local ok, ping = pcall(C.ping.GetPing, C.ping)
+            local ok, ping = pcall(self.call, self, C.ping.GetPing, C.ping)
             if ok and type(ping) == "number" then S.ping = math.clamp(ping, 0, 0.4) end
         end
     end

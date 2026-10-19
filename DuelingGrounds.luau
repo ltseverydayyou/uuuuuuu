@@ -13,7 +13,7 @@ local S = {
     forceDir = Vector3.zero, forceEnd = 0, moveDir = Vector3.zero,
     side = 1, sideAt = 0, mode = "Ready", stats = { attacks = 0, parries = 0, dodges = 0 },
     lastPick = 0, lastNav = 0, lastBind = 0, lastHud = 0, lastPing = 0,
-    ping = 0, epoch = 0, failures = 0, los = {},
+    ping = 0, epoch = 0, failures = 0, los = {}, loadNext = {}, frame = 1 / 60,
 }
 local C = { native = false }
 local UI = {}
@@ -28,6 +28,14 @@ function App:load(path)
     return fn()
 end
 
+function App:require(mod)
+    local prev = getthreadidentity and getthreadidentity()
+    if prev and setthreadidentity then pcall(setthreadidentity, 2) end
+    local ok, data = pcall(require, mod)
+    if prev and setthreadidentity then pcall(setthreadidentity, prev) end
+    return ok, data
+end
+
 function App:flag(key, fallback)
     local obj = UI.lib and (UI.lib.Toggles[key] or UI.lib.Options[key])
     if obj and obj.Value ~= nil then
@@ -38,6 +46,7 @@ end
 
 function App:note(text)
     if UI.lib and not UI.lib.Unloaded then
+        if setthreadidentity then pcall(setthreadidentity, 8) end
         UI.lib:Notify({ Title = "Dueling Grounds", Description = text, Time = 4 })
     end
 end
@@ -67,6 +76,7 @@ function App:drop(list)
 end
 
 function App:fail(err)
+    if setthreadidentity then pcall(setthreadidentity, 8) end
     S.failures += 1
     warn("[Dueling Grounds] " .. tostring(err))
     if UI.lib and UI.lib.Toggles.Master then
@@ -122,6 +132,7 @@ function App:boot()
     end)
     if ident and setthreadidentity then pcall(setthreadidentity, ident) end
     C.native = ok
+    C.desktop = Input.KeyboardEnabled and Input.MouseEnabled
     if not ok then
         C.chars, C.lock, C.match, C.ping = nil, nil, nil, nil
         pcall(function() C.input = Instance.new("VirtualInputManager") end)
@@ -148,6 +159,7 @@ function App:boot()
         self:link(impact.OnClientEvent, function(_, data) self:impact(data) end)
     end
     self:link(Run.Heartbeat, function(dt) self:step(dt) end)
+    if setthreadidentity then pcall(setthreadidentity, 8) end
     self:link(UI.lib.ScreenGui.Destroying, function() self:cleanup() end)
     S.ready = true
     self:hud()
@@ -370,38 +382,59 @@ function App:weapon(h)
     if type(name) ~= "string" or name == "" then return end
     name = name:gsub("^%*", "")
     if S.weapons[name] then return S.weapons[name] end
-    local folder = RS:FindFirstChild("WeaponModulesShared")
-    local mod = folder and folder:FindFirstChild(name)
-    local defs = mod and mod:FindFirstChild("BasicAttackTypes")
-    if not defs then return end
-    local data = { byId = {}, byName = {}, light = nil, heavy = nil }
-    for _, child in defs:GetChildren() do
-        if child:IsA("ModuleScript") then
-            local ok, info = pcall(require, child)
-            if ok and type(info) == "table" and info.animation and info.impacts then
-                local id = info.animation.AnimationId:match("%d+")
-                local low = child.Name:lower()
-                local def = { name = child.Name, info = info, hits = {}, heavy = low:find("heavy", 1, true) ~= nil,
-                    ult = low:find("ultimate", 1, true) ~= nil }
-                for _, impact in info.impacts do
-                    if type(impact.markerTime) == "number" then
-                        table.insert(def.hits, impact)
-                        local details = impact.impactInfo
-                        if details and details.weight == "Heavy" then def.heavy = true end
-                    end
-                end
-                table.sort(def.hits, function(a, b) return a.markerTime < b.markerTime end)
-                if id and #def.hits > 0 then
-                    data.byId[id] = data.byId[id] or def
-                    data.byName[child.Name] = def
-                    if low:find("lightattack01", 1, true) then data.light = def end
-                    if low:find("heavyattack01", 1, true) then data.heavy = def end
-                end
+    if os.clock() < (S.loadNext[name] or 0) then return end
+    local defs
+    if C.native and h.GetEquippedWeaponHandler then
+        local ok, handler = pcall(h.GetEquippedWeaponHandler, h)
+        if ok and handler and handler.WeaponInfo then
+            defs = handler.WeaponInfo.BasicAttackTypes
+        end
+    end
+    local complete = true
+    if type(defs) ~= "table" then
+        local folder = RS:FindFirstChild("WeaponModulesShared")
+        local mod = folder and folder:FindFirstChild(name)
+        local child = mod and mod:FindFirstChild("BasicAttackTypes")
+        if not child then return end
+        defs = {}
+        for _, item in child:GetChildren() do
+            if item:IsA("ModuleScript") then
+                local ok, info = self:require(item)
+                if ok and type(info) == "table" then defs[item.Name] = info
+                else complete = false end
             end
         end
     end
-    S.weapons[name] = data
-    return data
+    local data = { byId = {}, byName = {}, light = nil, heavy = nil }
+    for key, info in defs do
+        if type(info) == "table" and info.animation and info.impacts then
+            local id = info.animation.AnimationId:match("%d+")
+            local low = tostring(key):lower()
+            local def = { name = tostring(key), info = info, hits = {}, heavy = low:find("heavy", 1, true) ~= nil,
+                ult = low:find("ultimate", 1, true) ~= nil }
+            for _, impact in info.impacts do
+                if type(impact.markerTime) == "number" then
+                    table.insert(def.hits, impact)
+                    local details = impact.impactInfo
+                    if details and details.weight == "Heavy" then def.heavy = true end
+                end
+            end
+            table.sort(def.hits, function(a, b) return a.markerTime < b.markerTime end)
+            if id and #def.hits > 0 then
+                data.byId[id] = data.byId[id] or def
+                data.byName[tostring(key)] = def
+                local plain = low:gsub("attack", "")
+                if plain:sub(-7) == "light01" then data.light = def end
+                if plain:sub(-7) == "heavy01" then data.heavy = def end
+                if def.ult then data.ultimate = def end
+            end
+        end
+    end
+    if next(data.byId) and complete then
+        S.weapons[name] = data
+        S.loadNext[name] = nil
+    else S.loadNext[name] = os.clock() + 0.5 end
+    if next(data.byId) then return data end
 end
 
 function App:endRun(rec, track)
@@ -417,6 +450,10 @@ function App:startRun(rec, track)
     local id = anim and anim.AnimationId:match("%d+")
     local map = rec.weapon
     local def = id and map and map.byId[id]
+    if not def then
+        rec.weapon = self:weapon(rec.h) or rec.weapon
+        def = id and rec.weapon and rec.weapon.byId[id]
+    end
     if not def and not self:flag("Unknown", false) then return end
     if not def and track.Priority.Value < Enum.AnimationPriority.Action.Value then return end
     if not def and os.clock() - (rec.unknownAt or 0) < 0.6 then return end
@@ -424,6 +461,9 @@ function App:startRun(rec, track)
     local run = { track = track, def = def, index = 1, cons = {}, born = os.clock(), due = 0 }
     rec.runs[track] = run
     self:link(track.Stopped, function() self:endRun(rec, track) end, run.cons)
+    if def and not self:paused() and self:valid(rec, self:flag("ThreatDist", 18)) then
+        self:cancel()
+    end
 end
 
 function App:animator(rec)
@@ -475,6 +515,9 @@ function App:add(model)
     self:animator(rec)
     self:guard(rec)
     self:link(model:GetAttributeChangedSignal("EquippedWeapon"), function()
+        rec.weapon = self:weapon(rec.h)
+    end, rec.cons)
+    self:link(h.EquippedWeaponChanged, function()
         rec.weapon = self:weapon(rec.h)
     end, rec.cons)
     self:link(model:GetAttributeChangedSignal("IsBlocking"), function() self:guard(rec) end, rec.cons)
@@ -725,16 +768,19 @@ function App:cancel()
     if C.native then
         if not h then return end
         if S.queued then
-            if h._desiredQueuedAction == S.queued then
+            if S.queuedInput and h._desiredQueuedAction == S.queued then
                 h._desiredQueuedAction, h._desiredQueuedActionDuration = nil, nil
             end
             local am = h.ActionManager
-            if am and am._queuedActionType == "BasicAttack" then am:_clearQueuedAction() end
+            if am and am._queuedActionType == "BasicAttack"
+                and (not S.queueData or am._queuedActionProperties == S.queueData) then
+                am:_clearQueuedAction()
+            end
         end
     else
         for _, kind in { "Light", "Heavy", "Ultimate" } do self:release(kind) end
     end
-    S.queued = nil
+    S.queued, S.queueData, S.queuedInput = nil, nil, nil
 end
 
 function App:releaseGuard()
@@ -969,7 +1015,7 @@ function App:defend(rec, heavy, ult, now)
 end
 
 function App:threats(now)
-    local chosen, soon, heavy, ult
+    local chosen, chosenRun, soon, heavy, ult
     local nearest = math.huge
     local lead = self:lead()
     for _, rec in S.foes do
@@ -989,16 +1035,16 @@ function App:threats(now)
                         local speed = math.abs(track.Speed)
                         if speed > 0.01 then
                             local left = hit and (hit.markerTime - track.TimePosition) / speed or 0.04
-                            while hit and left < -0.10 do
+                            while hit and (left < -0.10 or (run.acted == run.index and left < 0)) do
                                 run.index += 1
                                 run.due = 0
                                 hit = def.hits[run.index]
                                 left = hit and (hit.markerTime - track.TimePosition) / speed or math.huge
                             end
-                            if (hit or not def) and now >= run.due and self:threatens(rec, hit and hit.impactInfo, left) then
+                            if (hit or not def) and self:threatens(rec, hit and hit.impactInfo, left) then
                                 nearest = math.min(nearest, left)
-                                if left <= lead and (not soon or left < soon) then
-                                    chosen, soon, heavy, ult = rec, left, def and def.heavy, def and def.ult
+                                if now >= run.due and left <= lead and (not soon or left < soon) then
+                                    chosen, chosenRun, soon, heavy, ult = rec, run, left, def and def.heavy, def and def.ult
                                 end
                             end
                         end
@@ -1007,11 +1053,11 @@ function App:threats(now)
             end
         end
     end
-    if chosen then
-        self:defend(chosen, heavy, ult, now)
-        for _, run in chosen.runs do
-            if run.due <= now then run.due = now + 0.10 end
-        end
+    S.pending = chosen ~= nil
+    if chosen and self:defend(chosen, heavy, ult, now) then
+        chosenRun.acted = chosenRun.index
+        chosenRun.due = now + math.max(0.03, soon + 0.03)
+        S.pending = false
     end
     return nearest
 end
@@ -1029,6 +1075,7 @@ end
 function App:attackDef(kind)
     local data = self:weapon(S.h)
     if not data then return end
+    if kind == "Ultimate" then return data.ultimate end
     local am = S.h.ActionManager
     local name = am and (kind == "Heavy" and am._nextHeavyAttackName or am._nextLightAttackName)
     if name then
@@ -1041,13 +1088,27 @@ function App:attackDef(kind)
     return kind == "Heavy" and data.heavy or data.light
 end
 
+function App:commitTime(kind)
+    local def = self:attackDef(kind)
+    local info = def and def.info
+    local marks = info and info.timeMarkers
+    local speed = info and info.attackSpeedMultiplier or 1
+    speed = math.max(0.01, speed)
+    local duration = marks and (marks.canCancel or marks.complete)
+    if type(duration) ~= "number" then
+        duration = kind == "Heavy" and 1 or kind == "Ultimate" and 1.2 or 0.7
+    end
+    return duration / speed + self:lead() + math.clamp(S.frame, 1 / 240, 0.06)
+end
+
 function App:canAttack()
     local am = S.h and S.h.ActionManager
     if not am then return not C.native end
     if am.ExpectingServerOwnership or am.CurrentMiniStun or am.IsSwappingWeapon then return false end
     local action, block = am.CurrentAction, am.BlockAction
     if action and action.ActionType == "Stagger" then return false end
-    if action and not action.CanCancel and not action.CanChainBasicAttack then return false end
+    if action and not action.CanCancel and not action.CanChainBasicAttack
+        and not action.CanQueueBasicAttacks and not action.CanQueueActions then return false end
     if block and not block.CanCancel then return false end
     return not am._queuedActionType
 end
@@ -1058,9 +1119,19 @@ function App:queue(kind, rec, now)
     self:releaseGuard()
     if C.native then
         local action = kind == "Ultimate" and "Ultimate" or kind .. "Attack"
-        S.h._desiredQueuedAction = action
-        S.h._desiredQueuedActionDuration = 0.12
-        S.queued = action
+        local am = S.h.ActionManager
+        if C.desktop and am and am.TryQueueBasicAttack then
+            ok = am:TryQueueBasicAttack(kind) == true
+            if ok then
+                S.queueData = am._queuedActionProperties
+                S.queuedInput = false
+            end
+        else
+            S.h._desiredQueuedAction = action
+            S.h._desiredQueuedActionDuration = 0.12
+            S.queuedInput = true
+        end
+        if ok then S.queued = action end
     else
         ok = self:tap(kind)
     end
@@ -1086,6 +1157,8 @@ function App:offense(now, soon)
     if not self:valid(rec, self:flag("AtkRange", 10)) or not self:sight(rec, now) then return end
     if S.recover > 0 or now < S.busyEnd or now < S.nextAtk or self:danger(rec, now) then return end
     if soon < 0.24 or not self:canAttack() then return end
+    local action = S.h.ActionManager and S.h.ActionManager.CurrentAction
+    if soon < math.huge and action and not action.CanCancel then return end
     if not S.h.EquippedWeapon then return end
     if self:flag("AutoCrit", true) and now - (S.lastCrit or 0) > 0.45 then
         local critical = C.lock and C.lock.CriticalStrikeTarget or rec.h.Root
@@ -1109,7 +1182,8 @@ function App:offense(now, soon)
     if counterNow then
         kind = self:flag("CounterAtk", "Smart")
     elseif self:flag("AutoUlt", true) and (S.h.OriginalModel:GetAttribute("UltimateEnergy") or 0) >= 100
-        and not rec.guarding and soon > 0.8 and now - (S.lastUlt or 0) > 1.5 then
+        and not rec.guarding and soon > math.max(0.8, self:commitTime("Ultimate"))
+        and now - (S.lastUlt or 0) > 1.5 then
         if self:queue("Ultimate", rec, now) then S.lastUlt = now end
         return
     end
@@ -1118,10 +1192,8 @@ function App:offense(now, soon)
         local posture, max = rec.model:GetAttribute("Posture"), rec.model:GetAttribute("MaxPosture")
         local low = type(posture) == "number" and type(max) == "number" and posture < max * 0.3
         kind = (rec.guarding or low or counterNow) and "Heavy" or "Light"
-        local def = self:attackDef(kind)
-        local windup = def and def.hits[1].markerTime / (def.info.attackSpeedMultiplier or 1) or 0.35
-        if soon < windup + 0.15 then return end
     end
+    if soon < self:commitTime(kind) then return end
     if self:queue(kind, rec, now) and counterNow then S.counter = nil end
 end
 
@@ -1190,7 +1262,7 @@ function App:halt()
     self:move(Vector3.zero)
     self:unlock()
     S.target, S.counter = nil, nil
-    S.forceEnd, S.busyEnd = 0, 0
+    S.forceEnd, S.busyEnd, S.pending = 0, 0, false
 end
 
 function App:hud()
@@ -1226,12 +1298,14 @@ end
 
 function App:step(dt)
     local now = os.clock()
+    S.frame = S.frame * 0.85 + math.clamp(dt, 1 / 500, 0.1) * 0.15
     if now - S.lastBind >= 0.5 then
         S.lastBind = now
         self:bind()
         for model, rec in S.foes do
             if not model.Parent then self:remove(model) else
                 rec.h = self:handler(model) or rec.h
+                rec.weapon = self:weapon(rec.h) or rec.weapon
                 self:animator(rec)
             end
         end
@@ -1258,8 +1332,9 @@ function App:step(dt)
         end
         if S.guardHeld and now >= S.blockEnd then self:releaseGuard() end
         S.defTick = (S.defTick or 0) + dt
-        if S.defTick >= 0.025 then
-            S.defTick = 0
+        local interval = C.desktop and 1 / 120 or 0.025
+        if S.pending or S.defTick >= interval then
+            S.defTick %= interval
             local soon = self:threats(now)
             if not recovering then self:offense(now, soon) end
         end
@@ -1282,30 +1357,34 @@ end
 
 function App:cleanup()
     if not S.alive then return end
+    if setthreadidentity then pcall(setthreadidentity, 8) end
     S.alive, S.ready = false, false
-    self:halt()
+    pcall(self.halt, self)
     self:drop(S.cons)
     self:drop(S.own)
     for model in S.foes do self:remove(model) end
     for key in S.keys do self:send(key, false) end
     for key in S.tokens do S.tokens[key] += 1 end
     if C.input then C.input:Destroy() C.input = nil end
-    if UI.float and not UI.float.Destroyed then UI.float:Destroy() end
-    if UI.hud and not UI.hud.Destroyed then UI.hud:Destroy() end
+    if UI.float and not UI.float.Destroyed then pcall(UI.float.Destroy, UI.float) end
+    if UI.hud and not UI.hud.Destroyed then pcall(UI.hud.Destroy, UI.hud) end
     if Gate then Gate:Destroy() Gate = nil end
     table.clear(S.weapons)
+    table.clear(S.loadNext)
     table.clear(S.los)
     S.h, S.target, S.lastFoe, S.recoverFoe = nil, nil, nil, nil
 end
 
 function App:unload()
+    if setthreadidentity then pcall(setthreadidentity, 8) end
     self:cleanup()
     if UI.lib and not UI.lib.Unloaded then UI.lib:Unload() end
 end
 
 local ok, err = xpcall(function() App:boot() end, debug.traceback)
 if not ok then
-    App:unload()
+    if setthreadidentity then pcall(setthreadidentity, 8) end
+    pcall(App.unload, App)
     error("[Dueling Grounds] " .. tostring(err), 0)
 end
 return App

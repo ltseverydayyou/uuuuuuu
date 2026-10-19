@@ -14,6 +14,7 @@ local S = {
     side = 1, sideAt = 0, mode = "Ready", stats = { attacks = 0, parries = 0, dodges = 0 },
     lastPick = 0, lastNav = 0, lastBind = 0, lastHud = 0, lastPing = 0,
     ping = 0, epoch = 0, failures = 0, los = {}, loadNext = {}, frame = 1 / 60,
+    pressEnd = 0, evadeEnd = 0,
 }
 local C = { native = false }
 local UI = {}
@@ -411,7 +412,8 @@ function App:weapon(h)
             local id = info.animation.AnimationId:match("%d+")
             local low = tostring(key):lower()
             local def = { name = tostring(key), info = info, hits = {}, heavy = low:find("heavy", 1, true) ~= nil,
-                ult = low:find("ultimate", 1, true) ~= nil }
+                ult = low:find("ultimate", 1, true) ~= nil,
+                air = low:find("jump", 1, true) ~= nil or low:find("airattack", 1, true) ~= nil }
             for _, impact in info.impacts do
                 if type(impact.markerTime) == "number" then
                     table.insert(def.hits, impact)
@@ -444,8 +446,8 @@ function App:endRun(rec, track)
     rec.runs[track] = nil
 end
 
-function App:startRun(rec, track)
-    if not track or rec.runs[track] then return end
+function App:startRun(rec, track, seed)
+    if not track or (seed and rec.runs[track]) then return end
     local anim = track.Animation
     local id = anim and anim.AnimationId:match("%d+")
     local map = rec.weapon
@@ -458,11 +460,31 @@ function App:startRun(rec, track)
     if not def and track.Priority.Value < Enum.AnimationPriority.Action.Value then return end
     if not def and os.clock() - (rec.unknownAt or 0) < 0.6 then return end
     if not def then rec.unknownAt = os.clock() end
-    local run = { track = track, def = def, index = 1, cons = {}, born = os.clock(), due = 0 }
+    self:endRun(rec, track)
+    local now = os.clock()
+    if def then
+        rec.burst = now - (rec.attackAt or -math.huge) < 1.15 and (rec.burst or 1) + 1 or 1
+        rec.attackAt = now
+    end
+    local run = { track = track, def = def, index = 1, cons = {}, born = now, due = 0 }
     rec.runs[track] = run
-    self:link(track.Stopped, function() self:endRun(rec, track) end, run.cons)
+    self:link(track.Stopped, function()
+        if rec.runs[track] == run then self:endRun(rec, track) end
+    end, run.cons)
     if def and not self:paused() and self:valid(rec, self:flag("ThreatDist", 18)) then
         self:cancel()
+        local hit = def.hits[1]
+        local speed = math.abs(track.Speed)
+        local left = hit and speed > 0.01 and (hit.markerTime - track.TimePosition) / speed
+        if left and self:threatens(rec, hit.impactInfo, left, def.air) then
+            self:pressure(rec, now, run, left)
+            if left <= self:lead() and left >= -0.1 then
+                if self:defend(rec, def.heavy, def.ult, now, left) then
+                    run.acted = run.index
+                    run.due = now + math.max(0.03, left + 0.03)
+                else S.pending = true end
+            end
+        end
     end
 end
 
@@ -480,7 +502,7 @@ function App:animator(rec)
     rec.anim = anim
     if anim then
         rec.animCon = self:link(anim.AnimationPlayed, function(track) self:startRun(rec, track) end, rec.cons)
-        for _, track in anim:GetPlayingAnimationTracks() do self:startRun(rec, track) end
+        for _, track in anim:GetPlayingAnimationTracks() do self:startRun(rec, track, true) end
     end
 end
 
@@ -541,6 +563,7 @@ function App:remove(model)
     if S.counter and S.counter.rec == rec then S.counter = nil end
     if S.recoverFoe == rec then S.recoverFoe = nil end
     if S.lastFoe == rec then S.lastFoe = nil end
+    if S.pressFoe == rec then S.pressFoe, S.pressEnd = nil, 0 end
 end
 
 function App:scan()
@@ -560,6 +583,7 @@ function App:bind(_, clear)
     S.recover, S.recoverAt, S.stableAt = 0, 0, 0
     S.lastStun, S.counter, S.lastFoe, S.parryAt = nil, nil, nil, nil
     S.nextAtk, S.lastDodge, S.lastGuard = 0, 0, 0
+    S.pressEnd, S.evadeEnd, S.pressFoe = 0, 0, nil
     if not h then return end
     if h.Parried then
         self:link(h.Parried, function(...)
@@ -871,7 +895,14 @@ function App:dodge(rec, now)
     local h = S.h
     if C.native then
         local am = h and h.ActionManager
-        if not am or not am:CanStartDodge() then return false end
+        if not am then return false end
+        if not am:CanStartDodge() and S.guardHeld and am.BlockAction
+            and am.BlockAction.CanCancel and (am._dodgeStamina or 0) >= 1 then
+            local block = am.BlockAction
+            self:releaseGuard()
+            if block._checkForRelease then block:_checkForRelease() end
+        end
+        if not am:CanStartDodge() then return false end
     end
     local away = self:away(rec)
     local mode = self:flag("DodgeDir", "Smart")
@@ -879,7 +910,9 @@ function App:dodge(rec, now)
     if mode == "Side" then
         dir = Vector3.new(-away.Z, 0, away.X) * S.side
     elseif mode == "Smart" then
-        dir = (away * 0.65 + Vector3.new(-away.Z, 0, away.X) * S.side).Unit
+        local escape = now < S.pressEnd
+        dir = (away * (escape and 1.2 or 0.65)
+            + Vector3.new(-away.Z, 0, away.X) * S.side * (escape and 0.45 or 1)).Unit
     end
     dir = self:route(dir, rec, true)
     if dir.Magnitude < 0.01 then return false end
@@ -902,6 +935,9 @@ function App:dodge(rec, now)
     end
     if ok then
         S.lastDodge = now
+        S.evadeEnd = now + 0.5
+        S.pressEnd = math.max(S.pressEnd, now + 0.65)
+        S.pressFoe = rec or S.pressFoe
         S.forceDir, S.forceEnd = dir, now + self:flag("DodgeHold", 0.16)
         S.busyEnd = math.max(S.busyEnd, now + 0.28)
         S.stats.dodges += 1
@@ -979,14 +1015,53 @@ function App:lead()
     return math.clamp(lead, 0.02, 0.28)
 end
 
-function App:threatens(rec, info, remaining)
+function App:pressure(rec, now, run, remaining)
+    if run.noted then return end
+    run.noted = true
+    if (rec.burst or 0) >= 2 or (run.def and run.def.air) then
+        if now >= S.pressEnd or not S.pressFoe or self:dist(rec) <= self:dist(S.pressFoe) then
+            S.pressFoe = rec
+        end
+        S.pressEnd = math.max(S.pressEnd, now + math.clamp((remaining or 0) + 0.4, 0.65, 1.4))
+    end
+end
+
+function App:covered(now, remaining, guard)
+    local h = S.h
+    local am = h and h.ActionManager
+    if not h or not am then return false end
+    local action = am.CurrentAction
+    local left = math.max(remaining or 0, 0)
+    if h.IsDodging and action and action.ActionType == "Dodge" then
+        local time = action.ActionTime
+        if type(time) == "number" and time + left + S.frame < 0.3 then return true end
+    end
+    local block = am.BlockAction
+    if guard and self:flag("AutoParry", true) and h.IsBlocking and block
+        and not block._isReleasing and not block._wantsToRelease then
+        if S.guardHeld then S.blockEnd = math.max(S.blockEnd, now + left + 0.08) end
+        return true
+    end
+    return false
+end
+
+function App:threatens(rec, info, remaining, air)
     local root, other = S.h.Root, rec.h.Root
     local range = self:flag("ThreatDist", 18)
     local delta = root.Position - other.Position
-    if delta.Magnitude > range or math.abs(delta.Y) > 10 then return false end
+    if delta.Magnitude > range then return false end
+    local t = math.clamp(remaining, 0, 0.25)
+    local motion = ((root.AssemblyLinearVelocity or Vector3.zero)
+        - (other.AssemblyLinearVelocity or Vector3.zero)) * t
+    local projected = delta + motion
+    if air then
+        local flat = self:flat(projected)
+        return flat.Magnitude <= math.min(range, 12)
+            and (math.abs(projected.Y) <= 8 or math.abs(delta.Y) <= 6)
+    end
+    if math.min(math.abs(delta.Y), math.abs(projected.Y)) > 10 then return false end
     if info and typeof(info.hitboxSize) == "Vector3" and typeof(info.hitboxCFrame) == "CFrame" then
-        local t = math.clamp(remaining, 0, 0.18)
-        local point = root.Position + root.AssemblyLinearVelocity * t
+        local point = root.Position + motion
         local cf = other.CFrame * info.hitboxCFrame
         local rel = cf:PointToObjectSpace(point)
         local half = info.hitboxSize * 0.5 + Vector3.new(3, 3, 3)
@@ -998,17 +1073,29 @@ function App:threatens(rec, info, remaining)
     return flat.Magnitude < 4 or (flat.Magnitude > 0.01 and look.Magnitude > 0.01 and look.Unit:Dot(flat.Unit) > 0.05)
 end
 
-function App:defend(rec, heavy, ult, now)
+function App:defend(rec, heavy, ult, now, remaining)
     self:cancel()
+    if self:covered(now, remaining, false) then
+        S.busyEnd = math.max(S.busyEnd, now + math.max(remaining or 0, 0) + 0.08)
+        return true
+    end
     local mode = self:flag("DefMode", "Hybrid")
     local dodge = mode == "Dodge" or (ult and self:flag("DodgeUlt", true))
         or (mode == "Hybrid" and heavy and self:flag("DodgeHeavy", true)) or S.recover > 0
     local am = S.h and S.h.ActionManager
     if am and (am._blockStrength or 1) < 0.25 then dodge = true end
+    local model = S.h and S.h.OriginalModel
+    local posture = model and model:GetAttribute("Posture")
+    local max = model and model:GetAttribute("MaxPosture")
+    if type(posture) == "number" and type(max) == "number" and max > 0 and posture < max * 0.35 then
+        dodge = true
+    end
     local acted
-    if dodge then acted = self:dodge(rec, now) else acted = self:parry(now) end
+    if dodge then acted = self:dodge(rec, now)
+    else acted = self:covered(now, remaining, true) or self:parry(now) end
     if not acted then
-        if dodge then acted = self:parry(now) else acted = self:dodge(rec, now) end
+        if dodge then acted = self:covered(now, remaining, true) or self:parry(now)
+        else acted = self:dodge(rec, now) end
     end
     if acted then S.busyEnd = math.max(S.busyEnd, now + 0.18) end
     return acted
@@ -1041,8 +1128,9 @@ function App:threats(now)
                                 hit = def.hits[run.index]
                                 left = hit and (hit.markerTime - track.TimePosition) / speed or math.huge
                             end
-                            if (hit or not def) and self:threatens(rec, hit and hit.impactInfo, left) then
+                            if (hit or not def) and self:threatens(rec, hit and hit.impactInfo, left, def and def.air) then
                                 nearest = math.min(nearest, left)
+                                self:pressure(rec, now, run, left)
                                 if now >= run.due and left <= lead and (not soon or left < soon) then
                                     chosen, chosenRun, soon, heavy, ult = rec, run, left, def and def.heavy, def and def.ult
                                 end
@@ -1054,7 +1142,7 @@ function App:threats(now)
         end
     end
     S.pending = chosen ~= nil
-    if chosen and self:defend(chosen, heavy, ult, now) then
+    if chosen and self:defend(chosen, heavy, ult, now, soon) then
         chosenRun.acted = chosenRun.index
         chosenRun.due = now + math.max(0.03, soon + 0.03)
         S.pending = false
@@ -1158,6 +1246,12 @@ function App:offense(now, soon)
     if S.recover > 0 or now < S.busyEnd or now < S.nextAtk or self:danger(rec, now) then return end
     if soon < 0.24 or not self:canAttack() then return end
     local action = S.h.ActionManager and S.h.ActionManager.CurrentAction
+    if now < S.evadeEnd or (action and action.ActionType == "Dodge" and not action.IsCompleted) then return end
+    if now < S.pressEnd then
+        local counter = S.counter
+        if not counter or counter.rec ~= rec or counter.epoch ~= S.epoch
+            or now < counter.at or now > counter.untilAt then return end
+    end
     if soon < math.huge and action and not action.CanCancel then return end
     if not S.h.EquippedWeapon then return end
     if self:flag("AutoCrit", true) and now - (S.lastCrit or 0) > 0.45 then
@@ -1233,7 +1327,8 @@ function App:navigate(now)
         self:move(Vector3.zero)
         return
     end
-    local rec = S.recover > 0 and S.recoverFoe or S.target
+    local retreat = now < S.pressEnd or now < S.evadeEnd
+    local rec = S.recover > 0 and S.recoverFoe or (retreat and S.pressFoe) or S.target
     if not self:valid(rec, self:flag("PickRange", 90)) then self:move(Vector3.zero) return end
     local root, other = S.h.Root, rec.h.Root
     local delta = self:flat(other.Position - root.Position)
@@ -1241,11 +1336,12 @@ function App:navigate(now)
     local dist, toward = delta.Magnitude, delta.Unit
     local space = math.min(self:flag("Spacing", 7), self:flag("AtkRange", 10) - 1)
     if S.recover > 0 then space = self:flag("Retreat", 13) end
+    if retreat then space = math.max(space, self:flag("Retreat", 13)) end
     if self:danger(rec, now) then space = math.max(space, self:flag("AtkRange", 10) + 2) end
     local predict = self:flat(other.AssemblyLinearVelocity) * self:flag("Predict", 0.12)
     if predict.Magnitude > 4 then predict = predict.Unit * 4 end
     local dir
-    if dist > space + 1 then
+    if dist > space + 1 and not retreat then
         dir = self:flat(other.Position + predict - root.Position).Unit
     elseif dist < space - 1 then
         dir = -toward
@@ -1263,6 +1359,7 @@ function App:halt()
     self:unlock()
     S.target, S.counter = nil, nil
     S.forceEnd, S.busyEnd, S.pending = 0, 0, false
+    S.pressEnd, S.evadeEnd, S.pressFoe = 0, 0, nil
 end
 
 function App:hud()
@@ -1347,6 +1444,8 @@ function App:step(dt)
         if now - S.lastNav >= 0.1 then S.lastNav = now self:navigate(now) end
         if recovering then S.mode = "Recovering"
         elseif now < S.busyEnd then S.mode = "Defending"
+        elseif now < S.evadeEnd then S.mode = "Dodge recovery"
+        elseif now < S.pressEnd then S.mode = "Watching follow-ups"
         elseif S.target and self:danger(S.target, now) then S.mode = "Waiting out parry"
         elseif S.target then S.mode = "Fighting"
         elseif self:flag("AutoAttack", false) then S.mode = "Looking for target"

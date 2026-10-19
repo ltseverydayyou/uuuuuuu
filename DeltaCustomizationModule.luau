@@ -13,6 +13,34 @@ __dcm_boot.getLoader = function()
 	end
 	return nil
 end
+local __dcm_isDelta = false
+if type(identifyexecutor) == "function" then
+	local ok, name = pcall(identifyexecutor)
+	__dcm_isDelta = ok and type(name) == "string" and name:lower() == "delta"
+end
+if not __dcm_isDelta then
+	pcall(function()
+		local loader = __dcm_boot.getLoader()
+		if type(loader) ~= "function" then
+			return
+		end
+		local src = game:HttpGet("https://gitlab.com/ltseverydayyou/Nameless-Admin/-/raw/main/NamelessAdminNotifications.lua")
+		local chunk = loader(src, "@NamelessAdminNotifications.lua")
+		if type(chunk) ~= "function" then
+			return
+		end
+		local mod = chunk()
+		if type(mod) == "table" and type(mod.Notify) == "function" then
+			mod.Notify({
+				Title = "Delta Only",
+				Description = "This script ONLY supports Delta's UI.\nTo that ScriptBlox reviewer: testing a Delta customizer on another executor and whining 'doesn't work' is a reading problem, not a script problem.",
+				Duration = 9,
+			})
+		end
+	end)
+	return
+end
+
 __dcm_boot.hostGetfenv = type(__dcm_boot.hostEnv.getfenv) == "function" and __dcm_boot.hostEnv.getfenv or getfenv
 __dcm_boot.hostSetfenv = type(__dcm_boot.hostEnv.setfenv) == "function" and __dcm_boot.hostEnv.setfenv or setfenv
 __dcm_boot.debug = rawget(__dcm_boot.hostEnv, "debug") or debug
@@ -200,10 +228,6 @@ local function __NAProtectUI(gui, options)
 	end;
 	return nil;
 end;
-
-if (identifyexecutor()):lower() ~= "delta" then
-	return
-end
 
 local function dcmAlreadyLoaded()
 	if __dcm_env and __dcm_env.__DeltaCustomizationModuleLoaded then

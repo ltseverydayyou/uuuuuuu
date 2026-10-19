@@ -1,2411 +1,1311 @@
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-local CollectionService = game:GetService("CollectionService")
+local Players = cloneref and cloneref(game:GetService("Players")) or game:GetService("Players")
+local RS = cloneref and cloneref(game:GetService("ReplicatedStorage")) or game:GetService("ReplicatedStorage")
+local Run = cloneref and cloneref(game:GetService("RunService")) or game:GetService("RunService")
+local Tags = cloneref and cloneref(game:GetService("CollectionService")) or game:GetService("CollectionService")
+local Input = cloneref and cloneref(game:GetService("UserInputService")) or game:GetService("UserInputService")
+local Player = Players.LocalPlayer
+local App = {}
+local S = {
+    alive = true, ready = false, cons = {}, own = {}, foes = {}, weapons = {},
+    keys = {}, tokens = {}, target = nil, lastHit = 0, lastAtk = 0, nextAtk = 0,
+    blockEnd = 0, busyEnd = 0, recover = 0, recoverAt = 0, stableAt = 0,
+    lastDodge = 0, lastGuard = 0, lastEquip = 0, counter = nil, moving = false,
+    forceDir = Vector3.zero, forceEnd = 0, moveDir = Vector3.zero,
+    side = 1, sideAt = 0, mode = "Ready", stats = { attacks = 0, parries = 0, dodges = 0 },
+    lastPick = 0, lastNav = 0, lastBind = 0, lastHud = 0, lastPing = 0,
+    ping = 0, epoch = 0, failures = 0, los = {},
+}
+local C = { native = false }
+local UI = {}
+local Req
+local Gate
 
-local LocalPlayer = Players.LocalPlayer
-local Remotes = ReplicatedStorage:WaitForChild("Remotes")
-local PlayerCharacter = Remotes:WaitForChild("PlayerCharacter")
-
-local ENV = (type(getgenv) == "function" and getgenv()) or _G
-if ENV.DuelingAutoEverything and ENV.DuelingAutoEverything.Cleanup then
-    pcall(ENV.DuelingAutoEverything.Cleanup)
+function App:load(path)
+    local url = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/" .. path
+    local src = game:HttpGet(url)
+    local fn, err = loadstring(src, "Obsidian/" .. path)
+    assert(fn, err)
+    return fn()
 end
 
-local State = {
-    Alive = true,
-    Connections = {},
-    EnemyRecords = {},
-    CurrentTarget = nil,
-    CurrentTargetHandler = nil,
-    LastTargetRefresh = 0,
-    LastAttack = 0,
-    LastEquip = 0,
-    LastCritical = 0,
-    LastDebugToast = 0,
-    ForcedMoveUntil = 0,
-    ForcedMoveDirection = Vector3.zero,
-    MovementOverride = false,
-    BlockHoldUntil = 0,
-    ParryToken = 0,
-    AttackCounter = 0,
-    LocalHandler = nil,
-    LocalParryConnection = nil,
-    ImpactDefenseToken = 0,
-    DefenseBusyUntil = 0,
-    AntiParryUntil = 0,
-    AntiParryAttacker = nil,
-    AntiParryRetreatPoint = nil,
-    AntiParryToken = 0,
-    LastQueuedAttackAt = 0,
-    LastQueuedAttackTarget = nil,
-    LastParryStaggerAction = nil,
-    AntiParryActive = false,
-    AntiParryStartedAt = 0,
-    AntiParryHardStop = 0,
-    AntiParryReadySince = 0,
-    AntiParryPostureAtStart = nil,
-    AntiParryPostureMax = nil,
-    AntiParryLastDefense = 0,
-}
+function App:flag(key, fallback)
+    local obj = UI.lib and (UI.lib.Toggles[key] or UI.lib.Options[key])
+    if obj and obj.Value ~= nil then
+        return obj.Value
+    end
+    return fallback
+end
 
-local function disconnect(conn)
-    if conn then
-        pcall(function()
-            conn:Disconnect()
-        end)
+function App:note(text)
+    if UI.lib and not UI.lib.Unloaded then
+        UI.lib:Notify({ Title = "Dueling Grounds", Description = text, Time = 4 })
     end
 end
 
-local function keep(conn)
-    State.Connections[#State.Connections + 1] = conn
+function App:link(sig, fn, list)
+    if not sig or not sig.Connect then
+        return
+    end
+    local ident = 8
+    local conn = sig:Connect(function(...)
+        if not S.alive then return end
+        local prev = getthreadidentity and getthreadidentity()
+        if ident and setthreadidentity then pcall(setthreadidentity, ident) end
+        local ok, err = xpcall(fn, debug.traceback, ...)
+        if not ok then self:fail(err) end
+        if prev and setthreadidentity then pcall(setthreadidentity, prev) end
+    end)
+    table.insert(list or S.cons, conn)
     return conn
 end
 
-local Compat = {
-    External = false,
-    NativeControllers = false,
-    VirtualInput = nil,
-    PressedKeys = {},
-    KeyTokens = {},
-    HandlerCache = setmetatable({}, { __mode = "k" }),
-    WeaponInfoCache = {},
-    MovementKeys = {
-        W = false,
-        A = false,
-        S = false,
-        D = false,
-    },
-}
-
-local function cleanWeaponName(name)
-    if type(name) ~= "string" or name == "" then
-        return nil
+function App:drop(list)
+    for _, conn in list do
+        pcall(function() conn:Disconnect() end)
     end
-    if string.sub(name, 1, 1) == "*" then
-        name = string.sub(name, 2)
-    end
-    return name ~= "" and name or nil
+    table.clear(list)
 end
 
-local function externalVisualModel(model)
-    if not model then
-        return nil
+function App:fail(err)
+    S.failures += 1
+    warn("[Dueling Grounds] " .. tostring(err))
+    if UI.lib and UI.lib.Toggles.Master then
+        UI.lib.Toggles.Master:SetValue(false)
     end
+    self:halt()
+    if S.failures <= 2 then
+        self:note("Combat paused after an error. Check the console, then enable it again.")
+    end
+end
 
-    local uid = model:GetAttribute("UserId")
-    if model == LocalPlayer.Character or uid == LocalPlayer.UserId then
-        local camera = workspace.CurrentCamera
-        local subject = camera and camera.CameraSubject
-        local subjectModel = subject and subject:FindFirstAncestorWhichIsA("Model")
-        if subjectModel and subjectModel:IsDescendantOf(workspace) then
-            return subjectModel
-        end
-
-        local clientModel = workspace:FindFirstChild(model.Name .. "_Client")
-        if clientModel and clientModel:IsA("Model") then
-            return clientModel
+function App:boot()
+    local root = gethui and gethui() or Player:WaitForChild("PlayerGui", 10)
+    assert(root, "No UI parent is available")
+    local old = root:FindFirstChild("DuelingGroundsSession")
+    if old and old:IsA("BindableFunction") then
+        pcall(function() old:Invoke("Unload") end)
+        old:Destroy()
+    end
+    Gate = Instance.new("BindableFunction")
+    Gate.Name = "DuelingGroundsSession"
+    Gate.OnInvoke = function(cmd)
+        if cmd == "Unload" then
+            self:unload()
+            return true
+        elseif cmd == "Status" then
+            local count = 0
+            for _ in S.foes do count += 1 end
+            return { ready = S.ready, native = C.native, mode = S.mode, fighters = count,
+                attacks = S.stats.attacks, parries = S.stats.parries, dodges = S.stats.dodges,
+                failures = S.failures, auto = self:flag("AutoAttack", false),
+                master = self:flag("Master", true), recovery = S.recover > 0 }
         end
     end
+    Gate.Parent = root
+    local rems = RS:WaitForChild("Remotes", 10)
+    local folder = rems and rems:WaitForChild("PlayerCharacter", 10)
+    assert(folder, "Dueling Grounds combat remotes were not found")
+    Req = folder:WaitForChild("Request", 10)
+    C.updates = folder:WaitForChild("Update", 10)
+    assert(Req and C.updates, "Combat remotes are still loading")
+    local ident = getthreadidentity and getthreadidentity()
+    if setthreadidentity then pcall(setthreadidentity, 2) end
+    local ok = pcall(function()
+        local mod = RS:FindFirstChild("GameManager")
+        assert(mod, "GameManager is unavailable")
+        local gm = require(mod)
+        C.chars = gm:GetController("CharacterController")
+        C.lock = gm:GetController("TargetLockController")
+        C.match = gm:GetController("MatchController")
+        C.ping = gm:GetController("PingController")
+        assert(C.chars and C.chars:GetLocalCharacterHandler(), "Character is not ready")
+    end)
+    if ident and setthreadidentity then pcall(setthreadidentity, ident) end
+    C.native = ok
+    if not ok then
+        C.chars, C.lock, C.match, C.ping = nil, nil, nil, nil
+        pcall(function() C.input = Instance.new("VirtualInputManager") end)
+    end
+    UI.lib = self:load("Library.lua")
+    UI.lib.ShowCustomCursor = false
+    UI.lib.NotifyOnError = true
+    UI.lib:OnUnload(function() self:cleanup() end)
+    self:makeUI()
+    self:bind()
+    self:scan()
+    self:link(Tags:GetInstanceAddedSignal("CustomCharacter"), function(model) self:add(model) end)
+    self:link(Tags:GetInstanceRemovedSignal("CustomCharacter"), function(model) self:remove(model) end)
+    self:link(Player.CharacterAdded, function() self:bind() end)
+    self:link(Player.CharacterRemoving, function() self:halt() self:bind(nil, true) end)
+    if C.native then
+        self:link(C.chars.LocalCharacterLoaded, function() self:bind() end)
+        self:link(C.chars.CharacterLoaded, function(h)
+            if h and h.OriginalModel then self:add(h.OriginalModel) end
+        end)
+    end
+    local impact = C.updates:FindFirstChild("RegisterImpact")
+    if impact then
+        self:link(impact.OnClientEvent, function(_, data) self:impact(data) end)
+    end
+    self:link(Run.Heartbeat, function(dt) self:step(dt) end)
+    self:link(UI.lib.ScreenGui.Destroying, function() self:cleanup() end)
+    S.ready = true
+    self:hud()
+    self:note((C.native and "Native combat ready." or "Input compatibility mode ready.")
+        .. " Tap the floating Auto attack button when you want to fight.")
+end
 
+function App:makeUI()
+    local lib = UI.lib
+    local cam = workspace.CurrentCamera
+    local view = cam and cam.ViewportSize or Vector2.new(900, 600)
+    UI.win = lib:CreateWindow({
+        Title = "Dueling Grounds", Footer = "Combat assistant", Center = true,
+        AutoShow = true, Resizable = true, ShowCustomCursor = false,
+        Size = UDim2.fromOffset(math.min(720, view.X - 32), math.min(560, view.Y - 64)),
+        MobileButtonsSide = "Left", CornerRadius = 6,
+    })
+    UI.win:SetCornerRadius(6)
+    local tabs = {
+        Main = UI.win:AddTab("Main", "swords"),
+        Defense = UI.win:AddTab("Defense", "shield"),
+        Movement = UI.win:AddTab("Movement", "move"),
+        Settings = UI.win:AddTab("Settings", "settings"),
+    }
+    local function tog(box, key, text, value, tip)
+        return box:AddToggle(key, { Text = text, Default = value, Tooltip = tip })
+    end
+    local function slide(box, key, text, value, low, high, digits, suffix)
+        return box:AddSlider(key, { Text = text, Default = value, Min = low, Max = high,
+            Rounding = digits or 0, Suffix = suffix or "" })
+    end
+    local function pick(box, key, text, values, value)
+        return box:AddDropdown(key, { Text = text, Values = values, Default = value })
+    end
+    local main = tabs.Main:AddLeftGroupbox("Combat")
+    tog(main, "Master", "Combat enabled", true)
+    tog(main, "AutoAttack", "Auto attack", false,
+        "Starts attacks and automatic movement. Defense can stay enabled while this is off.")
+        :AddKeyPicker("FightKey", { Default = "G", Mode = "Toggle", SyncToggleState = true,
+            Text = "Auto attack" })
+    tog(main, "AutoEquip", "Equip weapon", true)
+    pick(main, "AttackMode", "Attack style", { "Smart", "Light", "Heavy", "Mixed" }, "Smart")
+    slide(main, "AtkRange", "Attack distance", 10, 3, 20, 1, " studs")
+    slide(main, "AtkGap", "Minimum attack gap", 0.15, 0.08, 0.6, 2, " s")
+    tog(main, "AutoUlt", "Use ultimate", true)
+    tog(main, "AutoCrit", "Use critical strike", true)
+    tog(main, "PauseSafe", "Pause in safe zones", true)
+    tog(main, "PauseText", "Pause while typing", true)
+    local target = tabs.Main:AddRightGroupbox("Target")
+    tog(target, "AutoTarget", "Pick a target", true)
+    tog(target, "LockTarget", "Lock camera to target", true)
+    pick(target, "Priority", "Priority", { "Nearest", "Lowest Health", "Lowest Posture" }, "Nearest")
+    slide(target, "PickRange", "Search distance", 90, 10, 180, 0, " studs")
+    slide(target, "Stickiness", "Keep current target", 20, 0, 60, 0, "%")
+    tog(target, "IgnoreSafe", "Skip safe zone players", true)
+    tog(target, "Sight", "Check line of sight", true)
+    UI.info = target:AddLabel("Target: none", true)
+    UI.detail = target:AddLabel("Ready", true)
+    local def = tabs.Defense:AddLeftGroupbox("Defense")
+    tog(def, "AutoParry", "Parry attacks", true)
+    tog(def, "AutoDodge", "Dodge attacks", true)
+    pick(def, "DefMode", "Defense style", { "Hybrid", "Parry", "Dodge" }, "Hybrid")
+    slide(def, "ThreatDist", "Threat distance", 18, 6, 32, 0, " studs")
+    slide(def, "Lead", "Parry timing lead", 85, 20, 220, 0, " ms")
+    tog(def, "PingLead", "Adjust timing for ping", true)
+    slide(def, "BlockHold", "Guard duration", 0.19, 0.10, 0.4, 2, " s")
+    tog(def, "Multi", "Watch nearby attackers", true)
+    tog(def, "DodgeHeavy", "Dodge heavy attacks", true)
+    tog(def, "DodgeUlt", "Dodge ultimates", true)
+    tog(def, "Impact", "React to incoming impacts", true)
+    tog(def, "Unknown", "Dodge unknown attack animations", false,
+        "Optional fallback. Some non-attack animations also use Action priority.")
+    local guard = tabs.Defense:AddRightGroupbox("Parry safety")
+    tog(guard, "AntiParry", "Avoid enemy parries", true)
+    slide(guard, "FreshGuard", "Fresh guard window", 0.28, 0.12, 0.5, 2, " s")
+    tog(guard, "Adapt", "Adapt after being parried", true)
+    slide(guard, "RecoverMax", "Recovery timeout", 2.5, 0.75, 5, 2, " s")
+    slide(guard, "PostureMin", "Posture before attacking", 75, 30, 100, 0, "%")
+    slide(guard, "Retreat", "Recovery spacing", 13, 6, 24, 0, " studs")
+    tog(guard, "Counter", "Counter after a successful parry", true)
+    pick(guard, "CounterAtk", "Counter attack", { "Smart", "Light", "Heavy" }, "Smart")
+    slide(guard, "CounterGap", "Counter delay", 0.04, 0, 0.3, 2, " s")
+    local move = tabs.Movement:AddLeftGroupbox("Footwork")
+    tog(move, "Chase", "Follow target", true)
+    tog(move, "Strafe", "Circle target", true)
+    slide(move, "Spacing", "Preferred distance", 7, 3, 16, 1, " studs")
+    slide(move, "Predict", "Movement prediction", 0.12, 0, 0.3, 2, " s")
+    tog(move, "AvoidEdge", "Avoid walls and ledges", true)
+    pick(move, "DodgeDir", "Dodge direction", { "Smart", "Away", "Side" }, "Smart")
+    slide(move, "DodgeHold", "Dodge movement hold", 0.16, 0.08, 0.3, 2, " s")
+    local status = tabs.Movement:AddRightGroupbox("Status")
+    UI.counts = status:AddLabel("No actions yet", true)
+    status:AddLabel("Dodges respect the game's stamina and cancel windows. Recovery stops attacks while you are stunned.", true)
+    local opts = tabs.Settings:AddLeftGroupbox("Controls")
+    tog(opts, "Float", "Floating attack button", true)
+    tog(opts, "HUD", "Floating status", true)
+    opts:AddLabel("Menu key"):AddKeyPicker("MenuKey", {
+        Default = "RightControl", NoUI = true, Text = "Menu key",
+    })
+    lib.ToggleKeybind = lib.Options.MenuKey
+    opts:AddButton("Reset floating controls", function() self:place() end)
+    opts:AddButton("Refresh fighters", function() self:scan() self:note("Fighter list refreshed.") end)
+    opts:AddButton("Unload", function() self:unload() end)
+    opts:AddLabel(C.native and "Native controllers connected." or "Using input compatibility mode.", true)
+    UI.float = lib:AddDraggableButton({ Text = "Auto attack: OFF", ExcludeScaling = true,
+        Callback = function()
+            if S.ready then
+                lib.Toggles.AutoAttack:SetValue(not lib.Toggles.AutoAttack.Value)
+            end
+        end })
+    UI.hud = lib:AddDraggableLabel("Ready")
+    self:place()
+    lib.Toggles.AutoAttack:OnChanged(function(value)
+        if not value then
+            self:cancel()
+            self:move(Vector3.zero)
+            self:setTarget(nil)
+            S.counter = nil
+        end
+        self:hud()
+    end)
+    lib.Toggles.Master:OnChanged(function(value)
+        if not value then self:halt() end
+        self:hud()
+    end)
+    lib.Toggles.Float:OnChanged(function(value) UI.float.Button.Visible = value end)
+    lib.Toggles.HUD:OnChanged(function(value) UI.hud:SetVisible(value) end)
+    lib.Toggles.LockTarget:OnChanged(function(value)
+        if not value then self:unlock() else self:lock(S.target) end
+    end)
+    local ok, err = pcall(function()
+        UI.theme = self:load("addons/ThemeManager.lua")
+        UI.save = self:load("addons/SaveManager.lua")
+        UI.theme:SetLibrary(lib)
+        UI.save:SetLibrary(lib)
+        UI.save:IgnoreThemeSettings()
+        UI.save:SetIgnoreIndexes({ "MenuKey", "FightKey", "AutoAttack" })
+        UI.theme:SetFolder("DuelingGrounds")
+        UI.save:SetFolder("DuelingGrounds/Combat")
+        UI.save:BuildConfigSection(tabs.Settings)
+        UI.theme:ApplyToTab(tabs.Settings)
+        UI.save:LoadAutoloadConfig()
+    end)
+    if not ok then
+        warn("[Dueling Grounds] Settings: " .. tostring(err))
+        opts:AddLabel("Settings could not load. Combat controls are still available.", true)
+    end
+    lib.Toggles.AutoAttack:SetValue(false)
+end
+
+function App:place()
+    if UI.float then
+        UI.float.Button.Position = UDim2.new(0, 18, 0.5, -22)
+    end
+    if UI.hud and UI.hud.Label then
+        UI.hud.Label.Position = UDim2.fromOffset(18, 60)
+    end
+end
+
+function App:visual(model)
+    if model == Player.Character or model:GetAttribute("UserId") == Player.UserId then
+        local cam = workspace.CurrentCamera
+        local sub = cam and cam.CameraSubject
+        local vis = sub and sub:FindFirstAncestorOfClass("Model")
+        if vis and vis:IsDescendantOf(workspace) then return vis end
+        local copy = workspace:FindFirstChild(model.Name .. "_Client")
+        if copy then return copy end
+    end
     return model
 end
 
-local function externalRoot(model)
-    local visual = externalVisualModel(model)
-    if not visual then
-        return nil
+function App:handler(model)
+    if not model or not model.Parent then return end
+    if C.native then
+        return C.chars:GetCharacterHandler(model)
     end
-    return visual:FindFirstChild("HumanoidRootPart") or visual.PrimaryPart
+    local vis = self:visual(model)
+    local hum = vis and vis:FindFirstChildOfClass("Humanoid")
+    return { OriginalModel = model, Root = vis and (vis:FindFirstChild("HumanoidRootPart") or vis.PrimaryPart),
+        Animator = hum and hum:FindFirstChildOfClass("Animator"), Humanoid = hum,
+        EquippedWeapon = model:GetAttribute("EquippedWeapon") }
 end
 
-local function externalAnimator(model)
-    local visual = externalVisualModel(model)
-    if not visual then
-        return nil
-    end
-    local humanoid = visual:FindFirstChildOfClass("Humanoid")
-    return humanoid and humanoid:FindFirstChildOfClass("Animator") or nil
+function App:localH()
+    if C.native then return C.chars:GetLocalCharacterHandler() end
+    return self:handler(Player.Character)
 end
 
-local function externalPlayer(model)
-    if not model then
-        return nil
-    end
-    local uid = model:GetAttribute("UserId")
-    if type(uid) == "number" then
-        return Players:GetPlayerByUserId(uid)
-    end
-    return nil
+function App:dead(model)
+    return not model or not model.Parent or model:GetAttribute("IsDead") == true
+        or (model:GetAttribute("Health") or 1) <= 0
 end
 
-local function getExternalWeaponInfo(weaponName)
-    weaponName = cleanWeaponName(weaponName)
-    if not weaponName then
-        return nil
+function App:paused()
+    local h = S.h
+    if not S.alive or not self:flag("Master", true) then return "Paused" end
+    if not h or not h.Root or not h.Root.Parent or self:dead(h.OriginalModel) then return "Waiting for character" end
+    if self:flag("PauseSafe", true) and (h.OriginalModel:GetAttribute("InSafeZone") or Player:GetAttribute("InSafeZone")) then
+        return "Safe zone"
     end
-
-    if Compat.WeaponInfoCache[weaponName] ~= nil then
-        return Compat.WeaponInfoCache[weaponName] or nil
-    end
-
-    local weaponModules = ReplicatedStorage:FindFirstChild("WeaponModulesShared")
-    local weaponModule = weaponModules and weaponModules:FindFirstChild(weaponName)
-    local attacksFolder = weaponModule and weaponModule:FindFirstChild("BasicAttackTypes")
-    if not attacksFolder then
-        Compat.WeaponInfoCache[weaponName] = false
-        return nil
-    end
-
-    local attacks = {}
-    if type(require) == "function" then
-        for _, child in ipairs(attacksFolder:GetChildren()) do
-            if child:IsA("ModuleScript") then
-                local ok, info = pcall(require, child)
-                if ok and type(info) == "table" then
-                    attacks[child.Name] = info
-                end
-            end
-        end
-    end
-
-    local wrapped = {
-        WeaponInfo = {
-            BasicAttackTypes = attacks,
-        },
-    }
-    Compat.WeaponInfoCache[weaponName] = wrapped
-    return wrapped
+    if self:flag("PauseText", true) and Input:GetFocusedTextBox() then return "Typing" end
+    if h.OriginalModel:GetAttribute("IgnoreInput") then return "Input disabled" end
 end
 
-local ExternalHandlerMethods = {}
-
-function ExternalHandlerMethods:GetEquippedWeaponHandler()
-    return getExternalWeaponInfo(self.OriginalModel and self.OriginalModel:GetAttribute("EquippedWeapon"))
+function App:enemy(model)
+    if not model or model == Player.Character or model:GetAttribute("UserId") == Player.UserId then return false end
+    if C.match then
+        local ok, result = pcall(C.match.IsCharacterEnemyOfLocalPlayer, C.match, model)
+        if ok and result ~= nil then return result == true end
+    end
+    local own = Player.Character
+    local team = own and own:GetAttribute("TeamGroup")
+    local theirs = model:GetAttribute("TeamGroup")
+    return not (team and theirs and team == theirs)
 end
 
-local function makeExternalHandler(model)
-    if not model then
-        return nil
-    end
-
-    local cached = Compat.HandlerCache[model]
-    if cached then
-        return cached
-    end
-
-    local handler = {
-        OriginalModel = model,
-        External = true,
-    }
-
-    setmetatable(handler, {
-        __index = function(self, key)
-            local method = ExternalHandlerMethods[key]
-            if method then
-                return method
-            end
-            if key == "Root" then
-                return externalRoot(model)
-            elseif key == "Animator" then
-                return externalAnimator(model)
-            elseif key == "Player" then
-                return externalPlayer(model)
-            elseif key == "EquippedWeapon" then
-                return cleanWeaponName(model:GetAttribute("EquippedWeapon"))
-            elseif key == "EquippedWeaponChanged" then
-                return model:GetAttributeChangedSignal("EquippedWeapon")
-            elseif key == "Destroyed" then
-                return model.Destroying
-            elseif key == "Parried" then
-                return model:GetAttributeChangedSignal("ParriedEvent")
-            end
-            return rawget(self, key)
-        end,
-    })
-
-    Compat.HandlerCache[model] = handler
-    return handler
-end
-
-local function getInputActionsRoot()
-    local controllers = ReplicatedStorage:FindFirstChild("Controllers")
-    local inputControllerModule = controllers and controllers:FindFirstChild("PlayerInputController")
-    return inputControllerModule and inputControllerModule:FindFirstChild("InputActions") or nil
-end
-
-local function getInputAction(kind)
-    local root = getInputActionsRoot()
-    if not root then
-        return nil
-    end
-
-    local character = root:FindFirstChild("CharacterGameplayContext")
-    local camera = root:FindFirstChild("CameraGameplayContext")
-    local equipped = character and character:FindFirstChild("EquippedWeaponContext")
-
-    if kind == "Light" then
-        return equipped and equipped:FindFirstChild("LightAttackAction")
-    elseif kind == "Heavy" then
-        return equipped and equipped:FindFirstChild("HeavyAttackAction")
-    elseif kind == "Guard" then
-        return equipped and equipped:FindFirstChild("GuardAction")
-    elseif kind == "Dodge" then
-        return character and character:FindFirstChild("DodgeAction")
-    elseif kind == "Ultimate" then
-        local ultimateContext = equipped and equipped:FindFirstChild("UltimateAvailableContext")
-        return ultimateContext and ultimateContext:FindFirstChild("UltimateAbility")
-    elseif kind == "Lock" then
-        return camera and camera:FindFirstChild("LockToTarget")
-    end
-
-    return nil
-end
-
-local DefaultActionKeys = {
-    Light = Enum.KeyCode.MouseLeftButton,
-    Heavy = Enum.KeyCode.MouseRightButton,
-    Guard = Enum.KeyCode.F,
-    Dodge = Enum.KeyCode.Q,
-    Ultimate = Enum.KeyCode.R,
-    Lock = Enum.KeyCode.T,
-}
-
-local function externalActionKey(kind)
-    local action = getInputAction(kind)
-    if action then
-        for _, bindingName in ipairs({ "KeyboardBinding", "KeyboardBinding2" }) do
-            local binding = action:FindFirstChild(bindingName)
-            if binding and binding:IsA("InputBinding") then
-                local bound = binding:GetAttribute("CustomBoundKeyCode")
-                if typeof(bound) ~= "EnumItem" then
-                    local ok, value = pcall(function()
-                        return binding.KeyCode
-                    end)
-                    if ok then
-                        bound = value
+function App:weapon(h)
+    if not h then return end
+    local name = h.EquippedWeapon or h.OriginalModel:GetAttribute("EquippedWeapon")
+    if type(name) ~= "string" or name == "" then return end
+    name = name:gsub("^%*", "")
+    if S.weapons[name] then return S.weapons[name] end
+    local folder = RS:FindFirstChild("WeaponModulesShared")
+    local mod = folder and folder:FindFirstChild(name)
+    local defs = mod and mod:FindFirstChild("BasicAttackTypes")
+    if not defs then return end
+    local data = { byId = {}, byName = {}, light = nil, heavy = nil }
+    for _, child in defs:GetChildren() do
+        if child:IsA("ModuleScript") then
+            local ok, info = pcall(require, child)
+            if ok and type(info) == "table" and info.animation and info.impacts then
+                local id = info.animation.AnimationId:match("%d+")
+                local low = child.Name:lower()
+                local def = { name = child.Name, info = info, hits = {}, heavy = low:find("heavy", 1, true) ~= nil,
+                    ult = low:find("ultimate", 1, true) ~= nil }
+                for _, impact in info.impacts do
+                    if type(impact.markerTime) == "number" then
+                        table.insert(def.hits, impact)
+                        local details = impact.impactInfo
+                        if details and details.weight == "Heavy" then def.heavy = true end
                     end
                 end
-                if typeof(bound) == "EnumItem"
-                    and bound ~= Enum.KeyCode.Unknown
-                    and bound ~= Enum.KeyCode.None
-                then
-                    return bound
+                table.sort(def.hits, function(a, b) return a.markerTime < b.markerTime end)
+                if id and #def.hits > 0 then
+                    data.byId[id] = data.byId[id] or def
+                    data.byName[child.Name] = def
+                    if low:find("lightattack01", 1, true) then data.light = def end
+                    if low:find("heavyattack01", 1, true) then data.heavy = def end
                 end
             end
         end
     end
-
-    return DefaultActionKeys[kind]
+    S.weapons[name] = data
+    return data
 end
 
-local function externalSendKey(keyCode, isDown)
-    if not Compat.VirtualInput or not keyCode then
-        return false
-    end
+function App:endRun(rec, track)
+    local run = rec.runs[track]
+    if not run then return end
+    self:drop(run.cons)
+    rec.runs[track] = nil
+end
 
+function App:startRun(rec, track)
+    if not track or rec.runs[track] then return end
+    local anim = track.Animation
+    local id = anim and anim.AnimationId:match("%d+")
+    local map = rec.weapon
+    local def = id and map and map.byId[id]
+    if not def and not self:flag("Unknown", false) then return end
+    if not def and track.Priority.Value < Enum.AnimationPriority.Action.Value then return end
+    if not def and os.clock() - (rec.unknownAt or 0) < 0.6 then return end
+    if not def then rec.unknownAt = os.clock() end
+    local run = { track = track, def = def, index = 1, cons = {}, born = os.clock(), due = 0 }
+    rec.runs[track] = run
+    self:link(track.Stopped, function() self:endRun(rec, track) end, run.cons)
+end
+
+function App:animator(rec)
+    local h = rec.h
+    local anim = h and h.Animator
+    if rec.anim == anim then return end
+    if rec.animCon then
+        rec.animCon:Disconnect()
+        local index = table.find(rec.cons, rec.animCon)
+        if index then table.remove(rec.cons, index) end
+        rec.animCon = nil
+    end
+    for track in rec.runs do self:endRun(rec, track) end
+    rec.anim = anim
+    if anim then
+        rec.animCon = self:link(anim.AnimationPlayed, function(track) self:startRun(rec, track) end, rec.cons)
+        for _, track in anim:GetPlayingAnimationTracks() do self:startRun(rec, track) end
+    end
+end
+
+function App:guard(rec)
+    local m, h = rec.model, rec.h
+    local on = m:GetAttribute("IsBlocking") or m:GetAttribute("ClientIsBlocking")
+        or (h and (h.IsParrying or h.IsBlocking)) or false
+    if on and not rec.guarding then
+        rec.guardAt = os.clock()
+        rec.danger = rec.guardAt + self:flag("FreshGuard", 0.28)
+        if S.target == rec and not self:paused() and self:flag("AntiParry", true) then
+            self:cancel()
+            local action = S.h and S.h.ActionManager and S.h.ActionManager.CurrentAction
+            if action and action.ActionType == "BasicAttack" and action.CanCancel then
+                self:dodge(rec, os.clock())
+            end
+        end
+    elseif not on and rec.guarding then
+        rec.openAt = os.clock()
+    end
+    rec.guarding = on
+end
+
+function App:add(model)
+    if not S.alive or S.foes[model] or not self:enemy(model) then return end
+    local h = self:handler(model)
+    if not h then return end
+    local rec = { model = model, h = h, cons = {}, runs = {}, guardAt = 0, danger = 0,
+        openAt = 0, risk = 0, riskAt = 0, guarding = false }
+    S.foes[model] = rec
+    rec.weapon = self:weapon(h)
+    self:animator(rec)
+    self:guard(rec)
+    self:link(model:GetAttributeChangedSignal("EquippedWeapon"), function()
+        rec.weapon = self:weapon(rec.h)
+    end, rec.cons)
+    self:link(model:GetAttributeChangedSignal("IsBlocking"), function() self:guard(rec) end, rec.cons)
+    self:link(model:GetAttributeChangedSignal("ClientIsBlocking"), function() self:guard(rec) end, rec.cons)
+    self:link(model:GetAttributeChangedSignal("ParriedEvent"), function()
+        if S.lastFoe == rec and os.clock() - S.lastAtk < 0.9 and self:dist(rec) < self:flag("AtkRange", 10) + 5 then
+            self:recover(rec)
+        end
+    end, rec.cons)
+    self:link(model.Destroying, function() self:remove(model) end, rec.cons)
+end
+
+function App:remove(model)
+    local rec = S.foes[model]
+    if not rec then return end
+    for track in rec.runs do self:endRun(rec, track) end
+    self:drop(rec.cons)
+    S.foes[model] = nil
+    S.los[model] = nil
+    if S.target == rec then self:setTarget(nil) end
+    if S.counter and S.counter.rec == rec then S.counter = nil end
+    if S.recoverFoe == rec then S.recoverFoe = nil end
+    if S.lastFoe == rec then S.lastFoe = nil end
+end
+
+function App:scan()
+    for _, model in Tags:GetTagged("CustomCharacter") do self:add(model) end
+end
+
+function App:bind(_, clear)
+    local h = not clear and self:localH() or nil
+    if h and S.h and h.OriginalModel == S.h.OriginalModel then
+        if not C.native then S.h = h end
+        return
+    end
+    self:halt()
+    self:drop(S.own)
+    S.h = h
+    S.epoch += 1
+    S.recover, S.recoverAt, S.stableAt = 0, 0, 0
+    S.lastStun, S.counter, S.lastFoe, S.parryAt = nil, nil, nil, nil
+    S.nextAtk, S.lastDodge, S.lastGuard = 0, 0, 0
+    if not h then return end
+    if h.Parried then
+        self:link(h.Parried, function(...)
+            S.stats.parries += 1
+            if not self:flag("Counter", true) then return end
+            local rec = S.target
+            for _, arg in { ... } do
+                if typeof(arg) == "Instance" and S.foes[arg] then rec = S.foes[arg] break end
+                if type(arg) == "table" and arg.OriginalModel and S.foes[arg.OriginalModel] then
+                    rec = S.foes[arg.OriginalModel] break
+                end
+            end
+            if rec then
+                local now = os.clock()
+                S.counter = { rec = rec, at = now + self:flag("CounterGap", 0.04), untilAt = now + 0.7, epoch = S.epoch }
+            end
+        end, S.own)
+    end
+    local am = h.ActionManager
+    if am then
+        self:link(am.ActionStarted, function(action)
+            if self:parryStun(action) then
+                S.lastStun = action
+                self:recover(S.lastFoe or S.target)
+            end
+        end, S.own)
+    end
+    self:link(h.OriginalModel:GetAttributeChangedSignal("Health"), function()
+        local hp = h.OriginalModel:GetAttribute("Health") or 0
+        if hp < (S.health or hp) then S.lastHit = os.clock() end
+        S.health = hp
+    end, S.own)
+    S.health = h.OriginalModel:GetAttribute("Health")
+end
+
+function App:dist(rec)
+    local a, b = S.h and S.h.Root, rec and rec.h and rec.h.Root
+    if not a or not b then return math.huge end
+    return (a.Position - b.Position).Magnitude
+end
+
+function App:valid(rec, range)
+    if not rec or not S.foes[rec.model] or self:dead(rec.model) or not self:enemy(rec.model) then return false end
+    if rec.model:GetAttribute("IsUntargetable") then return false end
+    if self:flag("IgnoreSafe", true) and rec.model:GetAttribute("InSafeZone") then return false end
+    local root = rec.h and rec.h.Root
+    if not root or not root:IsDescendantOf(workspace) then return false end
+    return self:dist(rec) <= range and math.abs(root.Position.Y - S.h.Root.Position.Y) < 14
+end
+
+function App:rays()
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.RespectCanCollide = true
+    local list = {}
+    if S.h then
+        table.insert(list, S.h.OriginalModel)
+        table.insert(list, S.h.Root:FindFirstAncestorOfClass("Model"))
+    end
+    for model, rec in S.foes do
+        table.insert(list, model)
+        local root = rec.h and rec.h.Root
+        local vis = root and root:FindFirstAncestorOfClass("Model")
+        if vis and vis ~= model then table.insert(list, vis) end
+    end
+    params.FilterDescendantsInstances = list
+    return params
+end
+
+function App:sight(rec, now)
+    if not self:flag("Sight", true) then return true end
+    local old = S.los[rec.model]
+    if old and now - old.at < 0.2 then return old.ok end
+    local root = S.h.Root
+    local dest = rec.h.Root.Position - root.Position
+    local ok = workspace:Raycast(root.Position, dest, self:rays()) == nil
+    S.los[rec.model] = { at = now, ok = ok }
+    return ok
+end
+
+function App:pick(now)
+    if not self:flag("AutoTarget", true) then
+        local root = C.lock and C.lock._Target
+        for _, rec in S.foes do
+            if rec.h.Root == root and self:valid(rec, self:flag("PickRange", 90)) then return rec end
+        end
+        return
+    end
+    local best, value
+    local mode = self:flag("Priority", "Nearest")
+    local range = self:flag("PickRange", 90)
+    for _, rec in S.foes do
+        if self:valid(rec, range) and self:sight(rec, now) then
+            local dist = self:dist(rec)
+            local score = dist
+            if mode == "Lowest Health" then score = (rec.model:GetAttribute("Health") or 1100) + dist * 0.1 end
+            if mode == "Lowest Posture" then score = (rec.model:GetAttribute("Posture") or 125) + dist * 0.1 end
+            if rec == S.target then score *= 1 - self:flag("Stickiness", 20) / 100 end
+            if not value or score < value then best, value = rec, score end
+        end
+    end
+    return best
+end
+
+function App:unlock()
+    if not S.locked then return end
+    if C.lock then
+        C.lock:SetForcedTargetLock(nil)
+        if C.lock._Target == S.locked then C.lock:SetTarget(nil) end
+    else
+        local remote = Req and Req:FindFirstChild("SetTargetLock")
+        if remote then remote:FireServer(nil) end
+    end
+    S.locked = nil
+end
+
+function App:lock(rec)
+    if not rec or not self:flag("LockTarget", true) or not self:flag("AutoTarget", true) then
+        self:unlock()
+        return
+    end
+    local root = rec.h.Root
+    if root == S.locked then return end
+    if C.lock then
+        C.lock:SetForcedTargetLock(root)
+        C.lock:SetTarget(root)
+    else
+        local remote = Req:FindFirstChild("SetTargetLock")
+        if remote then remote:FireServer(root) end
+    end
+    S.locked = root
+end
+
+function App:setTarget(rec)
+    if rec == S.target then return end
+    self:cancel()
+    S.target = rec
+    S.counter = nil
+    self:lock(rec)
+end
+
+function App:key(kind)
+    local names = { Light = "LightAttackAction", Heavy = "HeavyAttackAction", Guard = "GuardAction",
+        Dodge = "DodgeAction", Ultimate = "UltimateAbility" }
+    local defaults = { Light = Enum.KeyCode.MouseLeftButton, Heavy = Enum.KeyCode.MouseRightButton,
+        Guard = Enum.KeyCode.F, Dodge = Enum.KeyCode.Q, Ultimate = Enum.KeyCode.R }
+    local ctrls = RS:FindFirstChild("Controllers")
+    local ctrl = ctrls and ctrls:FindFirstChild("PlayerInputController")
+    local actions = ctrl and ctrl:FindFirstChild("InputActions")
+    local ctx = actions and actions:FindFirstChild("CharacterGameplayContext")
+    local eq = ctx and ctx:FindFirstChild("EquippedWeaponContext")
+    local parent = kind == "Dodge" and ctx or eq
+    if kind == "Ultimate" then parent = eq and eq:FindFirstChild("UltimateAvailableContext") end
+    local action = parent and parent:FindFirstChild(names[kind])
+    if action then
+        for _, name in { "KeyboardBinding", "KeyboardBinding2" } do
+            local bind = action:FindFirstChild(name)
+            if bind and bind:IsA("InputBinding") then
+                local key = bind:GetAttribute("CustomBoundKeyCode") or bind.KeyCode
+                if typeof(key) == "EnumItem" and key ~= Enum.KeyCode.Unknown and key ~= Enum.KeyCode.None then
+                    return key
+                end
+            end
+        end
+    end
+    return defaults[kind]
+end
+
+function App:send(key, down)
+    if not C.input or not key then return false end
+    if down and S.keys[key] then return true end
+    if not down and not S.keys[key] then return true end
     local ok = pcall(function()
-        if keyCode == Enum.KeyCode.MouseLeftButton
-            or keyCode == Enum.KeyCode.MouseRightButton
-            or keyCode == Enum.KeyCode.MouseMiddleButton
-        then
-            local camera = workspace.CurrentCamera
-            local size = camera and camera.ViewportSize or Vector2.new(800, 600)
-            local button = keyCode == Enum.KeyCode.MouseLeftButton and 0
-                or keyCode == Enum.KeyCode.MouseRightButton and 1
-                or 2
-            Compat.VirtualInput:SendMouseButtonEvent(
-                math.floor(size.X * 0.5),
-                math.floor(size.Y * 0.5),
-                button,
-                isDown,
-                game,
-                0
-            )
+        if key == Enum.KeyCode.MouseLeftButton or key == Enum.KeyCode.MouseRightButton then
+            local cam = workspace.CurrentCamera
+            local view = cam and cam.ViewportSize or Vector2.new(800, 600)
+            C.input:SendMouseButtonEvent(view.X * 0.5, view.Y * 0.5,
+                key == Enum.KeyCode.MouseLeftButton and 0 or 1, down, game, 0)
         else
-            Compat.VirtualInput:SendKeyEvent(isDown, keyCode, false, game)
+            C.input:SendKeyEvent(down, key, false, game)
         end
     end)
+    if ok then S.keys[key] = down or nil end
+    return ok
+end
 
+function App:release(kind)
+    local key = self:key(kind)
+    S.tokens[key] = (S.tokens[key] or 0) + 1
+    self:send(key, false)
+end
+
+function App:tap(kind)
+    local key = self:key(kind)
+    S.tokens[key] = (S.tokens[key] or 0) + 1
+    local token = S.tokens[key]
+    if not self:send(key, true) then return false end
+    task.delay(0.035, function()
+        if S.tokens[key] == token then self:send(key, false) end
+    end)
+    return true
+end
+
+function App:cancel()
+    local h = S.h
+    if C.native then
+        if not h then return end
+        if S.queued then
+            if h._desiredQueuedAction == S.queued then
+                h._desiredQueuedAction, h._desiredQueuedActionDuration = nil, nil
+            end
+            local am = h.ActionManager
+            if am and am._queuedActionType == "BasicAttack" then am:_clearQueuedAction() end
+        end
+    else
+        for _, kind in { "Light", "Heavy", "Ultimate" } do self:release(kind) end
+    end
+    S.queued = nil
+end
+
+function App:releaseGuard()
+    if not S.guardHeld then return end
+    local h = S.h
+    if C.native and h then
+        local queue = h._blockInputQueue
+        if queue then
+            for i = #queue, 1, -1 do
+                local item = queue[i]
+                if item == S.guardHeld then table.remove(queue, i) end
+            end
+        end
+        local block = h.ActionManager and h.ActionManager.BlockAction
+        if block and not Input:IsKeyDown(Enum.KeyCode.F) then block._wantsToRelease = true end
+    else
+        self:release("Guard")
+    end
+    S.guardHeld, S.blockEnd = nil, 0
+end
+
+function App:parry(now)
+    if not self:flag("AutoParry", true) or now - S.lastGuard < 0.18 then return false end
+    local h = S.h
+    if not h or not h.EquippedWeapon then return false end
+    if C.native then
+        local am = h.ActionManager
+        if not am or am.BlockAction or not am:CanStartBlock() or not h._blockInputQueue then return false end
+        self:cancel()
+        local item = { state = true }
+        table.insert(h._blockInputQueue, item)
+        S.guardHeld = item
+    else
+        if not self:send(self:key("Guard"), true) then return false end
+        S.guardHeld = true
+    end
+    S.lastGuard = now
+    S.blockEnd = now + self:flag("BlockHold", 0.19)
+    S.busyEnd = math.max(S.busyEnd, S.blockEnd + 0.05)
+    return true
+end
+
+function App:flat(v)
+    return Vector3.new(v.X, 0, v.Z)
+end
+
+function App:route(want, rec, dodge)
+    if want.Magnitude < 0.001 then return Vector3.zero end
+    want = want.Unit
+    if not self:flag("AvoidEdge", true) then return want end
+    local root = S.h and S.h.Root
+    if not root then return Vector3.zero end
+    local params = self:rays()
+    local span = dodge and 9 or 4
+    local right = Vector3.new(-want.Z, 0, want.X)
+    local dirs = { want, (want + right).Unit, (want - right).Unit, right, -right }
+    local away = rec and rec.h.Root and self:flat(root.Position - rec.h.Root.Position)
+    if away and away.Magnitude > 0.01 then away = away.Unit else away = want end
+    local best, bestScore = Vector3.zero, -math.huge
+    local floor = workspace:Raycast(root.Position, Vector3.new(0, -12, 0), params)
+    for _, dir in dirs do
+        local hit = workspace:Raycast(root.Position, dir * span, params)
+        local reach = hit and math.max(0, hit.Distance - 1.5) or span
+        local safe = true
+        if floor then
+            local land = root.Position + dir * span + Vector3.new(0, 2, 0)
+            local ground = workspace:Raycast(land, Vector3.new(0, -15, 0), params)
+            safe = ground ~= nil and ground.Normal.Y > 0.45
+        end
+        if safe and reach >= math.min(2.5, span) then
+            local score = want:Dot(dir) * 2 + reach / span
+            if dodge then score += away:Dot(dir) * 0.7 end
+            if score > bestScore then best, bestScore = dir, score end
+        end
+    end
+    return best
+end
+
+function App:away(rec)
+    local root = S.h.Root
+    local other = rec and rec.h and rec.h.Root
+    local dir = other and self:flat(root.Position - other.Position) or -self:flat(root.CFrame.LookVector)
+    return dir.Magnitude > 0.01 and dir.Unit or Vector3.new(0, 0, 1)
+end
+
+function App:dodge(rec, now)
+    if not self:flag("AutoDodge", true) or now - S.lastDodge < 0.35 then return false end
+    local h = S.h
+    if C.native then
+        local am = h and h.ActionManager
+        if not am or not am:CanStartDodge() then return false end
+    end
+    local away = self:away(rec)
+    local mode = self:flag("DodgeDir", "Smart")
+    local dir = away
+    if mode == "Side" then
+        dir = Vector3.new(-away.Z, 0, away.X) * S.side
+    elseif mode == "Smart" then
+        dir = (away * 0.65 + Vector3.new(-away.Z, 0, away.X) * S.side).Unit
+    end
+    dir = self:route(dir, rec, true)
+    if dir.Magnitude < 0.01 then return false end
+    self:cancel()
+    self:releaseGuard()
+    local ok
+    if C.native then
+        local am = h.ActionManager
+        local cam = workspace.CurrentCamera
+        local reverse = (h.TargetLock or h.AimingWithCamera) and cam
+            and cam.CFrame:VectorToObjectSpace(dir).Z > 0.85 or false
+        h._desiredDodge = nil
+        local action = am:SwitchToAction("Dodge", {
+            direction = dir, isReverse = reverse, dodgeStamina = am._dodgeStamina,
+        })
+        ok = action ~= nil
+    else
+        self:move(dir)
+        ok = self:tap("Dodge")
+    end
     if ok then
-        Compat.PressedKeys[keyCode] = isDown or nil
+        S.lastDodge = now
+        S.forceDir, S.forceEnd = dir, now + self:flag("DodgeHold", 0.16)
+        S.busyEnd = math.max(S.busyEnd, now + 0.28)
+        S.stats.dodges += 1
     end
     return ok
 end
 
-local function externalTap(kind, hold)
-    local key = externalActionKey(kind)
-    if not key then
+function App:parryStun(action)
+    if not action or action.ActionType ~= "Stagger" then return false end
+    local props = action.Properties
+    return props and tostring(props.staggerType):lower():find("parry", 1, true) ~= nil
+end
+
+function App:recover(rec)
+    if self:paused() or not self:flag("AntiParry", true) then return end
+    local now = os.clock()
+    local fresh = not S.parryAt or now - S.parryAt > 0.2
+    S.parryAt = now
+    if S.recover == 0 then S.recoverAt = now end
+    S.recover = math.max(S.recover, now + self:flag("RecoverMax", 2.5))
+    S.recoverFoe, S.stableAt, S.counter = rec, 0, nil
+    if rec and fresh then
+        rec.risk = math.min(4, rec.risk + 1)
+        rec.riskAt = now
+        rec.danger = math.max(rec.danger, now + 0.45)
+    end
+    self:cancel()
+    self:releaseGuard()
+end
+
+function App:recovery(now)
+    local h = S.h
+    local am = h and h.ActionManager
+    local action = am and am.CurrentAction
+    if self:parryStun(action) and action ~= S.lastStun then
+        S.lastStun = action
+        self:recover(S.lastFoe or S.target)
+    elseif not action then S.lastStun = nil end
+    if S.recover == 0 then return false end
+    self:cancel()
+    local m = h.OriginalModel
+    local max = m:GetAttribute("MaxPosture")
+    local val = m:GetAttribute("Posture")
+    local posture = type(val) ~= "number" or type(max) ~= "number" or max <= 0
+        or val / max >= self:flag("PostureMin", 75) / 100
+    local free = not action or (action.ActionType ~= "Stagger" and action.CanCancel)
+    if free and posture and now - S.recoverAt >= 0.45 then
+        if S.stableAt == 0 then S.stableAt = now end
+    else S.stableAt = 0 end
+    if (S.stableAt > 0 and now - S.stableAt >= 0.15) or (now >= S.recover and free) then
+        S.recover, S.stableAt = 0, 0
+        S.recoverFoe = nil
+        S.nextAtk = math.max(S.nextAtk, now + 0.12)
         return false
     end
-
-    Compat.KeyTokens[key] = (Compat.KeyTokens[key] or 0) + 1
-    local token = Compat.KeyTokens[key]
-    if not externalSendKey(key, true) then
-        return false
+    if action and (self:parryStun(action) or action.ActionType == "BasicAttack") and action.CanCancel then
+        self:dodge(S.recoverFoe, now)
     end
-
-    task.delay(hold or 0.035, function()
-        if Compat.KeyTokens[key] == token then
-            externalSendKey(key, false)
-        end
-    end)
     return true
 end
 
-local function externalReleaseAction(kind)
-    local key = externalActionKey(kind)
-    if key then
-        Compat.KeyTokens[key] = (Compat.KeyTokens[key] or 0) + 1
-        externalSendKey(key, false)
-    end
-end
-
-local function externalSetMovementKey(name, down)
-    local key = Enum.KeyCode[name]
-    if not key or Compat.MovementKeys[name] == down then
-        return
-    end
-    Compat.MovementKeys[name] = down
-    externalSendKey(key, down)
-end
-
-local function externalReleaseMovement()
-    externalSetMovementKey("W", false)
-    externalSetMovementKey("A", false)
-    externalSetMovementKey("S", false)
-    externalSetMovementKey("D", false)
-end
-
-local function externalMoveDirection(direction)
-    if not direction or direction.Magnitude < 0.05 then
-        externalReleaseMovement()
-        return
-    end
-
-    local camera = workspace.CurrentCamera
-    local cf = camera and camera.CFrame or CFrame.new()
-    local forward = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
-    local right = Vector3.new(cf.RightVector.X, 0, cf.RightVector.Z)
-    if forward.Magnitude < 0.001 or right.Magnitude < 0.001 then
-        externalReleaseMovement()
-        return
-    end
-
-    forward = forward.Unit
-    right = right.Unit
-    local flat = Vector3.new(direction.X, 0, direction.Z)
-    if flat.Magnitude < 0.001 then
-        externalReleaseMovement()
-        return
-    end
-    flat = flat.Unit
-
-    local f = flat:Dot(forward)
-    local r = flat:Dot(right)
-    externalSetMovementKey("W", f > 0.28)
-    externalSetMovementKey("S", f < -0.28)
-    externalSetMovementKey("D", r > 0.28)
-    externalSetMovementKey("A", r < -0.28)
-end
-
-local GameManager
-local CharacterController
-local TargetLockController
-local InputController
-local MatchController
-
-local oldIdentity = getthreadidentity and getthreadidentity() or nil
-if setthreadidentity then
-    pcall(setthreadidentity, 2)
-end
-
-do
-    local nativeOk = false
-    if type(require) == "function" then
-        local okManager, manager = pcall(require, ReplicatedStorage:WaitForChild("GameManager"))
-        if okManager and type(manager) == "table" then
-            local okCharacter, characterController = pcall(manager.GetController, manager, "CharacterController")
-            if okCharacter and characterController then
-                GameManager = manager
-                CharacterController = characterController
-                local okTarget, targetController = pcall(manager.GetController, manager, "TargetLockController")
-                local okInput, inputController = pcall(manager.GetController, manager, "PlayerInputController")
-                local okMatch, matchController = pcall(manager.GetController, manager, "MatchController")
-                TargetLockController = okTarget and targetController or nil
-                InputController = okInput and inputController or nil
-                MatchController = okMatch and matchController or nil
-                nativeOk = true
-            end
-        end
-    end
-
-    Compat.NativeControllers = nativeOk
-    Compat.External = not nativeOk
-end
-
-if setthreadidentity and oldIdentity then
-    pcall(setthreadidentity, oldIdentity)
-end
-
-if Compat.External then
-    pcall(function()
-        Compat.VirtualInput = Instance.new("VirtualInputManager")
-    end)
-
-    CharacterController = {
-        GetLocalCharacterHandler = function()
-            return makeExternalHandler(LocalPlayer.Character)
-        end,
-        GetCharacterHandler = function(_, model)
-            return makeExternalHandler(model)
-        end,
-    }
-
-    CharacterController.CharacterLoaded = {
-        Connect = function(_, callback)
-            return CollectionService:GetInstanceAddedSignal("CustomCharacter"):Connect(function(model)
-                callback(makeExternalHandler(model))
-            end)
-        end,
-    }
-
-    CharacterController.LocalCharacterLoaded = {
-        Connect = function(_, callback)
-            return LocalPlayer.CharacterAdded:Connect(function(model)
-                task.defer(callback, makeExternalHandler(model))
-            end)
-        end,
-    }
-
-    TargetLockController = {
-        _Target = nil,
-        _ForcedTarget = nil,
-        SetForcedTargetLock = function(self, target)
-            self._ForcedTarget = target
-            if target == nil then
-                self._Target = nil
-                pcall(function()
-                    PlayerCharacter.Request.SetTargetLock:FireServer(nil)
-                end)
-            end
-        end,
-        SetTarget = function(self, target)
-            if self._Target == target then
-                return
-            end
-            self._Target = target
-            pcall(function()
-                PlayerCharacter.Request.SetTargetLock:FireServer(target)
-            end)
-        end,
-    }
-
-    InputController = {
-        CurrentInput = {
-            MoveDirection = Vector3.zero,
-        },
-    }
-
-    MatchController = {
-        IsCharacterEnemyOfLocalPlayer = function(_, model)
-            if not model then
-                return true
-            end
-            local uid = model:GetAttribute("UserId")
-            if uid and uid == LocalPlayer.UserId then
-                return false
-            end
-
-            local localModel = LocalPlayer.Character
-            local localTeam = localModel and localModel:GetAttribute("TeamGroup")
-            local targetTeam = model:GetAttribute("TeamGroup")
-            if localTeam and targetTeam and localTeam == targetTeam then
-                return false
-            end
-            return true
-        end,
-    }
-end
-
-local loadSource = loadstring or load
-assert(type(loadSource) == "function", "Executor does not provide loadstring/load")
-
-local okVibeSource, vibeSource = pcall(function()
-    return game:HttpGet("https://sirmemegithub.com/RealSlimShady2000/VibeUI/raw/branch/main/VibeUI.luau")
-end)
-assert(okVibeSource and type(vibeSource) == "string", "Executor does not provide a working game:HttpGet")
-
-local vibeChunk, vibeCompileError = loadSource(vibeSource)
-assert(type(vibeChunk) == "function", "Failed to compile VibeUI: " .. tostring(vibeCompileError))
-local VibeUI = vibeChunk()
-
-local Window = VibeUI:Window({
-    Title = "Dueling Grounds • Auto Everything",
-    Keybind = Enum.KeyCode.RightControl,
-})
-
-local CombatTab = Window:Tab({ Name = "Combat", Columns = 2 })
-local DefenseTab = Window:Tab({ Name = "Defense", Columns = 2 })
-local MovementTab = Window:Tab({ Name = "Movement", Columns = 2 })
-local MiscTab = Window:Tab({ Name = "Misc", Columns = 2 })
-
-local MasterSection = CombatTab:Section({ Name = "Master", Side = 1 })
-MasterSection:Toggle({
-    Name = "Auto Everything",
-    Flag = "DG_Master",
-    Default = true,
-    Info = "Master switch for target, offense, defense and movement automation.",
-    InfoType = "tip",
-})
-MasterSection:Toggle({
-    Name = "Pause In Safe Zone",
-    Flag = "DG_PauseSafe",
-    Default = true,
-})
-MasterSection:Toggle({
-    Name = "Ignore Safe Zone Targets",
-    Flag = "DG_IgnoreSafeTargets",
-    Default = true,
-})
-MasterSection:Toggle({
-    Name = "Debug Notifications",
-    Flag = "DG_Debug",
-    Default = false,
-})
-
-local TargetSection = CombatTab:Section({ Name = "Targeting", Side = 1 })
-TargetSection:Toggle({
-    Name = "Auto Target",
-    Flag = "DG_AutoTarget",
-    Default = true,
-})
-TargetSection:Dropdown({
-    Name = "Target Priority",
-    Flag = "DG_TargetMode",
-    Items = { "Nearest", "Lowest Health", "Lowest Posture" },
-    Default = "Nearest",
-})
-TargetSection:Slider({
-    Name = "Target Range",
-    Flag = "DG_TargetRange",
-    Min = 10,
-    Max = 250,
-    Default = 100,
-    Decimals = 1,
-    Suffix = " studs",
-})
-
-local OffenseSection = CombatTab:Section({ Name = "Offense", Side = 2 })
-OffenseSection:Toggle({
-    Name = "Auto Equip",
-    Flag = "DG_AutoEquip",
-    Default = true,
-})
-OffenseSection:Toggle({
-    Name = "Auto Attack",
-    Flag = "DG_AutoAttack",
-    Default = true,
-})
-OffenseSection:Dropdown({
-    Name = "Attack Mode",
-    Flag = "DG_AttackMode",
-    Items = { "Smart", "Light", "Heavy", "Mixed" },
-    Default = "Smart",
-})
-OffenseSection:Slider({
-    Name = "Attack Range",
-    Flag = "DG_AttackRange",
-    Min = 3,
-    Max = 25,
-    Default = 10,
-    Decimals = 0.5,
-    Suffix = " studs",
-})
-OffenseSection:Slider({
-    Name = "Attack Retry",
-    Flag = "DG_AttackRetry",
-    Min = 0.02,
-    Max = 0.5,
-    Default = 0.06,
-    Decimals = 0.01,
-    Suffix = "s",
-})
-OffenseSection:Toggle({
-    Name = "Auto Critical Strike",
-    Flag = "DG_AutoCritical",
-    Default = true,
-})
-OffenseSection:Toggle({
-    Name = "Auto Ultimate",
-    Flag = "DG_AutoUltimate",
-    Default = true,
-})
-
-local DefenseMain = DefenseTab:Section({ Name = "Reactive Defense", Side = 1 })
-DefenseMain:Toggle({
-    Name = "Auto Dodge",
-    Flag = "DG_AutoDodge",
-    Default = true,
-})
-DefenseMain:Toggle({
-    Name = "Auto Parry",
-    Flag = "DG_AutoParry",
-    Default = true,
-})
-DefenseMain:Dropdown({
-    Name = "Defense Mode",
-    Flag = "DG_DefenseMode",
-    Items = { "Hybrid", "Parry", "Dodge" },
-    Default = "Hybrid",
-})
-DefenseMain:Slider({
-    Name = "Threat Range",
-    Flag = "DG_ThreatRange",
-    Min = 4,
-    Max = 35,
-    Default = 18,
-    Decimals = 0.5,
-    Suffix = " studs",
-})
-DefenseMain:Slider({
-    Name = "Parry Lead",
-    Flag = "DG_ParryLead",
-    Min = 20,
-    Max = 220,
-    Default = 105,
-    Decimals = 5,
-    Suffix = " ms",
-})
-DefenseMain:Slider({
-    Name = "Block Hold",
-    Flag = "DG_BlockHold",
-    Min = 100,
-    Max = 450,
-    Default = 220,
-    Decimals = 10,
-    Suffix = " ms",
-})
-
-local DefenseExtra = DefenseTab:Section({ Name = "Threat Rules", Side = 2 })
-DefenseExtra:Toggle({
-    Name = "Dodge Heavy Attacks",
-    Flag = "DG_DodgeHeavy",
-    Default = false,
-    Info = "Hybrid mode normally parries regular attacks. Enable to dodge heavies too.",
-    InfoType = "info",
-})
-DefenseExtra:Toggle({
-    Name = "Always Dodge Ultimates",
-    Flag = "DG_DodgeUltimate",
-    Default = true,
-})
-DefenseExtra:Toggle({
-    Name = "React To Off-Target Attackers",
-    Flag = "DG_MultiThreat",
-    Default = true,
-    Info = "Defends against nearby attackers even when they are not your selected target.",
-    InfoType = "tip",
-})
-DefenseExtra:Toggle({
-    Name = "Impact Defense Fallback",
-    Flag = "DG_ImpactDefense",
-    Default = true,
-    Info = "Uses the game's incoming impact registration as a last-moment parry/dodge fallback.",
-    InfoType = "tip",
-})
-DefenseExtra:Toggle({
-    Name = "Dodge Unknown Attack Animations",
-    Flag = "DG_UnknownActionDodge",
-    Default = true,
-    Info = "If an enemy Action animation is not in its weapon attack map, dodge it instead of ignoring it.",
-    InfoType = "info",
-})
-DefenseExtra:Toggle({
-    Name = "Anti-Parry Safety",
-    Flag = "DG_AntiParry",
-    Default = true,
-    Info = "Stops attacking into a fresh enemy parry and defends immediately if they successfully parry you.",
-    InfoType = "tip",
-})
-DefenseExtra:Slider({
-    Name = "Fresh Guard Avoid",
-    Flag = "DG_FreshGuardAvoid",
-    Min = 0.12,
-    Max = 0.45,
-    Default = 0.28,
-    Decimals = 0.01,
-    Suffix = "s",
-})
-DefenseExtra:Slider({
-    Name = "Parried Recovery Max",
-    Flag = "DG_ParriedRecovery",
-    Min = 0.75,
-    Max = 5,
-    Default = 2.5,
-    Decimals = 0.05,
-    Suffix = "s",
-})
-DefenseExtra:Slider({
-    Name = "Recovery Posture",
-    Flag = "DG_RecoveryPosture",
-    Min = 0.5,
-    Max = 1,
-    Default = 0.9,
-    Decimals = 0.05,
-    Suffix = " ratio",
-})
-DefenseExtra:Slider({
-    Name = "Recovery Stable",
-    Flag = "DG_RecoveryStable",
-    Min = 0.1,
-    Max = 0.5,
-    Default = 0.2,
-    Decimals = 0.05,
-    Suffix = "s",
-})
-DefenseExtra:Slider({
-    Name = "Anti-Parry Retreat",
-    Flag = "DG_AntiParryRetreat",
-    Min = 3,
-    Max = 18,
-    Default = 9,
-    Decimals = 0.5,
-    Suffix = " studs",
-})
-DefenseExtra:Toggle({
-    Name = "Auto Counter After Parry",
-    Flag = "DG_AutoCounter",
-    Default = true,
-})
-DefenseExtra:Dropdown({
-    Name = "Counter Attack",
-    Flag = "DG_CounterAttack",
-    Items = { "Light", "Heavy" },
-    Default = "Heavy",
-})
-DefenseExtra:Slider({
-    Name = "Counter Delay",
-    Flag = "DG_CounterDelay",
-    Min = 0,
-    Max = 0.4,
-    Default = 0.03,
-    Decimals = 0.01,
-    Suffix = "s",
-})
-
-local MovementMain = MovementTab:Section({ Name = "Auto Movement", Side = 1 })
-MovementMain:Toggle({
-    Name = "Auto Chase",
-    Flag = "DG_AutoChase",
-    Default = true,
-})
-MovementMain:Slider({
-    Name = "Preferred Distance",
-    Flag = "DG_PreferredDistance",
-    Min = 3,
-    Max = 18,
-    Default = 7,
-    Decimals = 0.5,
-    Suffix = " studs",
-})
-MovementMain:Toggle({
-    Name = "Auto Strafe In Range",
-    Flag = "DG_AutoStrafe",
-    Default = true,
-})
-MovementMain:Slider({
-    Name = "Strafe Speed",
-    Flag = "DG_StrafeScale",
-    Min = 0.2,
-    Max = 1,
-    Default = 0.7,
-    Decimals = 0.05,
-})
-
-local DodgeMovement = MovementTab:Section({ Name = "Dodge Movement", Side = 2 })
-DodgeMovement:Dropdown({
-    Name = "Dodge Direction",
-    Flag = "DG_DodgeDirection",
-    Items = { "Away", "Side", "Random Side" },
-    Default = "Away",
-})
-DodgeMovement:Slider({
-    Name = "Dodge Input Hold",
-    Flag = "DG_DodgeInputHold",
-    Min = 0.05,
-    Max = 0.3,
-    Default = 0.12,
-    Decimals = 0.01,
-    Suffix = "s",
-})
-
-local MiscSection = MiscTab:Section({ Name = "Utilities", Side = 1 })
-MiscSection:Paragraph({
-    Name = "Engine",
-    Content = (Compat.External and "External VM compatibility mode. " or "Native controller mode. ")
-        .. "Event-driven attack recognition uses equipped-weapon animation IDs and exact impact markers; no GetDescendants/GetPlayingAnimationTracks polling.",
-})
-
-local function flag(name, fallback)
-    local value = VibeUI.Flags[name]
-    if value == nil then
-        return fallback
-    end
-    return value
-end
-
-local function notify(title, desc, kind, duration)
-    pcall(function()
-        VibeUI:Notification({
-            Title = title,
-            Description = desc,
-            Type = kind or "info",
-            Duration = duration or 3,
-        })
-    end)
-end
-
-local function debugNotify(text)
-    if not flag("DG_Debug", false) then
-        return
-    end
-    if os.clock() - State.LastDebugToast < 0.35 then
-        return
-    end
-    State.LastDebugToast = os.clock()
-    notify("Auto Combat", text, "info", 2)
-end
-
-local function getLocalHandler()
-    local handler = CharacterController:GetLocalCharacterHandler()
-    if handler then
-        State.LocalHandler = handler
-    end
-    return State.LocalHandler
-end
-
-local function localPaused(handler)
-    if not State.Alive or not flag("DG_Master", true) then
-        return true
-    end
-    handler = handler or getLocalHandler()
-    if not handler or not handler.OriginalModel or not handler.Root then
-        return true
-    end
-    if handler.OriginalModel:GetAttribute("IsDead") then
-        return true
-    end
-    if flag("DG_PauseSafe", true) and handler.OriginalModel:GetAttribute("InSafeZone") then
-        return true
+function App:danger(rec, now)
+    if not self:flag("AntiParry", true) then return false end
+    if now < rec.danger or (rec.h and rec.h.IsParrying) then return true end
+    if self:flag("Adapt", true) and rec.guarding then
+        local risk = rec.risk * math.max(0, 1 - (now - rec.riskAt) / 30)
+        return risk >= 1 and now - rec.guardAt < self:flag("FreshGuard", 0.28) + risk * 0.12
     end
     return false
 end
 
-local function isEnemy(handler)
-    if not handler or handler.Player == LocalPlayer then
-        return false
-    end
-    local model = handler.OriginalModel
-    if not model then
-        return false
-    end
+function App:lead()
+    local lead = self:flag("Lead", 85) / 1000
+    if self:flag("PingLead", true) then lead += math.clamp(S.ping * 0.5, 0, 0.08) end
+    return math.clamp(lead, 0.02, 0.28)
+end
 
-    local uid = model:GetAttribute("UserId")
-    if uid and uid == LocalPlayer.UserId then
-        return false
+function App:threatens(rec, info, remaining)
+    local root, other = S.h.Root, rec.h.Root
+    local range = self:flag("ThreatDist", 18)
+    local delta = root.Position - other.Position
+    if delta.Magnitude > range or math.abs(delta.Y) > 10 then return false end
+    if info and typeof(info.hitboxSize) == "Vector3" and typeof(info.hitboxCFrame) == "CFrame" then
+        local t = math.clamp(remaining, 0, 0.18)
+        local point = root.Position + root.AssemblyLinearVelocity * t
+        local cf = other.CFrame * info.hitboxCFrame
+        local rel = cf:PointToObjectSpace(point)
+        local half = info.hitboxSize * 0.5 + Vector3.new(3, 3, 3)
+        if math.abs(rel.X) <= half.X and math.abs(rel.Y) <= half.Y and math.abs(rel.Z) <= half.Z then return true end
+        if remaining < 0.12 then return false end
     end
+    local flat = self:flat(delta)
+    local look = self:flat(other.CFrame.LookVector)
+    return flat.Magnitude < 4 or (flat.Magnitude > 0.01 and look.Magnitude > 0.01 and look.Unit:Dot(flat.Unit) > 0.05)
+end
 
-    if MatchController then
-        local ok, result = pcall(function()
-            return MatchController:IsCharacterEnemyOfLocalPlayer(model)
-        end)
-        if ok and result ~= nil then
-            return result == true
+function App:defend(rec, heavy, ult, now)
+    self:cancel()
+    local mode = self:flag("DefMode", "Hybrid")
+    local dodge = mode == "Dodge" or (ult and self:flag("DodgeUlt", true))
+        or (mode == "Hybrid" and heavy and self:flag("DodgeHeavy", true)) or S.recover > 0
+    local am = S.h and S.h.ActionManager
+    if am and (am._blockStrength or 1) < 0.25 then dodge = true end
+    local acted
+    if dodge then acted = self:dodge(rec, now) else acted = self:parry(now) end
+    if not acted then
+        if dodge then acted = self:parry(now) else acted = self:dodge(rec, now) end
+    end
+    if acted then S.busyEnd = math.max(S.busyEnd, now + 0.18) end
+    return acted
+end
+
+function App:threats(now)
+    local chosen, soon, heavy, ult
+    local nearest = math.huge
+    local lead = self:lead()
+    for _, rec in S.foes do
+        if self:valid(rec, self:flag("ThreatDist", 18))
+            and (self:flag("Multi", true) or rec == S.target) then
+            self:guard(rec)
+            for track, run in rec.runs do
+                if not track.IsPlaying or (track.WeightCurrent < 0.02 and now - run.born > 0.12)
+                    or now - run.born > 12 then
+                    self:endRun(rec, track)
+                else
+                    local def = run.def
+                    local hit = def and def.hits[run.index]
+                    if def and not hit then
+                        self:endRun(rec, track)
+                    else
+                        local speed = math.abs(track.Speed)
+                        if speed > 0.01 then
+                            local left = hit and (hit.markerTime - track.TimePosition) / speed or 0.04
+                            while hit and left < -0.10 do
+                                run.index += 1
+                                run.due = 0
+                                hit = def.hits[run.index]
+                                left = hit and (hit.markerTime - track.TimePosition) / speed or math.huge
+                            end
+                            if (hit or not def) and now >= run.due and self:threatens(rec, hit and hit.impactInfo, left) then
+                                nearest = math.min(nearest, left)
+                                if left <= lead and (not soon or left < soon) then
+                                    chosen, soon, heavy, ult = rec, left, def and def.heavy, def and def.ult
+                                end
+                            end
+                        end
+                    end
+                end
+            end
         end
     end
+    if chosen then
+        self:defend(chosen, heavy, ult, now)
+        for _, run in chosen.runs do
+            if run.due <= now then run.due = now + 0.10 end
+        end
+    end
+    return nearest
+end
 
+function App:impact(data)
+    if self:paused() or not self:flag("Impact", true) or type(data) ~= "table" then return end
+    local rec = data.attackerCharacter and S.foes[data.attackerCharacter]
+    if rec and not self:valid(rec, self:flag("ThreatDist", 18) + 5) then return end
+    local src = data.sourceModule
+    local name = typeof(src) == "Instance" and src.Name:lower() or tostring(src):lower()
+    local now = os.clock()
+    self:defend(rec, name:find("heavy", 1, true) ~= nil, name:find("ultimate", 1, true) ~= nil, now)
+end
+
+function App:attackDef(kind)
+    local data = self:weapon(S.h)
+    if not data then return end
+    local am = S.h.ActionManager
+    local name = am and (kind == "Heavy" and am._nextHeavyAttackName or am._nextLightAttackName)
+    if name then
+        for _, def in data.byName do
+            local low = def.name:lower():gsub("attack", "")
+            local suffix = name:lower():gsub("attack", "")
+            if low:sub(-#suffix) == suffix then return def end
+        end
+    end
+    return kind == "Heavy" and data.heavy or data.light
+end
+
+function App:canAttack()
+    local am = S.h and S.h.ActionManager
+    if not am then return not C.native end
+    if am.ExpectingServerOwnership or am.CurrentMiniStun or am.IsSwappingWeapon then return false end
+    local action, block = am.CurrentAction, am.BlockAction
+    if action and action.ActionType == "Stagger" then return false end
+    if action and not action.CanCancel and not action.CanChainBasicAttack then return false end
+    if block and not block.CanCancel then return false end
+    return not am._queuedActionType
+end
+
+function App:queue(kind, rec, now)
+    if not self:canAttack() then return false end
+    local ok = true
+    self:releaseGuard()
+    if C.native then
+        local action = kind == "Ultimate" and "Ultimate" or kind .. "Attack"
+        S.h._desiredQueuedAction = action
+        S.h._desiredQueuedActionDuration = 0.12
+        S.queued = action
+    else
+        ok = self:tap(kind)
+    end
+    if not ok then return false end
+    S.lastAtk, S.lastFoe = now, rec
+    S.nextAtk = now + self:flag("AtkGap", 0.15)
+    if not C.native then
+        local def = self:attackDef(kind)
+        local markers = def and def.info.timeMarkers
+        local duration = markers and (markers.canCancel or markers.complete)
+        if duration then
+            S.nextAtk = now + math.max(self:flag("AtkGap", 0.15), duration / (def.info.attackSpeedMultiplier or 1))
+        end
+    end
+    S.stats.attacks += 1
+    S.combo = (S.combo or 0) + 1
     return true
 end
 
-local function modelAlive(model)
-    if not model or model.Parent == nil then
-        return false
-    end
-    if model:GetAttribute("IsDead") then
-        return false
-    end
-    local health = model:GetAttribute("Health")
-    return health == nil or health > 0
-end
-
-local function handlerDistance(a, b)
-    if not a or not b or not a.Root or not b.Root then
-        return math.huge
-    end
-    return (a.Root.Position - b.Root.Position).Magnitude
-end
-
-local function releaseBlock(handler)
-    if Compat.External then
-        externalReleaseAction("Guard")
-        return
-    end
-
-    if not handler or not handler.ActionManager then
-        return
-    end
-
-    local queue = handler._blockInputQueue
-    if queue then
-        for i = #queue, 1, -1 do
-            local item = queue[i]
-            if item.clearedByAction then
-                table.remove(queue, i)
-            elseif item.state == true then
-                item.state = 0.13333333333333333
-            end
-        end
-    end
-
-    local block = handler.ActionManager.BlockAction
-    if block then
-        block._wantsToRelease = true
-    end
-end
-
-local function pressParry()
-    local handler = getLocalHandler()
-    if localPaused(handler) or not flag("DG_AutoParry", true) then
-        return false
-    end
-
-    if Compat.External then
-        if not handler.EquippedWeapon then
-            return false
-        end
-
-        local key = externalActionKey("Guard")
-        if not key or not externalSendKey(key, true) then
-            return false
-        end
-
-        local hold = flag("DG_BlockHold", 220) / 1000
-        State.BlockHoldUntil = math.max(State.BlockHoldUntil, os.clock() + hold)
-        State.ParryToken += 1
-        local token = State.ParryToken
-
-        task.delay(hold, function()
-            if not State.Alive then
+function App:offense(now, soon)
+    if not self:flag("AutoAttack", false) then return end
+    local rec = S.target
+    if not self:valid(rec, self:flag("AtkRange", 10)) or not self:sight(rec, now) then return end
+    if S.recover > 0 or now < S.busyEnd or now < S.nextAtk or self:danger(rec, now) then return end
+    if soon < 0.24 or not self:canAttack() then return end
+    if not S.h.EquippedWeapon then return end
+    if self:flag("AutoCrit", true) and now - (S.lastCrit or 0) > 0.45 then
+        local critical = C.lock and C.lock.CriticalStrikeTarget or rec.h.Root
+        if critical and (C.lock and C.lock.CriticalStrikeTarget == critical or critical:GetAttribute("OpenForCritical")) then
+            local remote = Req:FindFirstChild("CriticalStrike")
+            if remote and critical:IsDescendantOf(rec.model) then
+                self:cancel()
+                remote:FireServer(rec.model)
+                S.lastCrit, S.nextAtk = now, now + 0.45
                 return
             end
-            if token ~= State.ParryToken and os.clock() < State.BlockHoldUntil then
-                return
-            end
-            if os.clock() >= State.BlockHoldUntil - 0.01 then
-                externalReleaseAction("Guard")
-            end
-        end)
-
-        return true
-    end
-
-    local manager = handler.ActionManager
-    if not manager then
-        return false
-    end
-
-    local canBlock = true
-    if manager.CanStartBlock then
-        local ok, result = pcall(manager.CanStartBlock, manager)
-        canBlock = ok and result == true
-    end
-    if not canBlock then
-        return false
-    end
-
-    local queue = handler._blockInputQueue
-    if not queue then
-        return false
-    end
-
-    if #queue < 2 and not manager.BlockAction then
-        table.insert(queue, { state = true })
-    end
-
-    local hold = flag("DG_BlockHold", 220) / 1000
-    State.BlockHoldUntil = math.max(State.BlockHoldUntil, os.clock() + hold)
-    State.ParryToken += 1
-    local token = State.ParryToken
-
-    task.delay(hold, function()
-        if not State.Alive then
-            return
         end
-        if token ~= State.ParryToken and os.clock() < State.BlockHoldUntil then
-            return
-        end
-        if os.clock() >= State.BlockHoldUntil - 0.01 then
-            releaseBlock(getLocalHandler())
-        end
-    end)
-
-    return true
+    end
+    local kind = self:flag("AttackMode", "Smart")
+    local counter = S.counter
+    if counter and (counter.epoch ~= S.epoch or now > counter.untilAt or counter.rec ~= rec) then
+        S.counter, counter = nil, nil
+    end
+    local counterNow = counter and now >= counter.at
+    if counter and not counterNow then return end
+    if counterNow then
+        kind = self:flag("CounterAtk", "Smart")
+    elseif self:flag("AutoUlt", true) and (S.h.OriginalModel:GetAttribute("UltimateEnergy") or 0) >= 100
+        and not rec.guarding and soon > 0.8 and now - (S.lastUlt or 0) > 1.5 then
+        if self:queue("Ultimate", rec, now) then S.lastUlt = now end
+        return
+    end
+    if kind == "Mixed" then kind = ((S.combo or 0) % 4 == 3) and "Heavy" or "Light" end
+    if kind == "Smart" then
+        local posture, max = rec.model:GetAttribute("Posture"), rec.model:GetAttribute("MaxPosture")
+        local low = type(posture) == "number" and type(max) == "number" and posture < max * 0.3
+        kind = (rec.guarding or low or counterNow) and "Heavy" or "Light"
+        local def = self:attackDef(kind)
+        local windup = def and def.hits[1].markerTime / (def.info.attackSpeedMultiplier or 1) or 0.35
+        if soon < windup + 0.15 then return end
+    end
+    if self:queue(kind, rec, now) and counterNow then S.counter = nil end
 end
 
-local function computeDodgeDirection(attacker)
-    local handler = getLocalHandler()
-    if not handler or not handler.Root then
-        return Vector3.zero
-    end
-
-    local mode = flag("DG_DodgeDirection", "Away")
-    local root = handler.Root
-    local attackerRoot = attacker and attacker.Root
-    local away
-
-    if attackerRoot then
-        local delta = root.Position - attackerRoot.Position
-        away = Vector3.new(delta.X, 0, delta.Z)
+function App:move(dir)
+    local h = S.h
+    if C.native then
+        if h and h.Root then
+            if dir.Magnitude > 0.01 then
+                h.DesiredMoveTo = h.Root.Position + dir * 7
+                S.moving = true
+            elseif S.moving then
+                h.DesiredMoveTo = nil
+                S.moving = false
+            end
+        end
     else
-        local look = root.CFrame.LookVector
-        away = Vector3.new(-look.X, 0, -look.Z)
-    end
-
-    if away.Magnitude < 0.001 then
-        away = Vector3.new(0, 0, 1)
-    else
-        away = away.Unit
-    end
-
-    if mode == "Side" or mode == "Random Side" then
-        local side = Vector3.new(-away.Z, 0, away.X)
-        if mode == "Random Side" and math.random() < 0.5 then
-            side = -side
+        local cam = workspace.CurrentCamera
+        local cf = cam and cam.CFrame or CFrame.new()
+        local front, right = self:flat(cf.LookVector), self:flat(cf.RightVector)
+        local f, r = 0, 0
+        if dir.Magnitude > 0.01 and front.Magnitude > 0.01 and right.Magnitude > 0.01 then
+            f, r = dir.Unit:Dot(front.Unit), dir.Unit:Dot(right.Unit)
         end
-        return side
+        for _, key in { Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D } do
+            local down = (key == Enum.KeyCode.W and f > 0.28) or (key == Enum.KeyCode.S and f < -0.28)
+                or (key == Enum.KeyCode.D and r > 0.28) or (key == Enum.KeyCode.A and r < -0.28)
+            self:send(key, down)
+        end
+        S.moving = dir.Magnitude > 0.01
     end
-
-    return away
+    S.moveDir = dir
 end
 
-local function dodge(attacker)
-    local handler = getLocalHandler()
-    if localPaused(handler) or not flag("DG_AutoDodge", true) then
-        return false
-    end
-
-    if Compat.External then
-        local dir = computeDodgeDirection(attacker)
-        local hold = flag("DG_DodgeInputHold", 0.12)
-        State.ForcedMoveDirection = dir
-        State.ForcedMoveUntil = math.max(State.ForcedMoveUntil, os.clock() + hold)
-        externalMoveDirection(dir)
-        return externalTap("Dodge", 0.04)
-    end
-
-    local manager = handler.ActionManager
-    if not manager then
-        return false
-    end
-
-    if manager.CanStartDodge then
-        local ok, can = pcall(manager.CanStartDodge, manager)
-        if not ok or not can then
-            return false
-        end
-    end
-
-    local dir = computeDodgeDirection(attacker)
-    local isReverse = false
-
-    if handler.TargetLock or handler.AimingWithCamera then
-        local camera = workspace.CurrentCamera
-        if camera and camera.CFrame:VectorToObjectSpace(dir).Z > 0.85 then
-            isReverse = true
-        end
-    end
-
-    if manager._clearQueuedAction then
-        pcall(manager._clearQueuedAction, manager)
-    end
-    handler._desiredDodge = nil
-
-    local ok, action = pcall(manager.SwitchToAction, manager, "Dodge", {
-        direction = dir,
-        isReverse = isReverse,
-        dodgeStamina = manager._dodgeStamina,
-    })
-
-    return ok and action ~= nil
-end
-
-local function attackImpactInfo(attackInfo)
-    if type(attackInfo) ~= "table" or type(attackInfo.impacts) ~= "table" then
-        return nil, nil
-    end
-
-    local earliest = math.huge
-    local selected
-
-    for _, impact in pairs(attackInfo.impacts) do
-        local marker = impact.markerTime
-        if type(marker) == "number" and marker < earliest then
-            earliest = marker
-            selected = impact
-        end
-    end
-
-    if earliest == math.huge then
-        return nil, nil
-    end
-
-    local speed = attackInfo.attackSpeedMultiplier or 1
-    if speed <= 0 then
-        speed = 1
-    end
-
-    return earliest / speed, selected
-end
-
-local function normalizeAnimationId(id)
-    if not id then
-        return nil
-    end
-    local digits = tostring(id):match("(%d+)")
-    return digits
-end
-
-local function refreshAttackMap(record)
-    if not record or not record.handler then
+function App:navigate(now)
+    if now < S.forceEnd then self:move(S.forceDir) return end
+    if not self:flag("AutoAttack", false) or not self:flag("Chase", true) then
+        self:move(Vector3.zero)
         return
     end
+    local rec = S.recover > 0 and S.recoverFoe or S.target
+    if not self:valid(rec, self:flag("PickRange", 90)) then self:move(Vector3.zero) return end
+    local root, other = S.h.Root, rec.h.Root
+    local delta = self:flat(other.Position - root.Position)
+    if delta.Magnitude < 0.01 then self:move(Vector3.zero) return end
+    local dist, toward = delta.Magnitude, delta.Unit
+    local space = math.min(self:flag("Spacing", 7), self:flag("AtkRange", 10) - 1)
+    if S.recover > 0 then space = self:flag("Retreat", 13) end
+    if self:danger(rec, now) then space = math.max(space, self:flag("AtkRange", 10) + 2) end
+    local predict = self:flat(other.AssemblyLinearVelocity) * self:flag("Predict", 0.12)
+    if predict.Magnitude > 4 then predict = predict.Unit * 4 end
+    local dir
+    if dist > space + 1 then
+        dir = self:flat(other.Position + predict - root.Position).Unit
+    elseif dist < space - 1 then
+        dir = -toward
+    elseif self:flag("Strafe", true) then
+        if now >= S.sideAt then S.side = -S.side S.sideAt = now + 2.5 end
+        dir = Vector3.new(-toward.Z, 0, toward.X) * S.side
+    else dir = Vector3.zero end
+    self:move(self:route(dir, rec, false))
+end
 
-    record.attackMap = {}
+function App:halt()
+    self:cancel()
+    self:releaseGuard()
+    self:move(Vector3.zero)
+    self:unlock()
+    S.target, S.counter = nil, nil
+    S.forceEnd, S.busyEnd = 0, 0
+end
 
-    local ok, weaponHandler = pcall(function()
-        return record.handler:GetEquippedWeaponHandler()
-    end)
-    if not ok or not weaponHandler or not weaponHandler.WeaponInfo then
-        return
+function App:hud()
+    if not UI.lib or UI.lib.Unloaded then return end
+    if setthreadidentity then pcall(setthreadidentity, 8) end
+    local enabled = self:flag("Master", true) and self:flag("AutoAttack", false)
+    if UI.float then
+        local text = enabled and "Auto attack: ON" or "Auto attack: OFF"
+        if UI.float.Button.Text ~= text then UI.float:SetText(text) end
+        UI.float.Button.Visible = self:flag("Float", true)
     end
-
-    local attackTypes = weaponHandler.WeaponInfo.BasicAttackTypes
-    if type(attackTypes) ~= "table" then
-        return
+    local rec = S.target
+    local player = rec and Players:GetPlayerByUserId(rec.model:GetAttribute("UserId") or 0)
+    local name = player and player.DisplayName or rec and rec.model.Name or "none"
+    local text = S.mode .. (rec and (" | " .. name .. " | " .. math.floor(self:dist(rec)) .. " studs") or "")
+    if UI.hud then UI.hud:SetText(text) UI.hud:SetVisible(self:flag("HUD", true)) end
+    if UI.info then UI.info:SetText("Target: " .. name) end
+    if UI.detail then
+        local m = rec and rec.model
+        local am = S.h and S.h.ActionManager
+        local detail = S.mode
+        if m then detail ..= "\nHealth: " .. tostring(m:GetAttribute("Health") or "?")
+            .. " | Posture: " .. tostring(m:GetAttribute("Posture") or "?") end
+        if am then detail ..= string.format("\nDodge: %d%% | Guard: %d%%",
+            math.floor((am._dodgeStamina or 0) * 100), math.floor((am._blockStrength or 0) * 100)) end
+        UI.detail:SetText(detail)
     end
-
-    for attackName, attackInfo in pairs(attackTypes) do
-        local anim = attackInfo.animation
-        local animId = anim and normalizeAnimationId(anim.AnimationId)
-        if animId then
-            local bucket = record.attackMap[animId]
-            if not bucket then
-                bucket = {}
-                record.attackMap[animId] = bucket
-            end
-            bucket[#bucket + 1] = {
-                Name = tostring(attackName),
-                Info = attackInfo,
-            }
-        end
+    if UI.counts then
+        UI.counts:SetText(string.format("Attacks: %d\nSuccessful parries: %d\nDodges: %d",
+            S.stats.attacks, S.stats.parries, S.stats.dodges))
     end
 end
 
-local function chooseAttackDefinition(bucket)
-    if type(bucket) ~= "table" or #bucket == 0 then
-        return nil
-    end
-
-    local best
-    local bestDelay = math.huge
-
-    for _, def in ipairs(bucket) do
-        local delay = attackImpactInfo(def.Info)
-        if delay and delay < bestDelay then
-            bestDelay = delay
-            best = def
-        end
-    end
-
-    return best or bucket[1]
-end
-
-local function shouldReactTo(record)
-    if not record or not record.handler or not isEnemy(record.handler) then
-        return false
-    end
-    local localHandler = getLocalHandler()
-    if localPaused(localHandler) then
-        return false
-    end
-    if not modelAlive(record.handler.OriginalModel) then
-        return false
-    end
-
-    if not flag("DG_MultiThreat", true) and State.CurrentTargetHandler ~= record.handler then
-        return false
-    end
-
-    return handlerDistance(localHandler, record.handler) <= flag("DG_ThreatRange", 18)
-end
-
-local function scheduleDefense(record, attackDef)
-    if not attackDef or not attackDef.Info then
-        return
-    end
-
-    local impactDelay, impactEntry = attackImpactInfo(attackDef.Info)
-    if not impactDelay then
-        return
-    end
-
-    local name = attackDef.Name or ""
-    local lowerName = string.lower(name)
-    local impactWeight = impactEntry
-        and impactEntry.impactInfo
-        and impactEntry.impactInfo.weight
-    local isHeavy = impactWeight == "Heavy" or string.find(lowerName, "heavy", 1, true) ~= nil
-    local isUltimate = string.find(lowerName, "ultimate", 1, true) ~= nil
-
-    local lead = flag("DG_ParryLead", 105) / 1000
-    local delay = math.max(0, impactDelay - lead)
-
-    task.delay(delay, function()
-        if not State.Alive or not shouldReactTo(record) then
-            return
-        end
-
-        if State.AntiParryActive then
-            local now = os.clock()
-            State.DefenseBusyUntil = math.max(State.DefenseBusyUntil, now + 0.18)
-            if flag("DG_AutoDodge", true)
-                and now - (State.AntiParryLastDefense or 0) >= 0.14
-            then
-                if dodge(record.handler) then
-                    State.AntiParryLastDefense = now
-                end
-            end
-            return
-        end
-
-        State.DefenseBusyUntil = math.max(State.DefenseBusyUntil, os.clock() + 0.35)
-
-        local mode = flag("DG_DefenseMode", "Hybrid")
-        local acted = false
-
-        if isUltimate and flag("DG_DodgeUltimate", true) and flag("DG_AutoDodge", true) then
-            acted = dodge(record.handler)
-        elseif mode == "Dodge" then
-            acted = dodge(record.handler)
-        elseif mode == "Parry" then
-            acted = pressParry()
-            if not acted and flag("DG_AutoDodge", true) then
-                acted = dodge(record.handler)
-            end
-        else
-            if isHeavy and flag("DG_DodgeHeavy", false) and flag("DG_AutoDodge", true) then
-                acted = dodge(record.handler)
-            else
-                acted = pressParry()
-                if not acted and flag("DG_AutoDodge", true) then
-                    acted = dodge(record.handler)
-                end
-            end
-        end
-
-        if acted then
-            debugNotify(
-                string.format("%s: %s (impact %.0fms)",
-                    isUltimate and "ULT dodge" or (isHeavy and "Heavy defense" or "Defense"),
-                    name,
-                    impactDelay * 1000
-                )
-            )
-        end
-    end)
-end
-
-local function applyImpactDefense(impactData)
-    if not State.Alive
-        or not flag("DG_Master", true)
-        or not flag("DG_ImpactDefense", true)
-    then
-        return false
-    end
-
-    local handler = getLocalHandler()
-    if localPaused(handler) or not handler then
-        return false
-    end
-
-    local autoParry = flag("DG_AutoParry", true)
-    local autoDodge = flag("DG_AutoDodge", true)
-    if not autoParry and not autoDodge then
-        return false
-    end
-
-    local sourceName = ""
-    if type(impactData) == "table" and impactData.sourceModule then
-        sourceName = string.lower(tostring(impactData.sourceModule.Name or impactData.sourceModule))
-    end
-
-    local mode = flag("DG_DefenseMode", "Hybrid")
-    local isUltimate = string.find(sourceName, "ultimate", 1, true) ~= nil
-    local isHeavy = string.find(sourceName, "heavy", 1, true) ~= nil
-    local useDodge = false
-
-    if isUltimate and flag("DG_DodgeUltimate", true) and autoDodge then
-        useDodge = true
-    elseif mode == "Dodge" then
-        useDodge = autoDodge
-    elseif mode == "Parry" then
-        useDodge = not autoParry and autoDodge
-    elseif isHeavy and flag("DG_DodgeHeavy", false) and autoDodge then
-        useDodge = true
-    elseif not autoParry and autoDodge then
-        useDodge = true
-    end
-
-    if State.AntiParryActive and autoDodge then
-        useDodge = true
-    end
-
-    State.DefenseBusyUntil = math.max(State.DefenseBusyUntil, os.clock() + 0.3)
-
-    if Compat.External then
-        local acted
-        if useDodge then
-            acted = dodge(nil)
-        else
-            acted = pressParry()
-            if not acted and autoDodge then
-                acted = dodge(nil)
-            end
-        end
-        if acted then
-            debugNotify(useDodge and "Impact dodge" or "Impact parry")
-        end
-        return acted == true
-    end
-
-    handler._desiredQueuedAction = nil
-    handler._desiredQueuedActionDuration = nil
-
-    State.ImpactDefenseToken += 1
-    local token = State.ImpactDefenseToken
-
-    if useDodge then
-        handler.IsDodging = true
-    else
-        handler.IsParrying = true
-    end
-
-    task.delay(0.09, function()
-        if not State.Alive or token ~= State.ImpactDefenseToken then
-            return
-        end
-
-        local current = getLocalHandler()
-        if current ~= handler then
-            return
-        end
-
-        if useDodge then
-            local action = handler.ActionManager and handler.ActionManager.CurrentAction
-            if not (action and action.ActionType == "Dodge" and action.Started) then
-                handler.IsDodging = nil
-            end
-        else
-            local block = handler.ActionManager and handler.ActionManager.BlockAction
-            if not (block and block.Started) then
-                handler.IsParrying = false
-            end
-        end
-    end)
-
-    debugNotify(useDodge and "Impact dodge" or "Impact parry")
-    return true
-end
-
-local function cancelQueuedOffense(handler)
-    handler = handler or getLocalHandler()
-    if not handler then
-        return
-    end
-
-    if Compat.External then
-        externalReleaseAction("Light")
-        externalReleaseAction("Heavy")
-        externalReleaseAction("Ultimate")
-        return
-    end
-
-    handler._desiredQueuedAction = nil
-    handler._desiredQueuedActionDuration = nil
-
-    local manager = handler.ActionManager
-    if manager and manager._clearQueuedAction then
-        pcall(manager._clearQueuedAction, manager)
-    end
-end
-
-local function isParryStaggerAction(action)
-    if not action or action.ActionType ~= "Stagger" then
-        return false
-    end
-
-    local properties = action.Properties
-    local staggerType = properties and properties.staggerType
-    if staggerType and string.find(string.lower(tostring(staggerType)), "parry", 1, true) then
-        return true
-    end
-
-    return false
-end
-
-local function recordInFreshParryWindow(record)
-    if not flag("DG_AntiParry", true) or not record then
-        return false
-    end
-
+function App:step(dt)
     local now = os.clock()
-    return now < (record.guardDangerUntil or 0)
-        or now < (record.parryPunishUntil or 0)
-end
-
-local function getRecoveryPosture(handler)
-    local model = handler and handler.OriginalModel
-    if not model then
-        return nil, nil
+    if now - S.lastBind >= 0.5 then
+        S.lastBind = now
+        self:bind()
+        for model, rec in S.foes do
+            if not model.Parent then self:remove(model) else
+                rec.h = self:handler(model) or rec.h
+                self:animator(rec)
+            end
+        end
+        self:scan()
     end
-
-    local posture = model:GetAttribute("Posture")
-    local maxPosture = model:GetAttribute("MaxPosture")
-    if type(posture) ~= "number"
-        or type(maxPosture) ~= "number"
-        or maxPosture <= 0
-    then
-        return nil, nil
+    if now - S.lastPing >= 2 then
+        S.lastPing = now
+        if C.ping then
+            local ok, ping = pcall(C.ping.GetPing, C.ping)
+            if ok and type(ping) == "number" then S.ping = math.clamp(ping, 0, 0.4) end
+        end
     end
-
-    return posture, maxPosture
-end
-
-local function antiParryShieldRecovered(handler, now)
-    now = now or os.clock()
-
-    local startedAt = State.AntiParryStartedAt or now
-    if now - startedAt < 0.55 then
-        State.AntiParryReadySince = 0
-        return false
-    end
-
-    local posture, maxPosture = getRecoveryPosture(handler)
-    if not posture or not maxPosture then
-        local fallback = tonumber(flag("DG_ParriedRecovery", 2.5)) or 2.5
-        return now - startedAt >= math.max(0.75, fallback)
-    end
-
-    local threshold = tonumber(flag("DG_RecoveryPosture", 0.9)) or 0.9
-    if threshold < 0.5 then
-        threshold = 0.5
-    elseif threshold > 1 then
-        threshold = 1
-    end
-
-    if posture < maxPosture * threshold then
-        State.AntiParryReadySince = 0
-        return false
-    end
-
-    if not State.AntiParryReadySince or State.AntiParryReadySince == 0 then
-        State.AntiParryReadySince = now
-        return false
-    end
-
-    local stable = tonumber(flag("DG_RecoveryStable", 0.2)) or 0.2
-    return now - State.AntiParryReadySince >= math.max(0.05, stable)
-end
-
-local function finishAntiParryRecovery()
-    if not State.AntiParryActive then
-        return
-    end
-
-    local attacker = State.AntiParryAttacker
-    local record = attacker and State.EnemyRecords[attacker]
-    if record then
-        record.parryPunishUntil = 0
-    end
-
-    State.AntiParryActive = false
-    State.AntiParryStartedAt = 0
-    State.AntiParryHardStop = 0
-    State.AntiParryReadySince = 0
-    State.AntiParryPostureAtStart = nil
-    State.AntiParryPostureMax = nil
-    State.AntiParryUntil = 0
-    State.AntiParryAttacker = nil
-    State.AntiParryRetreatPoint = nil
-    State.AntiParryToken += 1
-    State.DefenseBusyUntil = math.max(State.DefenseBusyUntil, os.clock() + 0.12)
-    debugNotify("Anti-parry recovery complete")
-end
-
-local function refreshAntiParryRetreatPoint(handler)
-    if not State.AntiParryActive
-        or not handler
-        or not handler.Root
-    then
-        return
-    end
-
-    local attacker = State.AntiParryAttacker
-    local attackerRoot = attacker and attacker.Root
-    local away
-
-    if attackerRoot then
-        away = handler.Root.Position - attackerRoot.Position
-        away = Vector3.new(away.X, 0, away.Z)
-    end
-
-    if not away or away.Magnitude < 0.001 then
-        away = computeDodgeDirection(attacker)
-    end
-
-    if away.Magnitude < 0.001 then
-        return
-    end
-
-    local point = State.AntiParryRetreatPoint
-    if not point or (point - handler.Root.Position).Magnitude < 2 then
-        State.AntiParryRetreatPoint = handler.Root.Position
-            + away.Unit * math.max(8, flag("DG_AntiParryRetreat", 9))
-    end
-end
-
-local function beginAntiParryRecovery(record, reason)
-    if not State.Alive or not flag("DG_AntiParry", true) then
-        return
-    end
-
-    local handler = getLocalHandler()
-    if localPaused(handler) or not handler then
-        return
-    end
-
-    local attacker = record and record.handler or State.LastQueuedAttackTarget or State.CurrentTargetHandler
-    local now = os.clock()
-    local alreadyRecovering = State.AntiParryActive
-        and now < (State.AntiParryHardStop or 0)
-
-    if not alreadyRecovering then
-        State.AntiParryStartedAt = now
-        State.AntiParryReadySince = 0
-        State.AntiParryPostureAtStart, State.AntiParryPostureMax =
-            getRecoveryPosture(handler)
+    local paused = self:paused()
+    if paused then
+        S.mode = paused
+        self:halt()
     else
-        State.AntiParryReadySince = 0
-    end
-
-    State.AntiParryActive = true
-    State.AntiParryAttacker = attacker
-
-    local recoveryMax = tonumber(flag("DG_ParriedRecovery", 2.5)) or 2.5
-    recoveryMax = math.max(0.75, recoveryMax)
-    State.AntiParryHardStop = math.max(
-        State.AntiParryHardStop or 0,
-        now + recoveryMax
-    )
-    State.AntiParryUntil = State.AntiParryHardStop
-    State.DefenseBusyUntil = math.max(State.DefenseBusyUntil, State.AntiParryUntil)
-
-    if record then
-        record.parryPunishUntil = math.max(
-            record.parryPunishUntil or 0,
-            State.AntiParryUntil
-        )
-    end
-
-    cancelQueuedOffense(handler)
-    releaseBlock(handler)
-    refreshAntiParryRetreatPoint(handler)
-
-    State.AntiParryToken += 1
-    local token = State.AntiParryToken
-
-    task.spawn(function()
-        while State.Alive
-            and token == State.AntiParryToken
-            and State.AntiParryActive
-            and os.clock() < State.AntiParryHardStop
-        do
-            local current = getLocalHandler()
-            if not current or current ~= handler then
-                return
-            end
-
-            if localPaused(current) then
-                finishAntiParryRecovery()
-                return
-            end
-
-            local now = os.clock()
-            if antiParryShieldRecovered(current, now) then
-                finishAntiParryRecovery()
-                return
-            end
-
-            cancelQueuedOffense(current)
-
-            local manager = current.ActionManager
-            local action = manager and manager.CurrentAction
-            local canDodge = flag("DG_AutoDodge", true)
-                and now - (State.AntiParryLastDefense or 0) >= 0.16
-
-            if canDodge and (
-                isParryStaggerAction(action)
-                or (
-                    action
-                    and action.ActionType == "BasicAttack"
-                    and action.CanCancel
-                )
-            ) then
-                if dodge(attacker) then
-                    State.AntiParryLastDefense = now
-                end
-            end
-
-            task.wait(0.025)
+        local recovering = self:recovery(now)
+        if self:flag("AutoAttack", false) and now - S.lastPick >= 0.15 then
+            S.lastPick = now
+            self:setTarget(self:pick(now))
+        elseif not self:flag("AutoAttack", false) then
+            self:setTarget(nil)
         end
-
-        if State.Alive
-            and token == State.AntiParryToken
-            and State.AntiParryActive
-        then
-            finishAntiParryRecovery()
-            debugNotify("Anti-parry recovery timeout")
+        if S.guardHeld and now >= S.blockEnd then self:releaseGuard() end
+        S.defTick = (S.defTick or 0) + dt
+        if S.defTick >= 0.025 then
+            S.defTick = 0
+            local soon = self:threats(now)
+            if not recovering then self:offense(now, soon) end
         end
-    end)
-
-    debugNotify("Anti-parry: " .. tostring(reason or "enemy parry"))
+        if self:flag("AutoAttack", false) and self:flag("AutoEquip", true) and not S.h.EquippedWeapon
+            and now - S.lastEquip >= 0.9 then
+            local equip = Req:FindFirstChild("SetEquippedWeapon")
+            if equip then equip:FireServer(true) end
+            S.lastEquip = now
+        end
+        if now - S.lastNav >= 0.1 then S.lastNav = now self:navigate(now) end
+        if recovering then S.mode = "Recovering"
+        elseif now < S.busyEnd then S.mode = "Defending"
+        elseif S.target and self:danger(S.target, now) then S.mode = "Waiting out parry"
+        elseif S.target then S.mode = "Fighting"
+        elseif self:flag("AutoAttack", false) then S.mode = "Looking for target"
+        else S.mode = "Defense only" end
+    end
+    if now - S.lastHud >= 0.25 then S.lastHud = now self:hud() end
 end
 
-local function markFreshEnemyGuard(record)
-    if not record or not flag("DG_AntiParry", true) then
-        return
-    end
-
-    local now = os.clock()
-    local avoid = flag("DG_FreshGuardAvoid", 0.28)
-    record.guardStartedAt = now
-    record.guardDangerUntil = math.max(record.guardDangerUntil or 0, now + avoid)
-
-    local localHandler = getLocalHandler()
-    local recentlyAttacked = State.LastQueuedAttackTarget == record.handler
-        and now - State.LastQueuedAttackAt <= 0.8
-    local selected = State.CurrentTargetHandler == record.handler
-
-    if (recentlyAttacked or selected)
-        and localHandler
-        and handlerDistance(localHandler, record.handler) <= flag("DG_AttackRange", 10) + 4
-    then
-        cancelQueuedOffense(localHandler)
-        State.DefenseBusyUntil = math.max(State.DefenseBusyUntil, record.guardDangerUntil)
-
-        local action = localHandler.ActionManager and localHandler.ActionManager.CurrentAction
-        if action
-            and action.ActionType == "BasicAttack"
-            and action.CanCancel
-            and flag("DG_AutoDodge", true)
-        then
-            dodge(record.handler)
-        end
-
-        debugNotify("Avoiding fresh enemy parry")
-    end
+function App:cleanup()
+    if not S.alive then return end
+    S.alive, S.ready = false, false
+    self:halt()
+    self:drop(S.cons)
+    self:drop(S.own)
+    for model in S.foes do self:remove(model) end
+    for key in S.keys do self:send(key, false) end
+    for key in S.tokens do S.tokens[key] += 1 end
+    if C.input then C.input:Destroy() C.input = nil end
+    if UI.float and not UI.float.Destroyed then UI.float:Destroy() end
+    if UI.hud and not UI.hud.Destroyed then UI.hud:Destroy() end
+    if Gate then Gate:Destroy() Gate = nil end
+    table.clear(S.weapons)
+    table.clear(S.los)
+    S.h, S.target, S.lastFoe, S.recoverFoe = nil, nil, nil, nil
 end
 
-local function enemyParryLikelyOurs(record)
-    if not record or not record.handler then
-        return false
-    end
-
-    local handler = getLocalHandler()
-    if not handler then
-        return false
-    end
-
-    local action = handler.ActionManager and handler.ActionManager.CurrentAction
-    if isParryStaggerAction(action) then
-        return true
-    end
-
-    local now = os.clock()
-    return State.LastQueuedAttackTarget == record.handler
-        and now - State.LastQueuedAttackAt <= 1.1
-        and handlerDistance(handler, record.handler) <= flag("DG_AttackRange", 10) + 6
+function App:unload()
+    self:cleanup()
+    if UI.lib and not UI.lib.Unloaded then UI.lib:Unload() end
 end
 
-local function pollLocalParryStagger()
-    if not flag("DG_AntiParry", true) then
-        State.LastParryStaggerAction = nil
-        return
-    end
-
-    local handler = getLocalHandler()
-    local action = handler and handler.ActionManager and handler.ActionManager.CurrentAction
-
-    if action == State.LastParryStaggerAction then
-        return
-    end
-
-    if isParryStaggerAction(action) then
-        State.LastParryStaggerAction = action
-
-        local attacker = State.LastQueuedAttackTarget or State.CurrentTargetHandler
-        local record = attacker and State.EnemyRecords[attacker] or nil
-        beginAntiParryRecovery(record, "you were parried")
-    elseif not action then
-        State.LastParryStaggerAction = nil
-    end
+local ok, err = xpcall(function() App:boot() end, debug.traceback)
+if not ok then
+    App:unload()
+    error("[Dueling Grounds] " .. tostring(err), 0)
 end
-
-local function untrackEnemy(handler)
-    local record = State.EnemyRecords[handler]
-    if not record then
-        return
-    end
-
-    for _, conn in ipairs(record.connections) do
-        disconnect(conn)
-    end
-
-    State.EnemyRecords[handler] = nil
-
-    if State.CurrentTargetHandler == handler then
-        State.CurrentTarget = nil
-        State.CurrentTargetHandler = nil
-    end
-end
-
-local function trackEnemy(handler)
-    if not State.Alive or not handler or State.EnemyRecords[handler] or not isEnemy(handler) then
-        return
-    end
-
-    local record = {
-        handler = handler,
-        model = handler.OriginalModel,
-        attackMap = {},
-        connections = {},
-        guardStartedAt = 0,
-        guardDangerUntil = 0,
-        parryPunishUntil = 0,
-    }
-    State.EnemyRecords[handler] = record
-
-    refreshAttackMap(record)
-
-    if handler.EquippedWeaponChanged and handler.EquippedWeaponChanged.Connect then
-        record.connections[#record.connections + 1] = handler.EquippedWeaponChanged:Connect(function()
-            task.defer(refreshAttackMap, record)
-        end)
-    end
-
-    local model = record.model
-    if model then
-        if model:GetAttribute("IsBlocking") then
-            markFreshEnemyGuard(record)
-        end
-
-        record.connections[#record.connections + 1] = model:GetAttributeChangedSignal("IsBlocking"):Connect(function()
-            if model:GetAttribute("IsBlocking") then
-                markFreshEnemyGuard(record)
-            end
-        end)
-
-        record.connections[#record.connections + 1] = model:GetAttributeChangedSignal("ParriedEvent"):Connect(function()
-            if enemyParryLikelyOurs(record) then
-                beginAntiParryRecovery(record, "enemy landed a parry")
-            end
-        end)
-    end
-
-    if handler.Animator and handler.Animator.AnimationPlayed then
-        record.connections[#record.connections + 1] = handler.Animator.AnimationPlayed:Connect(function(track)
-            if not State.Alive or not shouldReactTo(record) then
-                return
-            end
-
-            local anim = track and track.Animation
-            local id = anim and normalizeAnimationId(anim.AnimationId)
-            if not id then
-                return
-            end
-
-            local bucket = record.attackMap[id]
-            if not bucket then
-                refreshAttackMap(record)
-                bucket = record.attackMap[id]
-            end
-
-            local attackDef = chooseAttackDefinition(bucket)
-            if attackDef then
-                scheduleDefense(record, attackDef)
-            elseif flag("DG_UnknownActionDodge", true)
-                and flag("DG_AutoDodge", true)
-                and track
-                and track.Priority == Enum.AnimationPriority.Action
-            then
-                local now = os.clock()
-                if now - (record.lastUnknownDefense or 0) >= 0.14 then
-                    record.lastUnknownDefense = now
-                    State.DefenseBusyUntil = math.max(State.DefenseBusyUntil, now + 0.32)
-                    dodge(record.handler)
-                    debugNotify("Unknown Action dodge: " .. tostring(id))
-                end
-            end
-        end)
-    end
-
-    if handler.Destroyed and handler.Destroyed.Connect then
-        record.connections[#record.connections + 1] = handler.Destroyed:Connect(function()
-            untrackEnemy(handler)
-        end)
-    end
-end
-
-local function bindLocalHandler(handler)
-    State.LocalHandler = handler
-
-    disconnect(State.LocalParryConnection)
-    State.LocalParryConnection = nil
-
-    if not handler or not handler.Parried or not handler.Parried.Connect then
-        return
-    end
-
-    State.LocalParryConnection = handler.Parried:Connect(function()
-        if Compat.External
-            and handler.OriginalModel
-            and not handler.OriginalModel:GetAttribute("ParriedEvent")
-        then
-            return
-        end
-        if not State.Alive or localPaused(handler) or not flag("DG_AutoCounter", true) then
-            return
-        end
-
-        local delay = flag("DG_CounterDelay", 0.03)
-        task.delay(delay, function()
-            if not State.Alive or localPaused(getLocalHandler()) then
-                return
-            end
-
-            local h = getLocalHandler()
-            if not h then
-                return
-            end
-
-            local counter = flag("DG_CounterAttack", "Heavy")
-            if Compat.External then
-                externalTap(counter == "Heavy" and "Heavy" or "Light", 0.04)
-            else
-                h._desiredQueuedAction = counter == "Heavy" and "HeavyAttack" or "LightAttack"
-                h._desiredQueuedActionDuration = nil
-            end
-            debugNotify("Countered after parry")
-        end)
-    end)
-end
-
-local function targetScore(handler, mode, localHandler)
-    local model = handler.OriginalModel
-    local dist = handlerDistance(localHandler, handler)
-
-    if mode == "Lowest Health" then
-        return model:GetAttribute("Health") or math.huge
-    elseif mode == "Lowest Posture" then
-        return model:GetAttribute("Posture") or math.huge
-    end
-
-    return dist
-end
-
-local function selectTarget()
-    local localHandler = getLocalHandler()
-    if not localHandler or not localHandler.Root then
-        return nil
-    end
-
-    local maxRange = flag("DG_TargetRange", 100)
-    local mode = flag("DG_TargetMode", "Nearest")
-    local bestHandler, bestScore
-
-    for handler in pairs(State.EnemyRecords) do
-        local model = handler.OriginalModel
-        if isEnemy(handler)
-            and modelAlive(model)
-            and handler.Root
-            and handlerDistance(localHandler, handler) <= maxRange
-        then
-            local safe = model:GetAttribute("InSafeZone")
-            if not (flag("DG_IgnoreSafeTargets", true) and safe) then
-                local score = targetScore(handler, mode, localHandler)
-                if bestScore == nil or score < bestScore then
-                    bestScore = score
-                    bestHandler = handler
-                end
-            end
-        end
-    end
-
-    return bestHandler
-end
-
-local function setTarget(handler)
-    if State.CurrentTargetHandler == handler then
-        return
-    end
-
-    State.CurrentTargetHandler = handler
-    State.CurrentTarget = handler and handler.Root or nil
-
-    pcall(function()
-        TargetLockController:SetForcedTargetLock(State.CurrentTarget)
-        TargetLockController:SetTarget(State.CurrentTarget)
-    end)
-
-    if handler and handler.Player then
-        debugNotify("Target: " .. handler.Player.Name)
-    end
-end
-
-local function clearForcedTarget()
-    pcall(function()
-        TargetLockController:SetForcedTargetLock(nil)
-    end)
-end
-
-local function targetDistance()
-    local localHandler = getLocalHandler()
-    local target = State.CurrentTargetHandler
-    return handlerDistance(localHandler, target)
-end
-
-local function tryCritical()
-    if not flag("DG_AutoCritical", true) then
-        return false
-    end
-
-    local critical
-    if Compat.External then
-        local target = State.CurrentTargetHandler
-        critical = target and target.Root or nil
-        if critical and not critical:GetAttribute("OpenForCritical") then
-            critical = nil
-        end
-    else
-        critical = TargetLockController.CriticalStrikeTarget
-    end
-
-    if not critical or os.clock() - State.LastCritical < 0.35 then
-        return false
-    end
-
-    local parent = critical.Parent
-    if not parent then
-        return false
-    end
-
-    local localHandler = getLocalHandler()
-    local targetHandler = CharacterController:GetCharacterHandler(parent)
-    if targetHandler and handlerDistance(localHandler, targetHandler) > flag("DG_AttackRange", 10) + 4 then
-        return false
-    end
-
-    State.LastCritical = os.clock()
-    PlayerCharacter.Request.CriticalStrike:FireServer(parent)
-    debugNotify("Critical strike")
-    return true
-end
-
-local function tryAttack()
-    local handler = getLocalHandler()
-    local target = State.CurrentTargetHandler
-
-    if localPaused(handler)
-        or not flag("DG_AutoAttack", true)
-        or not target
-        or not target.Root
-        or not modelAlive(target.OriginalModel)
-    then
-        return
-    end
-
-    local now = os.clock()
-    if now < State.DefenseBusyUntil then
-        return
-    end
-
-    local record = State.EnemyRecords[target]
-    if State.AntiParryActive
-        or recordInFreshParryWindow(record)
-        or (flag("DG_AntiParry", true)
-            and State.AntiParryAttacker == target
-            and now < State.AntiParryUntil)
-    then
-        cancelQueuedOffense(handler)
-        return
-    end
-
-    if handlerDistance(handler, target) > flag("DG_AttackRange", 10) then
-        return
-    end
-
-    if tryCritical() then
-        return
-    end
-
-    if flag("DG_AutoUltimate", true)
-        and (handler.OriginalModel:GetAttribute("UltimateEnergy") or 0) >= 100
-    then
-        if Compat.External then
-            externalTap("Ultimate", 0.04)
-        else
-            handler._desiredQueuedAction = "Ultimate"
-            handler._desiredQueuedActionDuration = nil
-        end
-        State.LastQueuedAttackAt = os.clock()
-        State.LastQueuedAttackTarget = target
-        return
-    end
-
-    local mode = flag("DG_AttackMode", "Smart")
-    local desired
-
-    if mode == "Light" then
-        desired = "LightAttack"
-    elseif mode == "Heavy" then
-        desired = "HeavyAttack"
-    elseif mode == "Mixed" then
-        State.AttackCounter += 1
-        desired = State.AttackCounter % 4 == 0 and "HeavyAttack" or "LightAttack"
-    else
-        local targetBlocking = target.OriginalModel:GetAttribute("IsBlocking")
-            or target.OriginalModel:GetAttribute("ClientIsBlocking")
-        local targetPosture = target.OriginalModel:GetAttribute("Posture")
-        local targetMaxPosture = target.OriginalModel:GetAttribute("MaxPosture")
-        if targetBlocking
-            or (targetPosture and targetMaxPosture and targetPosture <= targetMaxPosture * 0.3)
-        then
-            desired = "HeavyAttack"
-        else
-            desired = "LightAttack"
-        end
-    end
-
-    if Compat.External then
-        externalTap(desired == "HeavyAttack" and "Heavy" or "Light", 0.04)
-    else
-        handler._desiredQueuedAction = desired
-        handler._desiredQueuedActionDuration = nil
-    end
-    State.LastQueuedAttackAt = os.clock()
-    State.LastQueuedAttackTarget = target
-end
-
-local function tryEquip()
-    local handler = getLocalHandler()
-    if localPaused(handler) or not flag("DG_AutoEquip", true) then
-        return
-    end
-
-    if handler.EquippedWeapon == nil and os.clock() - State.LastEquip >= 0.8 then
-        State.LastEquip = os.clock()
-        PlayerCharacter.Request.SetEquippedWeapon:FireServer(true)
-    end
-end
-
-local function updateMovement()
-    local handler = getLocalHandler()
-    if not handler then
-        if Compat.External then
-            externalReleaseMovement()
-        end
-        return
-    end
-
-    if localPaused(handler) then
-        if Compat.External then
-            externalReleaseMovement()
-        else
-            handler.DesiredMoveTo = nil
-        end
-        State.MovementOverride = false
-        return
-    end
-
-    local now = os.clock()
-
-    if Compat.External then
-        if State.AntiParryActive then
-            refreshAntiParryRetreatPoint(handler)
-        end
-
-        if now < State.ForcedMoveUntil and State.ForcedMoveDirection.Magnitude > 0.01 then
-            externalMoveDirection(State.ForcedMoveDirection)
-            State.MovementOverride = true
-            return
-        end
-
-        if State.AntiParryActive and now < State.AntiParryUntil then
-            refreshAntiParryRetreatPoint(handler)
-            local point = State.AntiParryRetreatPoint
-            if point and handler.Root then
-                local retreat = point - handler.Root.Position
-                externalMoveDirection(retreat)
-                State.MovementOverride = true
-                return
-            end
-        elseif State.AntiParryRetreatPoint then
-            State.AntiParryRetreatPoint = nil
-            State.AntiParryAttacker = nil
-        end
-
-        if not flag("DG_AutoChase", true) then
-            externalReleaseMovement()
-            State.MovementOverride = false
-            return
-        end
-
-        local target = State.CurrentTargetHandler
-        if not target or not target.Root or not handler.Root then
-            externalReleaseMovement()
-            State.MovementOverride = false
-            return
-        end
-
-        local delta = target.Root.Position - handler.Root.Position
-        local flat = Vector3.new(delta.X, 0, delta.Z)
-        if flat.Magnitude < 0.01 then
-            externalReleaseMovement()
-            State.MovementOverride = false
-            return
-        end
-
-        local preferred = flag("DG_PreferredDistance", 7)
-        if flat.Magnitude > preferred then
-            externalMoveDirection(flat)
-            State.MovementOverride = true
-        elseif flag("DG_AutoStrafe", true) then
-            local side = Vector3.new(-flat.Z, 0, flat.X).Unit
-            local sign = (math.floor(now * 1.35) % 2 == 0) and 1 or -1
-            externalMoveDirection(side * sign)
-            State.MovementOverride = true
-        else
-            externalReleaseMovement()
-            State.MovementOverride = false
-        end
-        return
-    end
-
-    if State.AntiParryActive and now < State.AntiParryUntil then
-        refreshAntiParryRetreatPoint(handler)
-        local point = State.AntiParryRetreatPoint
-        if point and handler.Root then
-            handler.DesiredMoveTo = point
-            State.MovementOverride = true
-            return
-        end
-    elseif State.AntiParryRetreatPoint then
-        State.AntiParryRetreatPoint = nil
-        State.AntiParryAttacker = nil
-    end
-
-    if not flag("DG_AutoChase", true) then
-        handler.DesiredMoveTo = nil
-        State.MovementOverride = false
-        return
-    end
-
-    local target = State.CurrentTargetHandler
-    if not target or not target.Root or not handler.Root then
-        handler.DesiredMoveTo = nil
-        State.MovementOverride = false
-        return
-    end
-
-    local delta = target.Root.Position - handler.Root.Position
-    local flat = Vector3.new(delta.X, 0, delta.Z)
-    if flat.Magnitude < 0.01 then
-        handler.DesiredMoveTo = nil
-        State.MovementOverride = false
-        return
-    end
-
-    local preferred = flag("DG_PreferredDistance", 7)
-
-    if flat.Magnitude > preferred then
-        handler.DesiredMoveTo = target.Root.Position
-        State.MovementOverride = true
-    elseif flag("DG_AutoStrafe", true) then
-        local side = Vector3.new(-flat.Z, 0, flat.X).Unit
-        local sign = (math.floor(os.clock() * 1.35) % 2 == 0) and 1 or -1
-        local radius = math.max(2, preferred * flag("DG_StrafeScale", 0.7))
-        handler.DesiredMoveTo = handler.Root.Position + side * sign * radius
-        State.MovementOverride = true
-    else
-        handler.DesiredMoveTo = nil
-        State.MovementOverride = false
-    end
-end
-
-for _, model in ipairs(CollectionService:GetTagged("CustomCharacter")) do
-    local handler = CharacterController:GetCharacterHandler(model)
-    if handler and isEnemy(handler) then
-        trackEnemy(handler)
-    end
-end
-
-keep(CharacterController.CharacterLoaded:Connect(function(handler)
-    task.defer(trackEnemy, handler)
-end))
-
-keep(CharacterController.LocalCharacterLoaded:Connect(function(handler)
-    bindLocalHandler(handler)
-end))
-
-bindLocalHandler(getLocalHandler())
-
-keep(PlayerCharacter.Update.RegisterImpact.OnClientEvent:Connect(function(_, impactData)
-    applyImpactDefense(impactData)
-end))
-
-keep(RunService.Heartbeat:Connect(function()
-    if not State.Alive then
-        return
-    end
-
-    local now = os.clock()
-
-    if flag("DG_Master", true) and flag("DG_AutoTarget", true) then
-        if now - State.LastTargetRefresh >= 0.12 then
-            State.LastTargetRefresh = now
-            local selected = selectTarget()
-            setTarget(selected)
-        end
-    else
-        if State.CurrentTargetHandler then
-            State.CurrentTargetHandler = nil
-            State.CurrentTarget = nil
-        end
-        clearForcedTarget()
-    end
-
-    pollLocalParryStagger()
-    tryEquip()
-
-    local retry = flag("DG_AttackRetry", 0.06)
-    if now - State.LastAttack >= retry then
-        State.LastAttack = now
-        tryAttack()
-    end
-
-    updateMovement()
-end))
-
-local function cleanup()
-    if not State.Alive then
-        return
-    end
-
-    State.Alive = false
-
-    for _, conn in ipairs(State.Connections) do
-        disconnect(conn)
-    end
-    table.clear(State.Connections)
-
-    disconnect(State.LocalParryConnection)
-    State.LocalParryConnection = nil
-
-    for handler in pairs(State.EnemyRecords) do
-        untrackEnemy(handler)
-    end
-
-    local handler = getLocalHandler()
-    if handler then
-        releaseBlock(handler)
-        handler.IsDodging = nil
-        handler.IsParrying = false
-    end
-
-    if Compat.External then
-        externalReleaseMovement()
-        externalReleaseAction("Light")
-        externalReleaseAction("Heavy")
-        externalReleaseAction("Guard")
-        externalReleaseAction("Dodge")
-        externalReleaseAction("Ultimate")
-        for key in pairs(Compat.PressedKeys) do
-            externalSendKey(key, false)
-        end
-    elseif handler then
-        handler.DesiredMoveTo = nil
-    end
-
-    State.AntiParryActive = false
-    State.AntiParryToken += 1
-    State.AntiParryUntil = 0
-    State.AntiParryHardStop = 0
-    State.AntiParryAttacker = nil
-    State.AntiParryRetreatPoint = nil
-    State.LastQueuedAttackTarget = nil
-
-    if not Compat.External
-        and InputController
-        and InputController.CurrentInput
-        and State.MovementOverride
-    then
-        InputController.CurrentInput.MoveDirection = Vector3.zero
-    end
-
-    clearForcedTarget()
-
-    if ENV.DuelingAutoEverything == State then
-        ENV.DuelingAutoEverything = nil
-    end
-end
-
-State.Cleanup = cleanup
-ENV.DuelingAutoEverything = State
-
-local row = MiscSection:Button()
-row:Add("Rescan Fighters", function()
-    for _, model in ipairs(CollectionService:GetTagged("CustomCharacter")) do
-        local handler = CharacterController:GetCharacterHandler(model)
-        if handler and isEnemy(handler) then
-            trackEnemy(handler)
-        end
-    end
-    notify("Auto Combat", "Fighter cache refreshed.", "success", 2)
-end)
-row:Add("Unload", function()
-    cleanup()
-    VibeUI:Unload()
-end)
-
-pcall(function()
-    VibeUI:CreateSettingsPage(Window)
-end)
-
-notify(
-    "Dueling Grounds Automation",
-    (Compat.External and "Loaded in external compatibility mode. " or "Loaded with native controllers. ")
-        .. "Timed defense + incoming-impact fallback are active; safe-zone pause is ON.",
-    Compat.External and (Compat.VirtualInput and "success" or "warning") or "success",
-    4
-)
+return App

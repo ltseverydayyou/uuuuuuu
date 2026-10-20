@@ -179,7 +179,7 @@ do
 
 		self.SaveManager:SetLibrary(self.Library)
 		self.SaveManager:IgnoreThemeSettings()
-		self.SaveManager:SetIgnoreIndexes({"ToggleUIKey"})
+		self.SaveManager:SetIgnoreIndexes({"ToggleUIKey", "SoundChoice", "SoundVolume"})
 		self.SaveManager:SetFolder(Folder)
 		pcall(function()
 			self.SaveManager:SetSubFolder(tostring(game.GameId))
@@ -187,6 +187,10 @@ do
 
 		self.ThemeManager:SetLibrary(self.Library)
 		self.ThemeManager:SetFolder(Folder)
+
+		if type(setthreadidentity) == "function" then
+			pcall(setthreadidentity, 8)
+		end
 
 		local NativeWindow = self.Library:CreateWindow({
 			Title = Config.Title or "Notoriety",
@@ -257,9 +261,11 @@ do
 					Music = MakeBox(NativeTab, "Left", "Music", "Soundtrack and playback mode", "music"),
 					Volumes = MakeBox(NativeTab, "Right", "Volumes", "Sound and music levels", "volume-2"),
 				}
-			elseif Title == "Equipment" then
-				return {
-					Placement = MakeBox(NativeTab, "Left", "Placement", "Equipment speed and range", "move-3d"),
+            elseif Title == "Misc" then
+                return { Utility = MakeBox(NativeTab, "Left", "Game Actions", "Common heist and menu actions", "ellipsis") }
+            elseif Title == "Equipment" then
+                return {
+					Placement = MakeBox(NativeTab, "Left", "Placement", "Equipment placement and supplies", "move-3d"),
 					Offsets = MakeBox(NativeTab, "Right", "Position Offsets", "Custom equipment placement offsets", "move"),
 				}
 			end
@@ -274,7 +280,7 @@ do
 			local ControlTitle = tostring(Control.Title or "")
 
 			if Title == "Main" then
-				if Flag == "MaxEverything" or Flag == "PoliceHeadScale" then
+				if Flag == "MaxEverything" or Has(Flag, "Police") or Has(ControlTitle, "Police") then
 					return Groups.Heist
 				end
 
@@ -437,7 +443,7 @@ do
 				elseif type(Value) == "string" and Value ~= "" and Value ~= "None" and Value ~= "Unknown" then
 						Name = Value:match("([^%.]+)$") or Value
 				else
-						return
+						Name = "None"
 					end
 
 					Control.Callback(Name)
@@ -446,7 +452,8 @@ do
 				Keybind = Label:AddKeyPicker(Control.Flag, {
 					Default = Control.Value or "RightShift",
 					Text = Control.Title,
-					Mode = "Toggle",
+					Mode = Control.Mode or "Toggle",
+					Callback = Control.Pressed,
 					SyncToggleState = false,
 					NoUI = true,
 					ChangedCallback = HandleChanged,
@@ -616,6 +623,7 @@ NState.Environment.NotorietyInstantReloadEnabled = NState.Environment.NotorietyI
 NState.Environment.NotorietyFullAutoEnabled = NState.Environment.NotorietyFullAutoEnabled ~= false
 NState.Environment.NotorietyBagAutoTeleportEnabled = NState.Environment.NotorietyBagAutoTeleportEnabled == true
 NState.Environment.NotorietyAutoVoidPoliceEnabled = NState.Environment.NotorietyAutoVoidPoliceEnabled == true
+NState.Environment.NotorietyPoliceMode = NState.Environment.NotorietyPoliceMode == "Kill" and "Kill" or "Void"
 NState.Environment.NotorietyVoidTeleportEnabled = NState.Environment.NotorietyVoidTeleportEnabled ~= false
 NState.Environment.NotorietyCamerasDisabled = NState.Environment.NotorietyCamerasDisabled == true
 NState.Environment.NotorietyCitizensCleared = NState.Environment.NotorietyCitizensCleared == true
@@ -632,6 +640,7 @@ NState.Environment.NotorietyBoltDuration = math.clamp(tonumber(NState.Environmen
 NState.Environment.NotorietyAccuracy = tonumber(NState.Environment.NotorietyAccuracy) or 100
 NState.Environment.NotorietyItemESPEnabled = NState.Environment.NotorietyItemESPEnabled == true
 NState.Environment.NotorietyESPTextEnabled = NState.Environment.NotorietyESPTextEnabled ~= false
+NState.Environment.NotorietyESPDistanceLabels = NState.Environment.NotorietyESPDistanceLabels ~= false
 NState.Environment.NotorietyItemESPLabels = NState.Environment.NotorietyItemESPLabels ~= false
 NState.Environment.NotorietyItemESPTransparency = math.clamp(tonumber(NState.Environment.NotorietyItemESPTransparency) or 55, 0, 100)
 NState.Environment.NotorietyItemESPMaxDistance = math.clamp(tonumber(NState.Environment.NotorietyItemESPMaxDistance) or 2500, 0, 10000)
@@ -658,8 +667,6 @@ NState.Environment.NotorietyEquipmentSpeedMultiplier = math.clamp(
 	1,
 	10
 )
-NState.Environment.NotorietyEquipmentRangeEnabled = NState.Environment.NotorietyEquipmentRangeEnabled == true
-NState.Environment.NotorietyEquipmentPlacementRange = math.clamp(tonumber(NState.Environment.NotorietyEquipmentPlacementRange) or 10, 10, 100)
 NState.Environment.NotorietyInfiniteEquipmentEnabled = NState.Environment.NotorietyInfiniteEquipmentEnabled == true
 NState.Environment.NotorietyEquipmentPositionEnabled = NState.Environment.NotorietyEquipmentPositionEnabled == true
 NState.Environment.NotorietyEquipmentPositionX = math.clamp(tonumber(NState.Environment.NotorietyEquipmentPositionX) or 0, -50, 50)
@@ -708,6 +715,7 @@ end
 
 NState.Environment.NotorietyWeaponConnections = {}
 NState.Environment.NotorietyUIConnections = {}
+NState.Unloaded = false
 NState.Environment.NotorietyUnloaded = false
 
 NState.EquipmentSpeedState = {
@@ -715,6 +723,7 @@ NState.EquipmentSpeedState = {
 }
 
 NState.EquipmentPlacementState = {
+	Script = nil,
 	HookInstalled = false,
 	Target = nil,
 	Original = nil,
@@ -722,8 +731,11 @@ NState.EquipmentPlacementState = {
 }
 
 NState.BagTeleportState = {
-	Refresh = 0,
-	Running = false,
+    Refresh = 0,
+    Running = false,
+    Pending = false,
+    Records = setmetatable({}, { __mode = "k" }),
+    Connections = {},
 }
 
 NState.PoliceVoidState = {
@@ -817,7 +829,7 @@ NState.applyNetworkRadius = function()
 end
 
 NState.claimNetworkPart = function(Part, UseTeleport, Fast)
-	if NState.Environment.NotorietyUnloaded
+	if NState.Unloaded
 		or not Part
 		or not Part:IsA("BasePart")
 		or Part.Anchored
@@ -853,7 +865,7 @@ NState.claimNetworkPart = function(Part, UseTeleport, Fast)
 	local Delay = Fast and 0.015 or 0.05
 
 	for _ = 1, Max do
-		if NState.Environment.NotorietyUnloaded then
+		if NState.Unloaded then
 			return false
 		end
 
@@ -870,76 +882,82 @@ NState.claimNetworkPart = function(Part, UseTeleport, Fast)
 end
 
 NState.getBagTargetCFrame = function()
-	local Area = NState.Workspace:FindFirstChild("BagSecuredArea")
-	local Floor = Area and Area:FindFirstChild("FloorPart", true)
-
-	if Floor and Floor:IsA("BasePart") then
-		return Floor.CFrame + Vector3.new(0, 3, 0)
-	end
-
-	local Character = NState.LocalPlayer.Character
-	local Root = Character and Character:FindFirstChild("HumanoidRootPart")
-
-	return Root and Root.CFrame or nil
+    local Area = NState.Workspace:FindFirstChild("BagSecuredArea")
+    local Floor = Area and Area:FindFirstChild("FloorPart", true)
+    if Floor and Floor:IsA("BasePart") then
+        local Frame = Floor.CFrame
+        local Size = Floor.Size
+        local Height = math.abs(Frame.RightVector.Y) * Size.X
+            + math.abs(Frame.UpVector.Y) * Size.Y + math.abs(Frame.LookVector.Y) * Size.Z
+        return CFrame.new(Floor.Position + Vector3.new(0, Height * 0.5 + 0.6, 0))
+    end
+    return nil
 end
 
 NState.teleportBags = function()
-	if NState.NetworkState.Running then
-		return 0
-	end
-
-	local Bags = NState.Workspace:FindFirstChild("Bags")
-	local TargetCFrame = NState.getBagTargetCFrame()
-
-	if not Bags or not TargetCFrame then
-		return 0
-	end
-
-	NState.NetworkState.Running = true
-
-	local Character = NState.LocalPlayer.Character
-	local OriginalCFrame = NState.Environment.NotorietyVoidTeleportEnabled == true
-		and Character
-		and Character:GetPivot()
-		or nil
-	local Moved = 0
-
-	pcall(function()
-		for _, Object in Bags:GetChildren() do
-			if Object:IsA("Model") or Object:IsA("BasePart") then
-				if Object.Name ~= "KEEPER" then
-					local Root = NState.getModelRoot(Object)
-
-					if Root and NState.claimNetworkPart(
-							Root,
-							NState.Environment.NotorietyVoidTeleportEnabled,
-							NState.Environment.NotorietyBagAutoTeleportEnabled
-						) then
-						if Object:IsA("Model") then
-							Object:PivotTo(TargetCFrame)
-						else
-							Object.CFrame = TargetCFrame
-						end
-
-						Moved += 1
-					end
-				end
-			end
-		end
-	end)
-
-	if Character and OriginalCFrame then
-		pcall(function()
-			Character:PivotTo(OriginalCFrame)
-		end)
-	end
-
-	NState.NetworkState.Running = false
-	return Moved
+    local State = NState.BagTeleportState
+    if NState.Unloaded or State.Running then
+        State.Pending = true
+        return 0
+    end
+    local Folder = NState.Workspace:FindFirstChild("Bags")
+    local Target = NState.getBagTargetCFrame()
+    if not Folder or not Target then return 0 end
+    State.Running = true
+    State.Pending = false
+    local Moved = 0
+    local Char = NState.LocalPlayer.Character
+    local Home
+    local Lock = false
+    local Now = os.clock()
+    local function Move(Obj, Part)
+        if NState.Unloaded or not Obj.Parent or not Part.Parent then return end
+        if Obj:IsA("Model") then Obj:PivotTo(Target) else Part.CFrame = Target end
+        Part.AssemblyLinearVelocity = Vector3.new(0, -6, 0)
+        Part.AssemblyAngularVelocity = Vector3.zero
+        State.Records[Obj] = os.clock()
+        Moved += 1
+    end
+    local Ok, Err = xpcall(function()
+        local Pending = {}
+        for _, Obj in Folder:GetChildren() do
+            if Obj.Name == "KEEPER" then continue end
+            local Part = NState.getModelRoot(Obj)
+            if not Part or Part.Anchored then continue end
+            if (Part.Position - Target.Position).Magnitude <= 2 then continue end
+            if Now - (State.Records[Obj] or -math.huge) < 0.2 then continue end
+            local Owned = #NState.Players:GetPlayers() <= 1
+            if type(isnetworkowner) == "function" then
+                local Good, Value = pcall(isnetworkowner, Part)
+                Owned = Good and Value == true
+            end
+            if Owned then Move(Obj, Part) else Pending[#Pending + 1] = { Obj, Part } end
+        end
+        if #Pending == 0 or NState.NetworkState.Running then return end
+        NState.NetworkState.Running = true
+        Lock = true
+        if NState.Environment.NotorietyVoidTeleportEnabled and Char then Home = Char:GetPivot() end
+        for _, Entry in Pending do
+            if NState.Unloaded then break end
+            local Obj, Part = Entry[1], Entry[2]
+            State.Records[Obj] = os.clock()
+            if Part.Parent and NState.claimNetworkPart(Part, NState.Environment.NotorietyVoidTeleportEnabled, true) then
+                Move(Obj, Part)
+            end
+        end
+    end, debug.traceback)
+    if Home and Char == NState.LocalPlayer.Character and Char.Parent then
+        pcall(Char.PivotTo, Char, Home)
+    end
+    if Lock then NState.NetworkState.Running = false end
+    State.Running = false
+    if not Ok then warn("[Notoriety Bags] " .. tostring(Err)) end
+    return Moved
 end
 
 NState.getExitCFrame = function()
-	local Van = NState.Workspace:FindFirstChild("EscapeVan")
+    local Area = NState.Workspace:FindFirstChild("BagSecuredArea")
+    local Van = NState.Workspace:FindFirstChild("EscapeVan") or (Area and Area:FindFirstChild("EscapeVan"))
 	local VanPart = Van and Van:FindFirstChild("ClientCar", true)
 
 	if VanPart and VanPart:IsA("BasePart") then
@@ -1019,7 +1037,7 @@ NState.movePoliceToVoid = function(SkipVoid, Fast, NearestOnly)
 
 	pcall(function()
 		for _, Target in Targets do
-			if NState.Environment.NotorietyUnloaded then
+			if NState.Unloaded then
 				break
 			end
 
@@ -1086,7 +1104,7 @@ NState.moveCitizensToVoid = function(SkipVoid, Fast)
 	local Targets = {}
 
 	for _, Target in Folder:GetChildren() do
-		if NState.Environment.NotorietyUnloaded then
+		if NState.Unloaded then
 			break
 		end
 
@@ -1130,7 +1148,7 @@ NState.moveCitizensToVoid = function(SkipVoid, Fast)
 		for _, Entry in Batch do
 			task.spawn(function()
 				local Success, DidMove = pcall(function()
-					if NState.Environment.NotorietyUnloaded
+					if NState.Unloaded
 						or not Entry.Model.Parent
 						or not Entry.Root.Parent
 					then
@@ -1195,7 +1213,7 @@ NState.moveCitizensToVoid = function(SkipVoid, Fast)
 	if Attempted > 0 then
 		Process(Targets)
 
-		if not NState.Environment.NotorietyUnloaded then
+		if not NState.Unloaded then
 			local Retry = {}
 
 			for _, Entry in Targets do
@@ -1221,29 +1239,23 @@ NState.moveCitizensToVoid = function(SkipVoid, Fast)
 end
 
 NState.queueBags = function()
-	local State = NState.BagTeleportState
-
-	if NState.Environment.NotorietyUnloaded
-		or State.Running
-		or NState.NetworkState.Running
-	then
-		return
-	end
-
-	State.Running = true
-
-	task.spawn(function()
-		pcall(NState.teleportBags)
-		State.Running = false
-	end)
+    local State = NState.BagTeleportState
+    if NState.Unloaded or State.Queued then return end
+    if State.Running then State.Pending = true return end
+    State.Queued = true
+    task.defer(function()
+        State.Queued = false
+        if NState.Unloaded or not NState.Environment.NotorietyBagAutoTeleportEnabled then return end
+        NState.teleportBags()
+    end)
 end
 
 NState.queuePolice = function()
 	local State = NState.PoliceVoidState
 
-	if NState.Environment.NotorietyUnloaded
+	if NState.Unloaded
 		or State.Running
-		or NState.NetworkState.Running
+		or (NState.Environment.NotorietyPoliceMode ~= "Kill" and NState.NetworkState.Running)
 	then
 		return
 	end
@@ -1252,7 +1264,7 @@ NState.queuePolice = function()
 
 	task.spawn(function()
 		pcall(
-				NState.movePoliceToVoid,
+				NState.runPoliceAction,
 				true,
 				true,
 				NState.Environment.NotorietyVoidTeleportEnabled ~= true
@@ -1554,12 +1566,114 @@ NState.setCitizensCleared = function(Enabled)
 	return Restored
 end
 
+NState.getGlassParts = function()
+    local Parts = {}
+    local Seen = {}
+    local function Add(Obj)
+        if Obj:IsA("BasePart") and Obj:IsDescendantOf(NState.Workspace) and not Seen[Obj] then
+            Seen[Obj] = true
+            Parts[#Parts + 1] = Obj
+        end
+    end
+    local Folder = NState.Workspace:FindFirstChild("Glass")
+    if Folder then for _, Obj in Folder:GetDescendants() do Add(Obj) end end
+    for _, Obj in NState.CollectionService:GetTagged("Glass") do
+        Add(Obj)
+        if not Obj:IsA("BasePart") then for _, Part in Obj:GetDescendants() do Add(Part) end end
+    end
+    return Parts
+end
+
+NState.hideGlassPart = function(Part)
+    local State = NState.GlassState
+    if NState.Unloaded or not State.Active or not Part:IsA("BasePart") then return end
+    if State.Parts[Part] == nil then
+        State.Parts[Part] = Part.LocalTransparencyModifier
+        State.Collision = State.Collision or {}
+        State.Collision[Part] = { Part.CanCollide, Part.CanQuery }
+    end
+    if Part.LocalTransparencyModifier ~= 1 then Part.LocalTransparencyModifier = 1 end
+    if Part.CanCollide then Part.CanCollide = false end
+    if Part.CanQuery then Part.CanQuery = false end
+    NState.clearVisualState(Part, State)
+end
+
 NState.clearGlass = function()
-	return NState.clearVisualState(NState.Workspace:FindFirstChild("Glass"), NState.GlassState)
+    NState.GlassState.Active = true
+    local Parts = NState.getGlassParts()
+    for _, Part in Parts do NState.hideGlassPart(Part) end
+    return #Parts
 end
 
 NState.restoreGlassVisuals = function()
-	NState.restoreVisualState(NState.GlassState)
+    local State = NState.GlassState
+    State.Active = false
+    for Part, Saved in State.Collision or {} do
+        if Part.Parent then
+            Part.CanCollide = Saved[1]
+            Part.CanQuery = Saved[2]
+        end
+    end
+    if State.Collision then table.clear(State.Collision) end
+    NState.restoreVisualState(State)
+end
+
+NState.breakGlass = function()
+    if NState.Unloaded or NState.GlassState.Breaking then return end
+    local Gun = NState.getEquippedGun()
+    local Remote = NState.Remotes:FindFirstChild("HitObject")
+    local Char = NState.LocalPlayer.Character
+    local Root = Char and NState.getModelRoot(Char)
+    if not Gun or not Remote or not Root then
+        NState.NotorietyUI.Library:Notify({ Content = "Equip a weapon before breaking glass." })
+        return
+    end
+    local Melee = Gun:FindFirstChild("Melee") ~= nil
+    local Damage, Knockback = 100, 30
+    for State in NState.WeaponState.RuntimeWeapons do
+        if State.tool ~= Gun then continue end
+        local Data = State.altMode and State.AltData or State.data
+        if type(Data) == "table" then
+            Melee = Data.WeaponType == "Melee"
+            Damage = tonumber(Data.Damage) or Damage
+            Knockback = tonumber(Data.Knockback) or Damage
+        end
+        break
+    end
+    NState.GlassState.Breaking = true
+    local Parts = {}
+    for _, Part in NState.getGlassParts() do
+        if (Part.Position - Root.Position).Magnitude <= 30 then Parts[#Parts + 1] = Part end
+    end
+    local Sent = 0
+    local Ok, Err = pcall(function()
+        for _, Part in Parts do
+            if NState.Unloaded or Gun.Parent ~= NState.LocalPlayer.Character then break end
+            if Part.Parent then
+                local Camera = NState.Workspace.CurrentCamera
+                local Origin = Camera and Camera.CFrame.Position or Root.Position
+                local Delta = Part.Position - Origin
+                local Force = Delta.Magnitude > 0.001 and Delta.Unit * Knockback or Vector3.zero
+                Remote:FireServer(Gun, Part, Melee, nil, nil, not Melee and Force or nil,
+                    Damage, nil, not Melee and Part.Position or nil)
+                Sent += 1
+                if Sent % 8 == 0 then task.wait(0.05) end
+            end
+        end
+    end)
+    task.wait(0.5)
+    local Broken = 0
+    for _, Part in Parts do if not Part.Parent then Broken += 1 end end
+    NState.GlassState.Breaking = false
+    if not NState.Unloaded then
+        NState.NotorietyUI.Library:Notify({
+            Title = "Break Glass",
+            Content = not Ok and tostring(Err)
+                or Sent == 0 and "No glass within 30 studs."
+                or Broken == 0 and string.format("No pane removal confirmed after %d hit requests.", Sent)
+                or string.format("%d panes removed after %d hit requests.", Broken, Sent),
+        })
+    end
 end
 
 NState.getEquipmentSpeedMultiplier = function()
@@ -1581,10 +1695,9 @@ NState.getEquipmentSpeedMultiplier = function()
 end
 
 NState.shouldOverrideEquipmentPlacement = function()
-	return not NState.Environment.NotorietyUnloaded and (
+	return not NState.Unloaded and (
 		NState.Environment.NotorietyEquipmentInstantEnabled
 		or NState.Environment.NotorietyEquipmentSpeedEnabled
-		or NState.Environment.NotorietyEquipmentRangeEnabled
 		or NState.Environment.NotorietyEquipmentPositionEnabled
 	)
 end
@@ -1644,26 +1757,20 @@ NState.isNativeEquipmentInputHeld = function(IsMobile)
 	return false
 end
 
-NState.readFunctionUpvalue = function(Function, Index)
-	if type(debug) ~= "table" then
-		return nil
-	end
-
-	if type(debug.getupvalue) == "function" then
-		local Success, Value = pcall(debug.getupvalue, Function, Index)
-		if Success then
-			return Value
-		end
-	end
-
-	if type(debug.getupvalues) == "function" then
-		local Success, Values = pcall(debug.getupvalues, Function)
-		if Success and type(Values) == "table" then
-			return Values[Index]
-		end
-	end
-
-	return nil
+NState.readFunctionUpvalue = function(Func, Index)
+    if type(debug) ~= "table" then return nil end
+    if type(debug.getupvalue) == "function" then
+        local Ok, First, Second = pcall(debug.getupvalue, Func, Index)
+        if Ok then
+            if Second ~= nil then return Second end
+            return First
+        end
+    end
+    if type(debug.getupvalues) == "function" then
+        local Ok, Values = pcall(debug.getupvalues, Func)
+        if Ok and type(Values) == "table" then return Values[Index] end
+    end
+    return nil
 end
 
 NState.writeFunctionUpvalue = function(Function, Index, Value)
@@ -1675,37 +1782,33 @@ NState.writeFunctionUpvalue = function(Function, Index, Value)
 end
 
 NState.findNativePlaceEquipment = function()
-	if type(NState.EquipmentPlacementState.Target) == "function" then
-		return NState.EquipmentPlacementState.Target
-	end
-
-	if type(getgc) ~= "function" or type(debug) ~= "table" or type(debug.getinfo) ~= "function" then
-		return nil
-	end
-
-	local SourceSuffix = "Players." .. NState.LocalPlayer.Name .. ".PlayerGui.SG_Package.LocalMovement"
-
-	local Success, Objects = pcall(getgc, true)
-	if not Success or type(Objects) ~= "table" then
-		return nil
-	end
-
-	for _, Function in pairs(Objects) do
-		if type(Function) == "function" then
-			local InfoSuccess, Info = pcall(debug.getinfo, Function)
-
-			if InfoSuccess
-				and type(Info) == "table"
-				and Info.name == "placeEquipment"
-				and tostring(Info.source or Info.short_src or ""):find(SourceSuffix, 1, true)
-			then
-				NState.EquipmentPlacementState.Target = Function
-				return Function
-			end
-		end
-	end
-
-	return nil
+    local State = NState.EquipmentPlacementState
+    if type(State.Target) == "function" then return State.Target end
+    local Items
+    if type(filtergc) == "function" then
+        local Ok, Found = pcall(filtergc, "function", { Name = "placeEquipment" }, false)
+        if Ok and type(Found) == "table" then Items = Found end
+    end
+    if not Items and type(getgc) == "function" then
+        local Ok, Found = pcall(getgc, false)
+        if Ok then Items = Found end
+    end
+    if type(Items) ~= "table" then return nil end
+    local Source = "Players." .. NState.LocalPlayer.Name .. ".PlayerGui.SG_Package.LocalMovement"
+    for _, Func in Items do
+        if type(Func) ~= "function" then continue end
+        local Ok, Info = pcall(debug.getinfo, Func)
+        if not Ok or type(Info) ~= "table" or Info.name ~= "placeEquipment" then continue end
+        if not tostring(Info.source or Info.short_src or ""):find(Source, 1, true) then continue end
+        local Preview = NState.readFunctionUpvalue(Func, 2)
+        local Remote = NState.readFunctionUpvalue(Func, 13)
+        if typeof(Preview) == "Instance" and Preview:IsA("Model")
+            and typeof(Remote) == "Instance" and Remote:FindFirstChild("PlaceEquipment") then
+            State.Target = Func
+            return Func
+        end
+    end
+    return nil
 end
 
 NState.runNativeEquipmentPlacement = function(Original, IsMobile)
@@ -1720,7 +1823,7 @@ NState.runNativeEquipmentPlacement = function(Original, IsMobile)
 	local MainGui = NState.readFunctionUpvalue(Original, 7)
 	local UseCenter = NState.readFunctionUpvalue(Original, 8)
 	local Mouse = NState.readFunctionUpvalue(Original, 9)
-	local CurrentCamera = NState.readFunctionUpvalue(Original, 10)
+	local CurrentCamera = NState.Workspace.CurrentCamera or NState.readFunctionUpvalue(Original, 10)
 	local ColorEquipment = NState.readFunctionUpvalue(Original, 11)
 	local EquipmentColors = NState.readFunctionUpvalue(Original, 12)
 	local Remotes = NState.readFunctionUpvalue(Original, 13)
@@ -1748,8 +1851,15 @@ NState.runNativeEquipmentPlacement = function(Original, IsMobile)
 		return Original(IsMobile)
 	end
 
-	NState.EquipmentPlacementState.Active = true
-	NState.writeFunctionUpvalue(Original, 1, true)
+	local PlayerGui = NState.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    local SGPackage = PlayerGui and PlayerGui:FindFirstChild("SG_Package")
+    local Main = SGPackage and SGPackage:FindFirstChild("MainGui")
+    local Interaction = Main and Main:FindFirstChild("Interaction")
+    local Percent = Interaction and Interaction:FindFirstChild("EquipmentPercent")
+    if not Percent or not Percent:IsA("TextLabel") then return Original(IsMobile) end
+
+    NState.EquipmentPlacementState.Active = true
+    NState.writeFunctionUpvalue(Original, 1, true)
 
 	local function IsStillActive()
 		local NativeFlag = NState.readFunctionUpvalue(Original, 1)
@@ -1836,7 +1946,7 @@ NState.runNativeEquipmentPlacement = function(Original, IsMobile)
 		local PlacementCFrame = nil
 
 		repeat
-			if NState.Environment.NotorietyUnloaded
+			if NState.Unloaded
 				or not IsStillActive()
 				or Humanoid.PlatformStand
 				or not Preview.Parent
@@ -1846,7 +1956,9 @@ NState.runNativeEquipmentPlacement = function(Original, IsMobile)
 
 			task.wait()
 
-			local ViewSize = MainGui.AbsoluteSize / 2
+            CurrentCamera = NState.Workspace.CurrentCamera
+            if not CurrentCamera or Humanoid.Health <= 0 then break end
+            local ViewSize = CurrentCamera.ViewportSize / 2
 			local ScreenPoint
 
 			if UseCenter or IsMobile then
@@ -1857,10 +1969,9 @@ NState.runNativeEquipmentPlacement = function(Original, IsMobile)
 				ScreenPoint = Vector2.new(MouseX, MouseY)
 			end
 
-			local ScreenRay = CurrentCamera:ScreenPointToRay(ScreenPoint.X, ScreenPoint.Y, 0)
-			local Range = NState.Environment.NotorietyEquipmentRangeEnabled
-				and math.clamp(tonumber(NState.Environment.NotorietyEquipmentPlacementRange) or 10, 10, 100)
-				or 10
+			local ScreenRay = (UseCenter or IsMobile) and CurrentCamera:ViewportPointToRay(ScreenPoint.X, ScreenPoint.Y, 0)
+                or CurrentCamera:ScreenPointToRay(ScreenPoint.X, ScreenPoint.Y, 0)
+			local Range = 10
 
 			local HitPosition
 			local HitNormal
@@ -1952,9 +2063,16 @@ NState.runNativeEquipmentPlacement = function(Original, IsMobile)
 
 				if PlacementCFrame and NState.Environment.NotorietyEquipmentPositionEnabled then
 					local X, Y, Z = NState.getEquipmentPositionOffset()
-					PlacementCFrame += CurrentCamera.CFrame.RightVector * X
-						+ Vector3.new(0, Y, 0)
-						+ CurrentCamera.CFrame.LookVector * Z
+                    local Look = CurrentCamera.CFrame.LookVector * Vector3.new(1, 0, 1)
+                    Look = Look.Magnitude > 0.001 and Look.Unit or Vector3.new(0, 0, -1)
+                    local Right = Look:Cross(Vector3.yAxis)
+                    PlacementCFrame += Right * X + Vector3.new(0, Y, 0) + Look * Z
+                    local Char = NState.LocalPlayer.Character
+                    local Root = Char and NState.getModelRoot(Char)
+                    if Root and (PlacementCFrame.Position - Root.Position).Magnitude > 10 then
+                        HitPart = false
+                        UsefulTarget = false
+                    end
 				end
 
 				if PlacementCFrame then
@@ -2009,6 +2127,7 @@ NState.runNativeEquipmentPlacement = function(Original, IsMobile)
 		end)
 	end
 
+	Percent.Visible = false
 	NState.EquipmentPlacementState.Active = false
 
 	if not Success then
@@ -2017,6 +2136,13 @@ NState.runNativeEquipmentPlacement = function(Original, IsMobile)
 end
 
 NState.installEquipmentPlacementHook = function()
+    local Gui = NState.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    local Pack = Gui and Gui:FindFirstChild("SG_Package")
+    local Script = Pack and Pack:FindFirstChild("LocalMovement")
+    if NState.EquipmentPlacementState.Script ~= Script then
+        NState.restoreEquipmentPlacementSpeed()
+        NState.EquipmentPlacementState.Script = Script
+    end
 	if NState.EquipmentPlacementState.HookInstalled
 		and type(NState.EquipmentPlacementState.Original) == "function"
 	then
@@ -2077,10 +2203,6 @@ NState.applyEquipmentPositioning = function()
 	return NState.installEquipmentPlacementHook()
 end
 
-NState.applyEquipmentPlacementRange = function()
-	return NState.installEquipmentPlacementHook()
-end
-
 NState.restoreMobileEquipmentPlacementFix = function()
 end
 
@@ -2088,377 +2210,295 @@ NState.applyMobileEquipmentPlacementFix = function()
 	return NState.installEquipmentPlacementHook()
 end
 
-NState.PersistentAudioOriginalVolumes = rawget(NState.Environment, "NotorietyAudioOriginalVolumes")
-if type(NState.PersistentAudioOriginalVolumes) ~= "table" then
-	NState.PersistentAudioOriginalVolumes = setmetatable({}, { __mode = "k" })
-	NState.Environment.NotorietyAudioOriginalVolumes = NState.PersistentAudioOriginalVolumes
-end
-
-NState.PersistentAudioGroupVolumes = rawget(NState.Environment, "NotorietyAudioGroupVolumes")
-if type(NState.PersistentAudioGroupVolumes) ~= "table" then
-	NState.PersistentAudioGroupVolumes = setmetatable({}, { __mode = "k" })
-	NState.Environment.NotorietyAudioGroupVolumes = NState.PersistentAudioGroupVolumes
-end
-
 NState.AudioState = {
-	Groups = {},
-	OriginalVolumes = NState.PersistentAudioGroupVolumes,
-	DirectOriginalVolumes = NState.PersistentAudioOriginalVolumes,
-	RootConnections = {},
-	Applying = false,
-	ScanGeneration = 0,
+    Groups = {},
+    Tracks = {},
+    Factors = {},
+    RootConnections = {},
+    Levels = {},
+    Names = {},
+    Applying = false,
+    ScanGeneration = 0,
+    File = "Notoriety/AudioLevels-" .. tostring(game.GameId) .. ".json",
 }
 
-NState.addAudioGroup = function(Key, Group)
-	if typeof(Group) ~= "Instance" or not Group:IsA("SoundGroup") then
-		return
-	end
-
-	NState.AudioState.Groups[Key] = NState.AudioState.Groups[Key] or {}
-	if not table.find(NState.AudioState.Groups[Key], Group) then
-		table.insert(NState.AudioState.Groups[Key], Group)
-	end
-	if NState.AudioState.OriginalVolumes[Group] == nil then
-		NState.AudioState.OriginalVolumes[Group] = Group.Volume
-	end
+NState.AudioKeys = {
+    Master = "NotorietyMasterVolume",
+    Music = "NotorietyMusicVolume",
+    SFX = "NotorietySFXVolume",
+    LocalGunshots = "NotorietyLocalGunshotsVolume",
+    Gunshots = "NotorietyGunshotsVolume",
+    MapAmbience = "NotorietyMapAmbienceVolume",
+    Voices = "NotorietyVoicesVolume",
+    Police = "NotorietyPoliceVoicesVolume",
+    Citizen = "NotorietyCitizenVoicesVolume",
+    NarratorVoice = "NotorietyNarratorVolume",
+    Footsteps = "NotorietyFootstepsVolume",
+    Explosions = "NotorietyExplosionsVolume",
+    UI = "NotorietyUIVolume",
+}
+for _, Key in NState.AudioKeys do
+    NState.Environment[Key] = math.clamp(tonumber(NState.Environment[Key]) or 100, 0, 100)
 end
 
-NState.resolveAudioGroups = function()
-	table.clear(NState.AudioState.Groups)
-	local SoundPackage = NState.SoundService:FindFirstChild("Sound_Package")
-	local GlobalSounds = SoundPackage and SoundPackage:FindFirstChild("GlobalSounds")
-	local GameAudio = GlobalSounds and GlobalSounds:FindFirstChild("GameAudio")
-	local SFX = GameAudio and GameAudio:FindFirstChild("SFX")
-	local GlobalVolume = NState.SoundService:FindFirstChild("GlobalVolume")
-
-	NState.addAudioGroup("Music", GlobalSounds and GlobalSounds:FindFirstChild("Music"))
-	NState.addAudioGroup("SFX", SFX)
-	NState.addAudioGroup("SFXSibling", GameAudio and GameAudio:FindFirstChild("CueSFX"))
-	NState.addAudioGroup("SFXSibling", GameAudio and GameAudio:FindFirstChild("SubtleCueSFX"))
-	NState.addAudioGroup("LocalGunshots", SFX and SFX:FindFirstChild("LocalGunshots"))
-	NState.addAudioGroup("Gunshots", SFX and SFX:FindFirstChild("Gunshots"))
-	NState.addAudioGroup("MapAmbience", SFX and SFX:FindFirstChild("MapAmbience"))
-	NState.addAudioGroup("Voices", GameAudio and GameAudio:FindFirstChild("Voices"))
-	NState.addAudioGroup("Voices", GameAudio and GameAudio:FindFirstChild("NarratorVoice"))
-	NState.addAudioGroup("Voices", GlobalVolume and GlobalVolume:FindFirstChild("Voices"))
-	NState.addAudioGroup("UI", GlobalSounds and GlobalSounds:FindFirstChild("UI"))
+NState.audioLevel = function(Key)
+    return math.clamp(tonumber(NState.Environment[NState.AudioKeys[Key]]) or 100, 0, 100) / 100
 end
 
-NState.soundUsesManagedGroup = function(Sound)
-	local Group = Sound.SoundGroup
-	if not Group then return false end
-
-	for _, Groups in pairs(NState.AudioState.Groups) do
-		for _, Managed in Groups do
-			local Current = Group
-			while Current and Current:IsA("SoundGroup") do
-				if Current == Managed then return true end
-				Current = Current.Parent
-			end
-		end
-	end
-
-	return false
+NState.getSoundKey = function(Sound)
+    return Sound.SoundId:match("^rbxassetid://(%d+)") or Sound.SoundId:match("[?&]id=(%d+)")
+        or Sound.SoundId:match("^(%d+)$") or (Sound.SoundId ~= "" and Sound.SoundId or ("name:" .. Sound.Name))
 end
 
-NState.isGunshotSound = function(Sound)
-	local Name = string.lower(Sound.Name)
-	local ParentName = Sound.Parent and string.lower(Sound.Parent.Name) or ""
-	return ParentName:find("muzzle", 1, true) ~= nil
-		or Name:find("gunshot", 1, true) ~= nil
-		or Name:find("gunfire", 1, true) ~= nil
-		or Name == "fire"
-		or Name == "firesound"
-		or Name:find("suppressedsound", 1, true) ~= nil
+NState.getAudioCategory = function(Sound)
+    local Group = Sound.SoundGroup
+    local Trail = {}
+    while Group and Group:IsA("SoundGroup") do
+        Trail[Group.Name] = true
+        Group = Group.Parent
+    end
+    if Trail.LocalGunshots then return "LocalGunshots" end
+    if Trail.Gunshots then return "Gunshots" end
+    if Trail.Music then return "Music" end
+    if Trail.NarratorVoice then return "NarratorVoice" end
+    if Trail.Police then return "Police" end
+    if Trail.Citizen then return "Citizen" end
+    if Trail.Voices then return "Voices" end
+    if Trail.UI then return "UI" end
+    local Name = Sound.Name:lower()
+    local Parent = Sound.Parent
+    local Path = Parent and Parent:GetFullName():lower() or ""
+    local Shot = Name:find("gunshot", 1, true) or Name:find("gunfire", 1, true)
+        or Name == "fire" or Name == "shot" or Name == "firesound" or Name:find("suppressed", 1, true)
+        or (Parent and Parent.Name:lower():find("muzzle", 1, true))
+    if Shot then
+        local Cam = NState.Workspace.CurrentCamera
+        local Char = NState.LocalPlayer.Character
+        if (Cam and Sound:IsDescendantOf(Cam)) or (Char and Sound:IsDescendantOf(Char)) then return "LocalGunshots" end
+        return "Gunshots"
+    end
+    if Name:find("footstep", 1, true) or Path:find("footstep", 1, true) or Name == "running" then return "Footsteps" end
+    if Name:find("explos", 1, true) or Name:find("detonat", 1, true) then return "Explosions" end
+    if Path:find("narrat", 1, true) or Name:find("narrat", 1, true) then return "NarratorVoice" end
+    if Path:find("voice", 1, true) or Path:find("audiofolder", 1, true) then
+        if Path:find("police", 1, true) then return "Police" end
+        if Path:find("citizen", 1, true) then return "Citizen" end
+        return "Voices"
+    end
+    if Path:find("music", 1, true) or Name:find("soundtrack", 1, true) or Name:find("music", 1, true) then return "Music" end
+    local Gui = NState.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    if Gui and Sound:IsDescendantOf(Gui) then return "UI" end
+    local Map = NState.Workspace:FindFirstChild("Map")
+    if Trail.MapAmbience or (Map and Sound:IsDescendantOf(Map)) or Name:find("ambient", 1, true) or Name:find("ambience", 1, true)
+        or Path:find("ambient", 1, true) then return "MapAmbience" end
+    return "SFX"
 end
 
-NState.isLocalGunshotSound = function(Sound)
-	if not NState.isGunshotSound(Sound) then return false end
-	local Camera = NState.Workspace.CurrentCamera
-	local CameraModel = Camera and Camera:FindFirstChild("CameraModel")
-	local Character = NState.LocalPlayer.Character
-	return (CameraModel and Sound:IsDescendantOf(CameraModel))
-		or (Character and Sound:IsDescendantOf(Character))
+NState.getAudioFactor = function(Key)
+    local Factor = NState.audioLevel("Master")
+    if Key == "Master" then return Factor end
+    if Key == "Music" then return Factor * NState.audioLevel(Key) end
+    if Key == "Voices" or Key == "Police" or Key == "Citizen" or Key == "NarratorVoice" then
+        Factor *= NState.audioLevel("Voices")
+        return Key == "Voices" and Factor or Factor * NState.audioLevel(Key)
+    end
+    Factor *= NState.audioLevel("SFX")
+    return Key == "SFX" and Factor or Factor * NState.audioLevel(Key)
 end
 
-NState.isVoiceSound = function(Sound)
-	local Camera = NState.Workspace.CurrentCamera
-	local AudioFolder = Camera and Camera:FindFirstChild("AudioFolder")
-	local PlayerGui = NState.LocalPlayer:FindFirstChildOfClass("PlayerGui")
-	local SGPackage = PlayerGui and PlayerGui:FindFirstChild("SG_Package")
-	local Voices = SGPackage and SGPackage:FindFirstChild("Voices")
-	local CharVoice = SGPackage and SGPackage:FindFirstChild("CharVoice")
-	return (AudioFolder and Sound:IsDescendantOf(AudioFolder))
-		or (Voices and Sound:IsDescendantOf(Voices))
-		or Sound == CharVoice
+NState.getGroupFactor = function(Group)
+    local Key = Group.Name
+    if Key == "GlobalSounds" or Key == "GlobalVolume" then return NState.audioLevel("Master") end
+    if Key == "Music" or Key == "Voices" or Key == "NarratorVoice" then return NState.audioLevel(Key) end
+    if Key == "Police" or Key == "Citizen" then return NState.audioLevel(Key) end
+    if Key == "SFX" or Key == "CueSFX" or Key == "SubtleCueSFX" then return NState.audioLevel("SFX") end
+    if Key == "UI" then return NState.audioLevel("SFX") * NState.audioLevel("UI") end
+    if Key == "Gunshots" or Key == "LocalGunshots" or Key == "MapAmbience" then return NState.audioLevel(Key) end
+    return 1
 end
 
-NState.isMapAmbienceSound = function(Sound)
-	local Map = NState.Workspace:FindFirstChild("Map")
-	return Map ~= nil and Sound:IsDescendantOf(Map) and not NState.isGunshotSound(Sound)
-end
-
-NState.isUISound = function(Sound)
-	local PlayerGui = NState.LocalPlayer:FindFirstChildOfClass("PlayerGui")
-	if not PlayerGui or not Sound:IsDescendantOf(PlayerGui) or NState.isVoiceSound(Sound) then
-		return false
-	end
-
-	local SGPackage = PlayerGui:FindFirstChild("SG_Package")
-	local MainGui = SGPackage and SGPackage:FindFirstChild("MainGui")
-	local RankUp = SGPackage and SGPackage:FindFirstChild("RankUp")
-	local SFXFolder = SGPackage and SGPackage:FindFirstChild("SFX")
-	local UISFXNames = {
-		Hover = true,
-		Click = true,
-		secondaryUpdate = true,
-	}
-
-	return (MainGui and Sound:IsDescendantOf(MainGui))
-		or (RankUp and Sound:IsDescendantOf(RankUp))
-		or (SFXFolder and Sound.Parent == SFXFolder and UISFXNames[Sound.Name] == true)
-end
-
-NState.isGeneralSFXSound = function(Sound)
-	local PlayerGui = NState.LocalPlayer:FindFirstChildOfClass("PlayerGui")
-	local SGPackage = PlayerGui and PlayerGui:FindFirstChild("SG_Package")
-	local SFX = SGPackage and SGPackage:FindFirstChild("SFX")
-	return SFX ~= nil and Sound:IsDescendantOf(SFX)
-end
-
-NState.getDirectAudioPercent = function(Sound)
-	if NState.Environment.NotorietyUnloaded
-		or typeof(Sound) ~= "Instance"
-		or not Sound:IsA("Sound")
-		or Sound.Parent == nil
-		or NState.soundUsesManagedGroup(Sound)
-	then
-		return nil
-	end
-
-	if NState.isVoiceSound(Sound) then
-		return math.clamp(tonumber(NState.Environment.NotorietyVoicesVolume) or 100, 0, 100) / 100
-	end
-
-	local SFX = math.clamp(tonumber(NState.Environment.NotorietySFXVolume) or 100, 0, 100) / 100
-
-	if NState.isGunshotSound(Sound) then
-		local Gun = if NState.isLocalGunshotSound(Sound)
-			then math.clamp(tonumber(NState.Environment.NotorietyLocalGunshotsVolume) or 100, 0, 100) / 100
-			else math.clamp(tonumber(NState.Environment.NotorietyGunshotsVolume) or 100, 0, 100) / 100
-		return SFX * Gun
-	end
-
-	if NState.isMapAmbienceSound(Sound) then
-		return SFX * (math.clamp(tonumber(NState.Environment.NotorietyMapAmbienceVolume) or 100, 0, 100) / 100)
-	end
-
-	if NState.isUISound(Sound) then
-		return SFX * (math.clamp(tonumber(NState.Environment.NotorietyUIVolume) or 100, 0, 100) / 100)
-	end
-
-	if NState.isGeneralSFXSound(Sound) then
-		return SFX
-	end
-
-	return nil
-end
-
-NState.getLegacyV5DirectAudioPercent = function(Sound)
-	if typeof(Sound) ~= "Instance" or not Sound:IsA("Sound") or Sound.Parent == nil or NState.soundUsesManagedGroup(Sound) then
-		return nil
-	end
-
-	if NState.isVoiceSound(Sound) then
-		return math.clamp(tonumber(NState.Environment.NotorietyVoicesVolume) or 100, 0, 100) / 100
-	end
-
-	local SFX = math.clamp(tonumber(NState.Environment.NotorietySFXVolume) or 100, 0, 100) / 100
-	if NState.isGunshotSound(Sound) then
-		local Gun = if NState.isLocalGunshotSound(Sound)
-			then math.clamp(tonumber(NState.Environment.NotorietyLocalGunshotsVolume) or 100, 0, 100) / 100
-			else math.clamp(tonumber(NState.Environment.NotorietyGunshotsVolume) or 100, 0, 100) / 100
-		return SFX * Gun
-	end
-
-	if NState.isMapAmbienceSound(Sound) then
-		return SFX * (math.clamp(tonumber(NState.Environment.NotorietyMapAmbienceVolume) or 100, 0, 100) / 100)
-	end
-
-	local PlayerGui = NState.LocalPlayer:FindFirstChildOfClass("PlayerGui")
-	local SGPackage = PlayerGui and PlayerGui:FindFirstChild("SG_Package")
-	local MainGui = SGPackage and SGPackage:FindFirstChild("MainGui")
-	local RankUp = SGPackage and SGPackage:FindFirstChild("RankUp")
-	if (MainGui and Sound:IsDescendantOf(MainGui)) or (RankUp and Sound:IsDescendantOf(RankUp)) then
-		return SFX * (math.clamp(tonumber(NState.Environment.NotorietyUIVolume) or 100, 0, 100) / 100)
-	end
-
-	if NState.isGeneralSFXSound(Sound) then
-		return SFX
-	end
-
-	return nil
+NState.applyGroupVolume = function(Group)
+    local Record = NState.AudioState.Groups[Group]
+    if not Record or Record.Busy or NState.Unloaded then return end
+    local Factor = NState.getGroupFactor(Group)
+    NState.AudioState.Factors[Group] = Factor
+    local Target = Record.Base * Factor
+    if math.abs(Group.Volume - Target) > 0.00001 then
+        Record.Busy = true
+        Record.Last = Target
+        Group.Volume = Target
+        Record.Busy = false
+    end
 end
 
 NState.applyDirectAudioVolume = function(Sound)
-	local Percent = NState.getDirectAudioPercent(Sound)
-	if Percent == nil then return false end
-
-	if NState.AudioState.DirectOriginalVolumes[Sound] == nil then
-		local BaseVolume = Sound.Volume
-
-		if NState.Environment.NotorietyAudioMigrateFromV5Double == true then
-			local LegacyPercent = NState.getLegacyV5DirectAudioPercent(Sound)
-			local CurrentPercent = NState.getDirectAudioPercent(Sound)
-			local Combined = type(LegacyPercent) == "number" and type(CurrentPercent) == "number"
-				and LegacyPercent * CurrentPercent or nil
-			if type(Combined) == "number" and Combined > 0.000001 then
-				BaseVolume /= Combined
-			end
-		elseif NState.Environment.NotorietyAudioMigrateFromV5 == true then
-			local LegacyPercent = NState.getLegacyV5DirectAudioPercent(Sound)
-			if type(LegacyPercent) == "number" and LegacyPercent > 0.000001 then
-				BaseVolume /= LegacyPercent
-			end
-		end
-
-		NState.AudioState.DirectOriginalVolumes[Sound] = BaseVolume
-	end
-
-	local Base = NState.AudioState.DirectOriginalVolumes[Sound]
-	local Target = Base * Percent
-	if math.abs(Sound.Volume - Target) > 0.0001 then
-		Sound.Volume = Target
-	end
-	return true
+    local State = NState.AudioState
+    local Record = State.Tracks[Sound]
+    if NState.Unloaded or not Record or Record.Busy or not Sound.Parent then return false end
+    local Key = NState.getSoundKey(Sound)
+    local Category = NState.getAudioCategory(Sound)
+    Record.Key = Key
+    if not State.Names[Key] then State.Dirty = true end
+    State.Names[Key] = Sound.Name .. " [" .. Key .. "]"
+    local Factor = NState.getAudioFactor(Category)
+    Factor *= math.clamp(tonumber(State.Levels[Key]) or 100, 0, 100) / 100
+    local Managed = 1
+    local Group = Sound.SoundGroup
+    while Group and Group:IsA("SoundGroup") do
+        Managed *= State.Factors[Group] or 1
+        Group = Group.Parent
+    end
+    Factor = Managed > 0.000001 and Factor / Managed or 0
+    local Target = math.clamp(Record.Base * Factor, 0, 10)
+    if math.abs(Sound.Volume - Target) > 0.00001 then
+        Record.Busy = true
+        Record.Last = Target
+        Sound.Volume = Target
+        Record.Busy = false
+    end
+    return true
 end
 
-NState.getSafeAudioRoots = function()
-	local Roots = {}
-	local PlayerGui = NState.LocalPlayer:FindFirstChildOfClass("PlayerGui")
-	local Camera = NState.Workspace.CurrentCamera
-	for _, Root in {
-		PlayerGui,
-		NState.Workspace:FindFirstChild("Map"),
-		NState.Workspace:FindFirstChild("Police"),
-		NState.Workspace:FindFirstChild("Criminals"),
-		Camera,
-		NState.LocalPlayer.Character,
-	} do
-		if Root then table.insert(Roots, Root) end
-	end
-	return Roots
-end
-
-NState.scanSafeAudioRoots = function()
-	NState.AudioState.ScanGeneration += 1
-	local Generation = NState.AudioState.ScanGeneration
-
-	task.spawn(function()
-		local Queue = NState.getSafeAudioRoots()
-		local Index = 1
-		local Visited = 0
-
-		while Index <= #Queue and Generation == NState.AudioState.ScanGeneration and not NState.Environment.NotorietyUnloaded do
-			local Object = Queue[Index]
-			Index += 1
-
-			if typeof(Object) == "Instance" and Object.Parent ~= nil then
-				if Object:IsA("Sound") then
-					NState.applyDirectAudioVolume(Object)
-				end
-
-				local Success, Children = pcall(Object.GetChildren, Object)
-				if Success then
-					for _, Child in Children do
-						table.insert(Queue, Child)
-					end
-				end
-			end
-
-			Visited += 1
-			if Visited % 200 == 0 then
-				task.wait()
-			end
-		end
-
-		if Generation == NState.AudioState.ScanGeneration then
-			NState.Environment.NotorietyAudioMigrateFromV5 = nil
-			NState.Environment.NotorietyAudioMigrateFromV5Double = nil
-		end
-	end)
+NState.trackAudioObject = function(Obj)
+    local State = NState.AudioState
+    if NState.Unloaded then return end
+    if Obj:IsA("SoundGroup") then
+        if State.Groups[Obj] then return end
+        local Record = { Base = Obj.Volume, Cons = {} }
+        State.Groups[Obj] = Record
+        Record.Cons[1] = Obj:GetPropertyChangedSignal("Volume"):Connect(function()
+            if Record.Busy or NState.Unloaded or Obj.Volume == Record.Last then return end
+            Record.Base = Obj.Volume
+            NState.applyGroupVolume(Obj)
+        end)
+        Record.Cons[2] = Obj.AncestryChanged:Connect(function(_, Parent)
+            if Parent then return end
+            for _, Conn in Record.Cons do Conn:Disconnect() end
+            State.Groups[Obj] = nil
+            State.Factors[Obj] = nil
+        end)
+        NState.applyGroupVolume(Obj)
+        for Sound in State.Tracks do NState.applyDirectAudioVolume(Sound) end
+        return
+    end
+    if not Obj:IsA("Sound") or State.Tracks[Obj] then return end
+    if not Obj:IsDescendantOf(NState.Workspace) and not Obj:IsDescendantOf(NState.SoundService)
+        and not Obj:IsDescendantOf(NState.LocalPlayer) then return end
+    local Record = { Base = Obj.Volume, Cons = {} }
+    State.Tracks[Obj] = Record
+    Record.Cons[1] = Obj:GetPropertyChangedSignal("Volume"):Connect(function()
+        if Record.Busy or NState.Unloaded or Obj.Volume == Record.Last then return end
+        Record.Base = Obj.Volume
+        NState.applyDirectAudioVolume(Obj)
+    end)
+    local function Apply()
+        if not NState.Unloaded then NState.applyDirectAudioVolume(Obj) end
+    end
+    Record.Cons[2] = Obj:GetPropertyChangedSignal("SoundGroup"):Connect(Apply)
+    Record.Cons[3] = Obj:GetPropertyChangedSignal("SoundId"):Connect(Apply)
+    Record.Cons[4] = Obj.Played:Connect(Apply)
+    Record.Cons[5] = Obj.AncestryChanged:Connect(function(_, Parent)
+        if Parent and Obj:IsDescendantOf(game) then Apply() return end
+        for _, Conn in Record.Cons do Conn:Disconnect() end
+        Record.Busy = true
+        if Obj.Volume ~= Record.Base then Obj.Volume = Record.Base end
+        State.Tracks[Obj] = nil
+    end)
+    NState.applyDirectAudioVolume(Obj)
 end
 
 NState.ensureSafeAudioWatchers = function()
-	if #NState.AudioState.RootConnections > 0 then return end
-
-	for _, Root in NState.getSafeAudioRoots() do
-		table.insert(NState.AudioState.RootConnections, Root.DescendantAdded:Connect(function(Descendant)
-			if not NState.Environment.NotorietyUnloaded and Descendant:IsA("Sound") then
-				task.defer(NState.applyDirectAudioVolume, Descendant)
-			end
-		end))
-	end
+    local State = NState.AudioState
+    if #State.RootConnections > 0 then return end
+    State.RootConnections[1] = game.DescendantAdded:Connect(NState.trackAudioObject)
 end
 
-NState.setAudioGroups = function(Groups, Volume)
-	for _, Group in Groups or {} do
-		if Group.Parent then
-			Group.Volume = Volume
-		end
-	end
+NState.scanSafeAudioRoots = function()
+    local State = NState.AudioState
+    State.ScanGeneration += 1
+    local Token = State.ScanGeneration
+    task.spawn(function()
+        local Roots = { NState.SoundService, NState.Workspace, NState.LocalPlayer }
+        local Index = 1
+        local Count = 0
+        while Index <= #Roots and Token == State.ScanGeneration and not NState.Unloaded do
+            local Obj = Roots[Index]
+            Index += 1
+            NState.trackAudioObject(Obj)
+            for _, Child in Obj:GetChildren() do Roots[#Roots + 1] = Child end
+            Count += 1
+            if Count % 300 == 0 then task.wait() end
+        end
+    end)
 end
 
 NState.applyAudioVolumes = function()
-	if NState.Environment.NotorietyUnloaded or NState.AudioState.Applying then return end
-	NState.AudioState.Applying = true
-	NState.resolveAudioGroups()
-	NState.ensureSafeAudioWatchers()
-
-	local Music = math.clamp(tonumber(NState.Environment.NotorietyMusicVolume) or 100, 0, 100) / 100
-	local SFX = math.clamp(tonumber(NState.Environment.NotorietySFXVolume) or 100, 0, 100) / 100
-	local LocalGunshots = math.clamp(tonumber(NState.Environment.NotorietyLocalGunshotsVolume) or 100, 0, 100) / 100
-	local Gunshots = math.clamp(tonumber(NState.Environment.NotorietyGunshotsVolume) or 100, 0, 100) / 100
-	local MapAmbience = math.clamp(tonumber(NState.Environment.NotorietyMapAmbienceVolume) or 100, 0, 100) / 100
-	local Voices = math.clamp(tonumber(NState.Environment.NotorietyVoicesVolume) or 100, 0, 100) / 100
-	local UI = math.clamp(tonumber(NState.Environment.NotorietyUIVolume) or 100, 0, 100) / 100
-
-	NState.setAudioGroups(NState.AudioState.Groups.Music, Music)
-	NState.setAudioGroups(NState.AudioState.Groups.SFX, SFX)
-	NState.setAudioGroups(NState.AudioState.Groups.SFXSibling, SFX)
-	NState.setAudioGroups(NState.AudioState.Groups.LocalGunshots, LocalGunshots)
-	NState.setAudioGroups(NState.AudioState.Groups.Gunshots, Gunshots)
-	NState.setAudioGroups(NState.AudioState.Groups.MapAmbience, MapAmbience)
-	NState.setAudioGroups(NState.AudioState.Groups.Voices, Voices)
-	NState.setAudioGroups(NState.AudioState.Groups.UI, SFX * UI)
-
-	NState.scanSafeAudioRoots()
-	NState.AudioState.Applying = false
+    local State = NState.AudioState
+    if NState.Unloaded or State.Applying then return end
+    State.Applying = true
+    NState.ensureSafeAudioWatchers()
+    for Group in State.Groups do NState.applyGroupVolume(Group) end
+    for Sound in State.Tracks do NState.applyDirectAudioVolume(Sound) end
+    if not State.Scanned then
+        State.Scanned = true
+        NState.scanSafeAudioRoots()
+    end
+    State.Applying = false
 end
 
 NState.restoreAudioVolumes = function()
-	for _, Connection in NState.AudioState.RootConnections do
-		pcall(function() Connection:Disconnect() end)
-	end
-	table.clear(NState.AudioState.RootConnections)
-
-	for Sound, Volume in NState.AudioState.DirectOriginalVolumes do
-		if typeof(Sound) == "Instance" and Sound.Parent ~= nil and type(Volume) == "number" then
-			pcall(function() Sound.Volume = Volume end)
-		end
-	end
-
-	for Group, Volume in NState.AudioState.OriginalVolumes do
-		if typeof(Group) == "Instance" and Group.Parent ~= nil then
-			pcall(function() Group.Volume = Volume end)
-		end
-	end
-
-	table.clear(NState.AudioState.Groups)
-	NState.AudioState.ScanGeneration += 1
-	NState.AudioState.Applying = false
+    local State = NState.AudioState
+    State.ScanGeneration += 1
+    for _, Conn in State.RootConnections do Conn:Disconnect() end
+    table.clear(State.RootConnections)
+    for Obj, Record in State.Tracks do
+        for _, Conn in Record.Cons do Conn:Disconnect() end
+        if Obj.Parent and Obj.Volume ~= Record.Base then pcall(function() Obj.Volume = Record.Base end) end
+    end
+    for Group, Record in State.Groups do
+        for _, Conn in Record.Cons do Conn:Disconnect() end
+        if Group.Parent and Group.Volume ~= Record.Base then pcall(function() Group.Volume = Record.Base end) end
+    end
+    table.clear(State.Tracks)
+    table.clear(State.Groups)
+    table.clear(State.Factors)
 end
 
+NState.getAudioChoices = function()
+    local Values = { "Choose a sound" }
+    for _, Name in NState.AudioState.Names do Values[#Values + 1] = Name end
+    table.sort(Values, function(A, B)
+        if A == B then return false end
+        if A == "Choose a sound" then return true end
+        if B == "Choose a sound" then return false end
+        return A:lower() < B:lower()
+    end)
+    return Values
+end
+
+NState.saveAudioLevels = function()
+    if type(writefile) ~= "function" then return end
+    pcall(function()
+        if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder("Notoriety") then makefolder("Notoriety") end
+        local Http = NState.ServiceResolver.cs("HttpService", NState.Reference)
+        writefile(NState.AudioState.File, Http:JSONEncode(NState.AudioState.Levels))
+    end)
+end
+
+if type(isfile) == "function" and type(readfile) == "function" then
+    pcall(function()
+        if not isfile(NState.AudioState.File) then return end
+        local Http = NState.ServiceResolver.cs("HttpService", NState.Reference)
+        local Values = Http:JSONDecode(readfile(NState.AudioState.File))
+        if type(Values) == "table" then
+            for Key, Value in Values do
+                if type(Key) == "string" and type(Value) == "number" and Value == Value then
+                    NState.AudioState.Levels[Key] = math.clamp(Value, 0, 100)
+                end
+            end
+        end
+    end)
+end
 
 NState.YellPatchState = {
 	Module = nil,
@@ -2880,7 +2920,7 @@ NState.restoreYellMarkPatch = function()
 end
 
 NState.applyYellMarkPatch = function()
-	if NState.Environment.NotorietyUnloaded or not NState.Environment.NotorietyInfiniteYellMarkEnabled then
+	if NState.Unloaded or not NState.Environment.NotorietyInfiniteYellMarkEnabled then
 		return false
 	end
 
@@ -3042,7 +3082,7 @@ NState.YellPatchState.RefreshNoDelayTargets = function()
 end
 
 NState.YellPatchState.ApplyNoDelay = function()
-	if NState.Environment.NotorietyUnloaded or not NState.Environment.NotorietyNoYellDelayEnabled then
+	if NState.Unloaded or not NState.Environment.NotorietyNoYellDelayEnabled then
 		return false
 	end
 
@@ -3081,7 +3121,7 @@ end
 NState.YellPatchState.ConnectNoDelaySignals = function()
 	NState.YellPatchState.ClearNoDelayConnections()
 
-	if NState.Environment.NotorietyUnloaded or not NState.Environment.NotorietyNoYellDelayEnabled then
+	if NState.Unloaded or not NState.Environment.NotorietyNoYellDelayEnabled then
 		return
 	end
 
@@ -3157,7 +3197,7 @@ NState.YellPatchState.SetAutoYellEnabled = function(Enabled)
 end
 
 NState.YellPatchState.AutoYell = function()
-	if NState.Environment.NotorietyUnloaded or not NState.Environment.NotorietyAutoYellEnabled then
+	if NState.Unloaded or not NState.Environment.NotorietyAutoYellEnabled then
 		return false
 	end
 
@@ -3205,157 +3245,97 @@ end
 NState.MAX_VALUE = 999999
 
 if type(NState.Environment.NotorietyPoliceOriginalSizes) ~= "table" then
-	NState.Environment.NotorietyPoliceOriginalSizes = setmetatable({}, {
-		__mode = "k",
-	})
+    NState.Environment.NotorietyPoliceOriginalSizes = setmetatable({}, { __mode = "k" })
 end
-
 NState.PoliceOriginalSizes = NState.Environment.NotorietyPoliceOriginalSizes
 NState.DEFAULT_POLICE_HEAD_SIZE = Vector3.new(1.1908922, 1.1954262, 1.1909529)
 NState.DEFAULT_POLICE_TORSO_SIZE = Vector3.new(2, 2, 1)
 
 NState.isReasonablePolicePartSize = function(Size)
-	return typeof(Size) == "Vector3"
-		and Size.X >= 0.25
-		and Size.Y >= 0.25
-		and Size.Z >= 0.25
-		and Size.X <= 4
-		and Size.Y <= 4
-		and Size.Z <= 4
+    return typeof(Size) == "Vector3" and Size.X >= 0.25 and Size.Y >= 0.25 and Size.Z >= 0.25
+        and Size.X <= 4 and Size.Y <= 4 and Size.Z <= 4
 end
 
-NState.getDefaultPolicePartState = function(Object)
-	return {
-		Size = if Object.Name == "Head" then NState.DEFAULT_POLICE_HEAD_SIZE else NState.DEFAULT_POLICE_TORSO_SIZE,
-		Transparency = 0,
-		Massless = false,
-		CanCollide = false,
-	}
+NState.getDefaultPolicePartState = function(Part)
+    local Size = Part:GetAttribute("NotoBaseSize")
+    local Saved = NState.isReasonablePolicePartSize(Size)
+    return {
+        Size = Saved and Size or (Part.Name == "Head" and NState.DEFAULT_POLICE_HEAD_SIZE or NState.DEFAULT_POLICE_TORSO_SIZE),
+        Transparency = Saved and (Part:GetAttribute("NotoBaseAlpha") or 0) or 0,
+        Massless = Saved and Part:GetAttribute("NotoBaseMass") == true or false,
+        CanCollide = Saved and Part:GetAttribute("NotoBaseCollide") == true or false,
+    }
 end
 
-NState.restorePolicePart = function(Object)
-	local Original = NState.PoliceOriginalSizes[Object]
-
-	if Original and Object.Parent then
-		local State = if typeof(Original) == "Vector3"
-			then {
-				Size = Original,
-				Transparency = Object.Transparency,
-				Massless = Object.Massless,
-				CanCollide = Object.CanCollide,
-			}
-			else Original
-
-		if type(State) ~= "table" or not NState.isReasonablePolicePartSize(State.Size) then
-			State = NState.getDefaultPolicePartState(Object)
-		end
-
-		Object.Size = State.Size
-		Object.Transparency = State.Transparency
-		Object.Massless = State.Massless
-		Object.CanCollide = State.CanCollide
-
-		NState.PoliceOriginalSizes[Object] = nil
-	end
+NState.restorePolicePart = function(Part)
+    if typeof(Part) ~= "Instance" or not Part:IsA("BasePart") or not Part.Parent then return end
+    local Saved = NState.PoliceOriginalSizes[Part]
+    if typeof(Saved) == "Vector3" then
+        Saved = { Size = Saved, Transparency = 0, Massless = false, CanCollide = false }
+    end
+    if type(Saved) ~= "table" or not NState.isReasonablePolicePartSize(Saved.Size) then
+        if not Saved and NState.isReasonablePolicePartSize(Part.Size) and not Part:GetAttribute("NotoBaseSize") then return end
+        Saved = NState.getDefaultPolicePartState(Part)
+    end
+    for Key, Value in Saved do
+        if Part[Key] ~= Value then Part[Key] = Value end
+    end
+    NState.PoliceOriginalSizes[Part] = Saved
 end
 
 NState.resizePoliceNPC = function(NPC)
-	if not NPC or not NPC:IsA("Model") then
-		return
-	end
-
-	local Head = NPC:FindFirstChild("Head")
-	local Torso = NPC:FindFirstChild("Torso")
-	local Target = Head or Torso
-
-	if not NState.Environment.NotorietyPoliceHeadScaleEnabled then
-		if Head and Head:IsA("BasePart") then
-			NState.restorePolicePart(Head)
-		end
-
-		if Torso and Torso:IsA("BasePart") then
-			NState.restorePolicePart(Torso)
-		end
-
-		return
-	end
-
-	if Head and Torso then
-		NState.restorePolicePart(Torso)
-	end
-
-	if Target and Target:IsA("BasePart") then
-		local Original = NState.PoliceOriginalSizes[Target]
-		local OriginalSize = typeof(Original) == "Vector3" and Original
-			or (type(Original) == "table" and Original.Size or nil)
-
-		if not NState.isReasonablePolicePartSize(OriginalSize) then
-			local State = if NState.isReasonablePolicePartSize(Target.Size)
-				then {
-					Size = Target.Size,
-					Transparency = Target.Transparency,
-					Massless = Target.Massless,
-					CanCollide = Target.CanCollide,
-				}
-				else NState.getDefaultPolicePartState(Target)
-			NState.PoliceOriginalSizes[Target] = State
-		elseif typeof(Original) == "Vector3" then
-			NState.PoliceOriginalSizes[Target] = {
-				Size = Original,
-				Transparency = Target.Transparency,
-				Massless = Target.Massless,
-				CanCollide = Target.CanCollide,
-			}
-		end
-
-		local Stored = NState.PoliceOriginalSizes[Target]
-		local BaseSize = typeof(Stored) == "Vector3" and Stored or Stored.Size
-		Target.Size = BaseSize * NState.Environment.NotorietyPoliceHeadScale
-		Target.Transparency = 0.5
-		Target.Massless = true
-		Target.CanCollide = false
-	end
+    if NState.Unloaded or not NPC or not NPC:IsA("Model") then return end
+    local Head = NPC:FindFirstChild("Head")
+    local Torso = NPC:FindFirstChild("Torso")
+    if not NState.Environment.NotorietyPoliceHeadScaleEnabled then
+        if Head then NState.restorePolicePart(Head) end
+        if Torso then NState.restorePolicePart(Torso) end
+        return
+    end
+    if Head and Torso then NState.restorePolicePart(Torso) end
+    local Part = Head or Torso
+    if not Part or not Part:IsA("BasePart") then return end
+    local Saved = NState.PoliceOriginalSizes[Part]
+    if type(Saved) ~= "table" or not NState.isReasonablePolicePartSize(Saved.Size) then
+        if Part:GetAttribute("NotoBaseSize") or not NState.isReasonablePolicePartSize(Part.Size) then
+            Saved = NState.getDefaultPolicePartState(Part)
+        else
+            Saved = { Size = Part.Size, Transparency = Part.Transparency, Massless = Part.Massless, CanCollide = Part.CanCollide }
+        end
+        NState.PoliceOriginalSizes[Part] = Saved
+        Part:SetAttribute("NotoBaseSize", Saved.Size)
+        Part:SetAttribute("NotoBaseAlpha", Saved.Transparency)
+        Part:SetAttribute("NotoBaseMass", Saved.Massless)
+        Part:SetAttribute("NotoBaseCollide", Saved.CanCollide)
+    end
+    local Size = Saved.Size * NState.Environment.NotorietyPoliceHeadScale
+    if Part.Size ~= Size then Part.Size = Size end
+    if Part.Transparency ~= 0.5 then Part.Transparency = 0.5 end
+    if not Part.Massless then Part.Massless = true end
+    if Part.CanCollide then Part.CanCollide = false end
 end
 
-NState.getPoliceNPC = function(Object, PoliceFolder)
-	local Current = Object
-
-	while Current and Current.Parent ~= PoliceFolder do
-		Current = Current.Parent
-	end
-
-	if Current and Current:IsA("Model") then
-		return Current
-	end
+NState.getPoliceNPC = function(Obj, Folder)
+    while Obj and Obj.Parent ~= Folder do Obj = Obj.Parent end
+    return Obj and Obj:IsA("Model") and Obj or nil
 end
-
-NState.PoliceFolder = NState.Workspace:FindFirstChild("Police")
 
 NState.applyPoliceHeadScale = function()
-	if not NState.PoliceFolder then
-		return
-	end
-
-	for _, NPC in NState.PoliceFolder:GetChildren() do
-		NState.resizePoliceNPC(NPC)
-	end
+    if NState.Unloaded then return end
+    local Folder = NState.Workspace:FindFirstChild("Police")
+    NState.PoliceFolder = Folder
+    if Folder then
+        for _, NPC in Folder:GetChildren() do NState.resizePoliceNPC(NPC) end
+    end
+    if not NState.Environment.NotorietyPoliceHeadScaleEnabled then
+        for Part in NState.PoliceOriginalSizes do NState.restorePolicePart(Part) end
+    end
 end
 
-NState.setPoliceHeadScaleEnabled = function(Enabled)
-	NState.Environment.NotorietyPoliceHeadScaleEnabled = Enabled == true
-	NState.applyPoliceHeadScale()
-end
-
-if NState.PoliceFolder then
-	NState.Environment.NotorietyPoliceHitboxConnection = NState.PoliceFolder.DescendantAdded:Connect(
-		function(Object)
-			local NPC = NState.getPoliceNPC(Object, NState.PoliceFolder)
-
-			if NPC then
-				task.defer(NState.resizePoliceNPC, NPC)
-			end
-		end
-	)
+NState.setPoliceHeadScaleEnabled = function(On)
+    if NState.Unloaded then return end
+    NState.Environment.NotorietyPoliceHeadScaleEnabled = On == true
+    NState.applyPoliceHeadScale()
 end
 
 NState.MaxedValues = {
@@ -3457,6 +3437,10 @@ NState.WeaponState = {
 		__mode = "k",
 	}),
 	ProjectileSilentAim = nil,
+	ProjectileRecords = setmetatable({}, { __mode = "k" }),
+	Managers = setmetatable({}, { __mode = "k" }),
+	Scanned = false,
+	ScanQueued = false,
 	RuntimeRefresh = 0,
 }
 
@@ -3655,6 +3639,7 @@ NState.patchAmmoResult = function(Result, State)
 	end
 
 	local Data = type(State) == "table" and rawget(State, "data") or nil
+	NState.refillGunAmmo(State)
 
 	if not NState.isInfiniteGunState(State, Data) then
 		return Result
@@ -3882,6 +3867,12 @@ function NState.Targeting.getSilentAimTargetPart()
 	end
 
 	local MousePosition = NState.UserInputService:GetMouseLocation()
+    local Inset = NState.ServiceResolver.cs("GuiService", NState.Reference):GetGuiInset()
+    MousePosition -= Inset
+    local Center = NState.UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+        or (NState.UserInputService.TouchEnabled and not NState.UserInputService.MouseEnabled)
+        or NState.UserInputService:GetLastInputType().Name:match("Gamepad")
+    if Center then MousePosition = Camera.ViewportSize / 2 end
 	local MaxFOV = math.clamp(tonumber(NState.Environment.NotorietySilentAimFOV) or 250, 0, 2000)
 	local BestPart
 	local BestDistance = math.huge
@@ -3980,20 +3971,11 @@ NState.restoreRuntimeSilentAimWrapper = function(State)
 end
 
 NState.restoreProjectileSilentAimWrapper = function()
-	local Record = NState.WeaponState.ProjectileSilentAim
-
-	if type(Record) ~= "table" then
-		return
-	end
-
-	if type(Record.Projectile) == "table"
-		and type(Record.Original) == "function"
-		and Record.Projectile.new == Record.Wrapper
-	then
-		Record.Projectile.new = Record.Original
-	end
-
-	NState.WeaponState.ProjectileSilentAim = nil
+    for Obj, Record in NState.WeaponState.ProjectileRecords do
+        if Obj.new == Record.Wrapper then Obj.new = Record.Original end
+        NState.WeaponState.ProjectileRecords[Obj] = nil
+    end
+    NState.WeaponState.ProjectileSilentAim = nil
 end
 
 NState.restoreRuntimeSilentAimWrappers = function()
@@ -4011,136 +3993,67 @@ NState.restoreRuntimeSilentAimWrappers = function()
 end
 
 NState.getProjectileTableFromShoot = function(Shoot)
-	if type(Shoot) ~= "function" then
-		return nil
-	end
-
-	local Direct = NState.getDebugUpvalue(Shoot, 28)
-
-	if type(Direct) == "table" and type(rawget(Direct, "new")) == "function" then
-		return Direct
-	end
-
-	local PossibleOriginal = NState.getDebugUpvalue(Shoot, 2)
-
-	if type(PossibleOriginal) == "function" then
-		local FromOriginal = NState.getDebugUpvalue(PossibleOriginal, 28)
-
-		if type(FromOriginal) == "table" and type(rawget(FromOriginal, "new")) == "function" then
-			return FromOriginal
-		end
-	end
-
-	return nil
+    if type(Shoot) ~= "function" then return nil end
+    local Values = NState.getFunctionUpvalues(Shoot)
+    if not Values then return nil end
+    for _, Obj in Values do
+        if type(Obj) ~= "table" or type(rawget(Obj, "new")) ~= "function"
+            or rawget(Obj, "Load") or rawget(Obj, "Current") then continue end
+        if NState.WeaponState.ProjectileRecords[Obj] then return Obj end
+        if type(debug.getconstants) == "function" then
+            local Ok, Consts = pcall(debug.getconstants, Obj.new)
+            if Ok and type(Consts) == "table" and table.find(Consts, "StartPosition")
+                and table.find(Consts, "GunData") then return Obj end
+        elseif Values[28] == Obj then
+            return Obj
+        end
+    end
+    return nil
 end
 
 NState.patchRuntimeSilentAim = function(State)
-	if type(State) ~= "table" then
-		return false
-	end
-
-	if not NState.Environment.NotorietyWeaponEnabled
-		or (not NState.Environment.NotorietySilentAimEnabled and not NState.Environment.NotorietyWallBangEnabled)
-	then
-		NState.restoreRuntimeSilentAimWrapper(State)
-		NState.restoreProjectileSilentAimWrapper()
-		return false
-	end
-
-	NState.restoreRuntimeSilentAimWrapper(State)
-
-	local Shoot = rawget(State, "shoot")
-	local ProjectileTable = NState.getProjectileTableFromShoot(Shoot)
-
-	if type(ProjectileTable) ~= "table" then
-		return false
-	end
-
-	local Existing = NState.WeaponState.ProjectileSilentAim
-
-	if type(Existing) == "table"
-		and Existing.Projectile == ProjectileTable
-		and ProjectileTable.new == Existing.Wrapper
-	then
-		return true
-	end
-
-	if type(Existing) == "table" then
-		NState.restoreProjectileSilentAimWrapper()
-	end
-
-	local OriginalNew = rawget(ProjectileTable, "new")
-
-	if type(OriginalNew) ~= "function" then
-		return false
-	end
-
-	local Wrapper
-	Wrapper = function(Data, ...)
-		if not NState.Environment.NotorietyUnloaded
-			and NState.Environment.NotorietyWeaponEnabled
-			and type(Data) == "table"
-			and Data.Player == NState.LocalPlayer
-			and not Data.IsNPC
-			and typeof(Data.StartPosition) == "Vector3"
-		then
-			local RedirectedTarget
-
-			if NState.Environment.NotorietySilentAimEnabled then
-				local TargetPart = NState.Targeting.getSilentAimTargetPart()
-
-				if TargetPart and TargetPart.Parent then
-					local Delta = TargetPart.Position - Data.StartPosition
-
-					if Delta.Magnitude > 0.001 then
-						Data.TargetPosition = TargetPart.Position
-						Data.Direction = Delta.Unit
-						RedirectedTarget = TargetPart
-						NState.Environment.NotorietySilentAimLastTarget = TargetPart:GetFullName()
-						NState.Environment.NotorietySilentAimLastRedirect = TargetPart.Position
-					end
-				end
-			end
-
-			if NState.Environment.NotorietyWallBangEnabled and typeof(Data.Direction) == "Vector3" then
-				local WallBangTarget = RedirectedTarget
-
-				if WallBangTarget then
-					local TargetModel = WallBangTarget:FindFirstAncestorOfClass("Model")
-					if not TargetModel or not NState.Targeting.isWallBangAllowed(TargetModel) then
-						WallBangTarget = nil
-					end
-				end
-
-				if not WallBangTarget then
-					WallBangTarget = NState.Targeting.getWallBangTargetPartFromShot(Data.StartPosition, Data.Direction)
-				end
-
-				if WallBangTarget then
-					Data.Piercing = math.max(tonumber(Data.Piercing) or 0, 1000)
-
-					if type(Data.GunData) == "table" then
-						local GunData = table.clone(Data.GunData)
-						GunData.EnemyPiercing = math.max(tonumber(GunData.EnemyPiercing) or 0, 1000)
-						Data.GunData = GunData
-					end
-
-					NState.Environment.NotorietyWallBangLastTarget = WallBangTarget:GetFullName()
-				end
-			end
-		end
-
-		return OriginalNew(Data, ...)
-	end
-
-	NState.WeaponState.ProjectileSilentAim = {
-		Projectile = ProjectileTable,
-		Original = OriginalNew,
-		Wrapper = Wrapper,
-	}
-
-	ProjectileTable.new = Wrapper
-	return true
+    if NState.Unloaded or type(State) ~= "table" or not NState.Environment.NotorietyWeaponEnabled then return false end
+    if not NState.Environment.NotorietySilentAimEnabled and not NState.Environment.NotorietyWallBangEnabled then return false end
+    local Obj = NState.getProjectileTableFromShoot(rawget(State, "shoot"))
+    if not Obj then return false end
+    local Saved = NState.WeaponState.ProjectileRecords[Obj]
+    if Saved and Obj.new == Saved.Wrapper then return true end
+    local Original = Obj.new
+    local function Wrapper(Data, ...)
+        if not NState.Unloaded and NState.Environment.NotorietyWeaponEnabled and type(Data) == "table"
+            and Data.Player == NState.LocalPlayer and not Data.IsNPC and typeof(Data.StartPosition) == "Vector3" then
+            local Target
+            if NState.Environment.NotorietySilentAimEnabled then
+                Target = NState.Targeting.getSilentAimTargetPart()
+                if Target and Target.Parent then
+                    local Delta = Target.Position - Data.StartPosition
+                    if Delta.Magnitude > 0.001 then
+                        Data.TargetPosition = Target.Position
+                        Data.Direction = Delta.Unit
+                        NState.Environment.NotorietySilentAimLastTarget = Target:GetFullName()
+                        NState.Environment.NotorietySilentAimLastRedirect = Target.Position
+                    end
+                end
+            end
+            if NState.Environment.NotorietyWallBangEnabled and typeof(Data.Direction) == "Vector3" then
+                local Model = Target and Target:FindFirstAncestorOfClass("Model")
+                if not Model or not NState.Targeting.isWallBangAllowed(Model) then Target = nil end
+                Target = Target or NState.Targeting.getWallBangTargetPartFromShot(Data.StartPosition, Data.Direction)
+                if Target then
+                    Data.Piercing = math.max(tonumber(Data.Piercing) or 0, 1000)
+                    if type(Data.GunData) == "table" then
+                        local Gun = table.clone(Data.GunData)
+                        Gun.EnemyPiercing = math.max(tonumber(Gun.EnemyPiercing) or 0, 1000)
+                        Data.GunData = Gun
+                    end
+                end
+            end
+        end
+        return Original(Data, ...)
+    end
+    NState.WeaponState.ProjectileRecords[Obj] = { Original = Original, Wrapper = Wrapper }
+    Obj.new = Wrapper
+    return true
 end
 
 NState.patchRuntimeWeaponSpread = function(State, Spread)
@@ -4196,6 +4109,7 @@ NState.patchRuntimeWeaponState = function(State)
 	end
 
 	local Patched = NState.applyWeaponData(Data)
+	NState.refillGunAmmo(State)
 
 	if rawget(Data, "WeaponType") == "Gun" then
 		if NState.Environment.NotorietyAccuracyModEnabled then
@@ -4207,7 +4121,7 @@ NState.patchRuntimeWeaponState = function(State)
 					NState.WeaponState.RuntimeAccuracyBackups[State] = State.Accuracy
 				end
 
-				State.Accuracy = DesiredSpread
+				State.Accuracy = DesiredAccuracy
 			end
 
 			NState.patchRuntimeWeaponSpread(State, DesiredSpread)
@@ -4221,7 +4135,7 @@ NState.patchRuntimeWeaponState = function(State)
 			if not RecoilBackup then
 				RecoilBackup = {}
 
-				for _, Key in { "ShakeMagnitude", "ShakeRoughness", "pushdist" } do
+				for _, Key in { "ShakeMagnitude", "ShakeRoughness", "pushdist", "shootCameraOffset", "maxCameraOffset" } do
 					local Value = rawget(State, Key)
 					RecoilBackup[Key] = { Exists = Value ~= nil, Value = Value }
 				end
@@ -4232,6 +4146,8 @@ NState.patchRuntimeWeaponState = function(State)
 			State.ShakeMagnitude = 0
 			State.ShakeRoughness = 0
 			State.pushdist = 0
+			State.shootCameraOffset = Vector2.zero
+			State.maxCameraOffset = 0
 		end
 
 		NState.WeaponState.RuntimeWeapons[State] = true
@@ -4312,13 +4228,47 @@ NState.refreshRuntimeFireTiming = function(State)
 	end
 end
 
+NState.refillGunAmmo = function(State)
+    if NState.Unloaded or not NState.Environment.NotorietyWeaponEnabled
+        or not NState.Environment.NotorietyInfiniteAmmoEnabled then return end
+    local Char = NState.LocalPlayer.Character
+    local Data = type(State) == "table" and rawget(State, "data")
+    if not Char or not NState.isInfiniteGunState(State, Data) then return end
+    local Kind = rawget(State, "AmmoType") or rawget(Data, "AmmoClass")
+    if Kind ~= "Primary" and Kind ~= "Secondary" then return end
+    local Ammo = Char:FindFirstChild(Kind .. "Ammo")
+    local Spare = Char:FindFirstChild(Kind .. "AmmoMax")
+    local function Fill(Obj, Dual)
+        if not Obj or not Obj:IsA("ValueBase") or type(Obj.Value) ~= "number" then return end
+        if Obj.Value ~= NState.MAX_VALUE then Obj.Value = NState.MAX_VALUE end
+        if (Dual or Obj:GetAttribute("SecondaryAmmo") ~= nil) and Obj:GetAttribute("SecondaryAmmo") ~= NState.MAX_VALUE then
+            Obj:SetAttribute("SecondaryAmmo", NState.MAX_VALUE)
+        end
+    end
+    Fill(Ammo, Data.Dual == true)
+    Fill(Spare, false)
+    if Ammo then
+        local Alt = Ammo:FindFirstChild("AltAmmo")
+        local AltData = rawget(State, "AltData")
+        if type(AltData) == "table" and AltData.WeaponType == "Gun" then Fill(Alt, AltData.Dual == true) end
+    end
+    if Spare and type(rawget(State, "AltData")) == "table" then Fill(Spare:FindFirstChild("AltAmmoMax"), false) end
+end
+
+
 NState.refreshRuntimeAmmo = function()
 	if not NState.Environment.NotorietyWeaponEnabled then
 		return
 	end
 
-	for State in NState.WeaponState.RuntimeWeapons do
-		NState.patchRuntimeWeaponState(State)
+    for State in NState.WeaponState.RuntimeWeapons do
+        local Tool = rawget(State, "tool")
+        if typeof(Tool) == "Instance" and not Tool:IsDescendantOf(game) then
+            NState.restoreAmmoWrapper(State)
+            NState.WeaponState.RuntimeWeapons[State] = nil
+            continue
+        end
+        NState.refillGunAmmo(State)
 		NState.refreshRuntimeFireTiming(State)
 	end
 end
@@ -4584,50 +4534,25 @@ NState.applyWeaponData = function(Data)
 	return false
 end
 
-NState.getFunctionUpvalues = function(Function)
-	local DebugLibrary = debug
-
-	if type(DebugLibrary) ~= "table" then
-		return nil
-	end
-
-	if type(DebugLibrary.getupvalue) == "function" then
-		local Upvalues = {}
-
-		for Index = 1, 200 do
-			local Success, First, Second = pcall(DebugLibrary.getupvalue, Function, Index)
-
-			if not Success or First == nil then
-				break
-			end
-
-			local Value
-
-			if type(First) == "string" and Second ~= nil then
-				Value = Second
-			elseif Second ~= nil then
-				Value = Second
-			else
-				Value = First
-			end
-
-			Upvalues[Index] = Value
-		end
-
-		if next(Upvalues) ~= nil then
-			return Upvalues
-		end
-	end
-
-	if type(DebugLibrary.getupvalues) == "function" then
-		local Success, Upvalues = pcall(DebugLibrary.getupvalues, Function)
-
-		if Success and type(Upvalues) == "table" then
-			return Upvalues
-		end
-	end
-
-	return nil
+NState.getFunctionUpvalues = function(Func)
+    if type(debug) ~= "table" then return nil end
+    if type(debug.getupvalues) == "function" then
+        local Ok, Values = pcall(debug.getupvalues, Func)
+        if Ok and type(Values) == "table" then return Values end
+    end
+    if type(debug.getupvalue) ~= "function" then return nil end
+    local Count = 100
+    if type(debug.getinfo) == "function" then
+        local Ok, Info = pcall(debug.getinfo, Func)
+        if Ok and type(Info) == "table" and type(Info.nups) == "number" then Count = math.min(Info.nups, 200) end
+    end
+    local Values = {}
+    for Index = 1, Count do
+        local Ok, First, Second = pcall(debug.getupvalue, Func, Index)
+        if not Ok then break end
+        if Second ~= nil then Values[Index] = Second else Values[Index] = First end
+    end
+    return Values
 end
 
 NState.getLocalGunsEnvironment = function()
@@ -4663,71 +4588,78 @@ NState.getLocalGunsEnvironment = function()
 end
 
 NState.patchLoadedWeaponTables = function()
-	local ScriptEnvironment = NState.getLocalGunsEnvironment()
-
-	if not ScriptEnvironment then
-		return 0
-	end
-
-	local Seen = {}
-	local Patched = 0
-	local Nodes = 0
-	local NodeLimit = 60000
-
-	local function Scan(Value, Depth)
-		if Nodes >= NodeLimit or Depth > 8 or type(Value) ~= "table" then
-			return
-		end
-
-		if Seen[Value] then
-			return
-		end
-
-		Seen[Value] = true
-		Nodes += 1
-
-		if NState.applyWeaponData(Value) then
-			Patched += 1
-		end
-
-		NState.patchRuntimeWeaponState(Value)
-
-		for Key, Item in Value do
-			if type(Key) == "table" then
-				Scan(Key, Depth + 1)
-			end
-
-			if type(Item) == "table" then
-				Scan(Item, Depth + 1)
-			end
-
-			if Nodes >= NodeLimit then
-				break
-			end
-		end
-	end
-
-	for _, Value in ScriptEnvironment do
-		if type(Value) == "table" then
-			Scan(Value, 0)
-		elseif type(Value) == "function" then
-			local Upvalues = NState.getFunctionUpvalues(Value)
-
-			if type(Upvalues) == "table" then
-				for _, Item in Upvalues do
-					if type(Item) == "table" then
-						Scan(Item, 0)
-					end
-				end
-			end
-		end
-
-		if Nodes >= NodeLimit then
-			break
-		end
-	end
-
-	return Patched
+    if NState.Unloaded or not NState.Environment.NotorietyWeaponEnabled or NState.WeaponState.Scanning then return 0 end
+    local State = NState.WeaponState
+    State.Scanning = true
+    local Count = 0
+    local Seen = {}
+    local Nodes = 0
+    local function Scan(Obj, Depth)
+        if NState.Unloaded or Nodes >= 3000 or Depth > 6 or Seen[Obj] then return end
+        local Kind = type(Obj)
+        if Kind ~= "table" and Kind ~= "function" then return end
+        Seen[Obj] = true
+        Nodes += 1
+        if Kind == "function" then
+            local Values = NState.getFunctionUpvalues(Obj)
+            if Values then for _, Value in Values do Scan(Value, Depth + 1) end end
+            return
+        end
+        if type(rawget(Obj, "getAmmo")) == "function" and type(rawget(Obj, "shoot")) == "function"
+            and type(rawget(Obj, "data")) == "table" then
+            if NState.patchRuntimeWeaponState(Obj) then Count += 1 end
+        elseif rawget(Obj, "WeaponType") then
+            if NState.applyWeaponData(Obj) then Count += 1 end
+            return
+        end
+        if type(rawget(Obj, "new")) == "function" and type(rawget(Obj, "switch")) == "function" then
+            State.Managers[Obj] = true
+        end
+        for Key, Value in Obj do
+            if Key ~= "_G" and Key ~= "shared" and Key ~= "script" then Scan(Value, Depth + 1) end
+        end
+    end
+    local Ok, Err = xpcall(function()
+        for Manager in State.Managers do
+            local Current = rawget(Manager, "Current")
+            if type(Current) == "table" then Scan(Current, 0) end
+        end
+        local Env = NState.getLocalGunsEnvironment()
+        if Env then
+            for _, Name in { "Step", "CharAdded", "CheckIfAdded", "HStep", "playStaminaWarning" } do
+                local Func = rawget(Env, Name)
+                if type(Func) == "function" then Scan(Func, 0) end
+            end
+        end
+        if not State.Scanned or (next(State.RuntimeWeapons) == nil and os.clock() >= (State.NextScan or 0)) then
+            State.NextScan = os.clock() + 3
+            local Items
+            if type(filtergc) == "function" then
+                local Good, Found = pcall(filtergc, "table", { Keys = { "shoot", "getAmmo", "data", "tool" } }, false)
+                if Good and type(Found) == "table" then Items = Found end
+            end
+            if not Items and type(getgc) == "function" then
+                local Good, Found = pcall(getgc, true)
+                if Good then Items = Found end
+            end
+            if type(Items) == "table" then
+                for _, Obj in Items do
+                    if type(Obj) == "table" and type(rawget(Obj, "getAmmo")) == "function"
+                        and type(rawget(Obj, "shoot")) == "function" then
+                        local Tool = rawget(Obj, "tool")
+                        if typeof(Tool) == "Instance" and Tool:IsDescendantOf(game) then
+                            NState.patchRuntimeWeaponState(Obj)
+                            Count += 1
+                        end
+                    end
+                end
+            end
+            State.Scanned = true
+        end
+    end, debug.traceback)
+    State.Scanning = false
+    if not Ok then warn("[Notoriety Weapons] " .. tostring(Err)) end
+    return Count
 end
 
 NState.queueLoadedWeaponFallback = function()
@@ -4803,7 +4735,8 @@ NState.applyWeaponModule = function(Object)
 end
 
 NState.trackWeaponContainer = function(Container)
-	if NState.Environment.NotorietyUnloaded or not Container then
+    NState.WeaponState.Scanned = false
+	if NState.Unloaded or not Container then
 		return
 	end
 
@@ -4814,13 +4747,14 @@ NState.trackWeaponContainer = function(Container)
 	table.insert(
 		NState.Environment.NotorietyWeaponConnections,
 		Container.DescendantAdded:Connect(function(Object)
-			if NState.Environment.NotorietyUnloaded then
+			if NState.Unloaded then
 				return
 			end
 
 			if Object:IsA("ModuleScript") and Object.Name == "Data" then
 				task.defer(function()
 					NState.applyWeaponModule(Object)
+                    NState.WeaponState.Scanned = false
 					NState.patchLoadedWeaponTables()
 				end)
 			end
@@ -4868,7 +4802,10 @@ NState.Apply = function()
 		if Object:IsA("ValueBase") and not Object:FindFirstAncestorWhichIsA("Tool") then
 			local Value = NState.MaxedValues[Object.Name]
 
-			if Value ~= nil and typeof(Object.Value) == "number" and Object.Value ~= Value then
+            local GunAmmo = Object.Name == "PrimaryAmmo" or Object.Name == "PrimaryAmmoMax"
+                or Object.Name == "SecondaryAmmo" or Object.Name == "SecondaryAmmoMax"
+            if GunAmmo and (not NState.Environment.NotorietyWeaponEnabled or not NState.Environment.NotorietyInfiniteAmmoEnabled) then continue end
+            if Value ~= nil and typeof(Object.Value) == "number" and Object.Value ~= Value then
 				Object.Value = Value
 			end
 		end
@@ -5159,7 +5096,7 @@ NState.setBugFeatureEnabled = function(Enabled)
 	if NState.Environment.NotorietyBugFeatureEnabled then
 		if not NState.ClientMutatorState.BugFeatureConnection then
 			NState.ClientMutatorState.BugFeatureConnection = NState.Workspace.DescendantAdded:Connect(function(Object)
-				if NState.Environment.NotorietyUnloaded or not NState.Environment.NotorietyBugFeatureEnabled then
+				if NState.Unloaded or not NState.Environment.NotorietyBugFeatureEnabled then
 					return
 				end
 
@@ -5206,6 +5143,118 @@ NState.restoreClientMutators = function()
 
 		NState.ClientMutatorState.Records[Name] = nil
 	end
+end
+
+NState.ExtraMutators = { UnlimitedAmmo = false, Sus = false, NationalGuard = false }
+NState.MutatorProps = {}
+NState.MutatorAttrs = setmetatable({}, { __mode = "k" })
+
+NState.setMutatorProp = function(Obj, Prop, Value, Name)
+    if not Obj then return end
+    local Record = NState.MutatorProps[Obj]
+    if not Record then Record = {} NState.MutatorProps[Obj] = Record end
+    if not Record[Prop] then Record[Prop] = { Obj[Prop], Name } end
+    if Obj[Prop] ~= Value then Obj[Prop] = Value end
+end
+
+NState.restoreMutatorProps = function(Name)
+    for Obj, Props in NState.MutatorProps do
+        for Prop, Saved in Props do
+            if not Name or Saved[2] == Name then
+                if Obj.Parent and Obj[Prop] ~= Saved[1] then Obj[Prop] = Saved[1] end
+                Props[Prop] = nil
+            end
+        end
+        if next(Props) == nil then NState.MutatorProps[Obj] = nil end
+    end
+end
+
+NState.setAmmoMutatorValue = function(Char, Value)
+    local Current = Char:GetAttribute("InfAmmo")
+    if Current == Value then return end
+    local Gui = NState.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    local Pack = Gui and Gui:FindFirstChild("SG_Package")
+    local Main = Pack and Pack:FindFirstChild("MainGui")
+    if Main then
+        for _, Obj in Main:GetDescendants() do
+            if Obj.Name == "fireworks" and type(Obj:GetAttribute("MaxTime")) == "boolean" then Obj:Destroy() end
+        end
+    end
+    Char:SetAttribute("InfAmmo", Value)
+end
+
+NState.applyExtraMutators = function()
+    if NState.Unloaded then return end
+    local Char = NState.LocalPlayer.Character
+    if Char and NState.ExtraMutators.UnlimitedAmmo then
+        if not NState.MutatorAttrs[Char] then
+            local Value = Char:GetAttribute("InfAmmo")
+            if Value == true then Value = nil end
+            NState.MutatorAttrs[Char] = { Value = Value }
+        end
+        NState.setAmmoMutatorValue(Char, NState.MAX_VALUE)
+        for _, Name in { "Primary", "Secondary" } do
+            local Clip = Char:FindFirstChild(Name .. "Ammo")
+            local Spare = Char:FindFirstChild(Name .. "AmmoMax")
+            local Cap = Spare and Spare:FindFirstChild("MagCapacity")
+            if Clip and Cap and Clip:IsA("ValueBase") and Cap:IsA("ValueBase") then
+                local Value = tonumber(Cap.Value) or 0
+                if Clip.Value < Value then Clip.Value = Value end
+                local Other = Clip:GetAttribute("SecondaryAmmo")
+                if type(Other) == "number" and Other < Value then Clip:SetAttribute("SecondaryAmmo", Value) end
+            end
+        end
+    end
+    local Gui = NState.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    local Pack = Gui and Gui:FindFirstChild("SG_Package")
+    local Main = Pack and Pack:FindFirstChild("MainGui")
+    if not Main then return end
+    if NState.ExtraMutators.Sus then
+        local Obj = Main:FindFirstChild("Objective")
+        local Flash = Obj and Obj:FindFirstChild("img_objectiveFlash")
+        local Sound = Flash and Flash:FindFirstChild("Sound")
+        if Sound then NState.setMutatorProp(Sound, "SoundId", "rbxassetid://6146406842", "Sus") end
+    end
+    if NState.ExtraMutators.NationalGuard then
+        local Assault = Main:FindFirstChild("PoliceAssault", true)
+        local Icon = Assault and Assault:FindFirstChild("icon_assault", true)
+        local Text = Assault and Assault:FindFirstChild("text_assault", true)
+        if Icon then NState.setMutatorProp(Icon, "Image", "rbxassetid://464795643", "NationalGuard") end
+        if Text then NState.setMutatorProp(Text, "Text", "UNDER MILITARY ASSAULT", "NationalGuard") end
+    end
+end
+
+NState.syncSusMutator = function()
+    local Func = NState.findGameFunction("updateDownTimer", ".PlayerGui.SG_Package.MainGui.RunHUD")
+    local Frame = Func and NState.readFunctionUpvalue(Func, 1)
+    if typeof(Frame) == "Instance" and Frame.Name == "frame_bleedout" then
+        local Active = NState.getActiveMutators()
+        NState.writeFunctionUpvalue(Func, 3, Active and Active:FindFirstChild("Sus"))
+    end
+end
+
+NState.setExtraMutator = function(Name, On)
+    if NState.Unloaded then return end
+    On = On == true
+    if NState.ExtraMutators[Name] == On then return end
+    NState.ExtraMutators[Name] = On
+    if Name == "Sus" then NState.SusTouched = true end
+    if On then
+        NState.setClientBooleanMutator(Name, true)
+        if Name == "Sus" then NState.syncSusMutator() end
+        NState.applyExtraMutators()
+        return
+    end
+    NState.setClientBooleanMutator(Name, false)
+    if Name == "UnlimitedAmmo" then
+        for Char, Saved in NState.MutatorAttrs do
+            local Value = Char:GetAttribute("InfAmmo")
+            if Char.Parent and (Value == NState.MAX_VALUE or Value == true) then NState.setAmmoMutatorValue(Char, Saved.Value) end
+        end
+        table.clear(NState.MutatorAttrs)
+    end
+    NState.restoreMutatorProps(Name)
+    if Name == "Sus" then NState.syncSusMutator() end
 end
 
 NState.isTeammatePlayer = function(Player)
@@ -5284,7 +5333,7 @@ NState.runKillTeammates = function(TargetName)
 		end
 
 		for _, Player in Targets do
-			if NState.Environment.NotorietyUnloaded then
+			if NState.Unloaded then
 				break
 			end
 
@@ -5336,7 +5385,7 @@ NState.runKillTeammates = function(TargetName)
 
 	if not Success then
 		warn(Error)
-	elseif not NState.Environment.NotorietyUnloaded then
+	elseif not NState.Unloaded then
 		pcall(function()
 			NState.NotorietyUI.Library:Notify({
 				Title = "Kill Teammates",
@@ -5350,7 +5399,7 @@ NState.runKillTeammates = function(TargetName)
 	end
 end
 
-NState.runKill = function()
+NState.runKill = function(Quiet)
 	if NState.Environment.KillPoliceRunning then
 		return
 	end
@@ -5386,7 +5435,7 @@ NState.runKill = function()
 		end
 
 		for _, Entry in Targets do
-			if NState.Environment.NotorietyUnloaded then
+			if NState.Unloaded then
 				break
 			end
 
@@ -5427,7 +5476,7 @@ NState.runKill = function()
 
 	if not Success then
 		warn(Error)
-	elseif not NState.Environment.NotorietyUnloaded then
+	elseif not NState.Unloaded and not Quiet then
 		pcall(function()
 			NState.NotorietyUI.Library:Notify({
 				Title = "Kill Police",
@@ -5437,6 +5486,20 @@ NState.runKill = function()
 			})
 		end)
 	end
+end
+
+NState.runPoliceAction = function(Skip, Fast, Nearest)
+    if NState.Environment.NotorietyPoliceMode == "Kill" then
+        return NState.runKill(Fast == true)
+    end
+    local Moved, Total = NState.movePoliceToVoid(Skip, Fast, Nearest)
+    if not Fast and not NState.Unloaded then
+        NState.NotorietyUI.Library:Notify({
+            Title = "Void Police",
+            Content = string.format("Moved %d of %d police.", Moved, Total),
+        })
+    end
+    return Moved, Total
 end
 
 NState.Weapons = NState.Assets:FindFirstChild("Weapons")
@@ -5563,11 +5626,14 @@ end
 NState.resolveItemESPInteraction = function(Prompt)
 	local Definitions = NState.loadInteractionDefinitions()
 
-	if not Definitions then
-		return nil
-	end
+    if not Definitions then
+        local Obj = Prompt.Parent
+        if Obj and Obj:IsA("Attachment") then Obj = Obj.Parent end
+        if not Obj then return nil end
+        return Obj, Obj.Name, { actiontext = Prompt.ActionText .. " " .. Prompt.ObjectText }
+    end
 
-	local Object = Prompt.Parent
+    local Object = Prompt.Parent
 
 	while Object and Object ~= NState.Workspace do
 		local Key = Object:GetAttribute("InteractType") or Object.Name
@@ -5587,7 +5653,10 @@ NState.resolveItemESPInteraction = function(Prompt)
 		Object = Object.Parent
 	end
 
-	return nil
+    local Obj = Prompt.Parent
+    if Obj and Obj:IsA("Attachment") then Obj = Obj.Parent end
+    if Obj then return Obj, Obj.Name, { actiontext = Prompt.ActionText .. " " .. Prompt.ObjectText } end
+    return nil
 end
 
 NState.classifyItemESPInteraction = function(Prompt, Key, Data)
@@ -5696,7 +5765,7 @@ NState.classifyItemESPInteraction = function(Prompt, Key, Data)
 		return "LOOT"
 	end
 
-	return nil
+	return PromptAction == "TAKE" and "ITEM" or nil
 end
 
 NState.resolveItemESPBox = function(Object)
@@ -5768,16 +5837,19 @@ NState.resolveESPMaxDistance = function(Value, DefaultValue)
 	return Distance <= 0 and math.huge or Distance
 end
 
-NState.addItemESPObject = function(Category, Object)
+NState.addItemESPObject = function(Category, Object, Prompt)
 	if not Category or not Object or not NState.isItemESPCategoryEnabled(Category) then
 		return
 	end
 
-	local ExistingEntry = NState.ItemESPState.Tracked[Object]
-
-	if ExistingEntry then
-		return
-	end
+    local ExistingEntry = NState.ItemESPState.Tracked[Object]
+    if ExistingEntry then
+        if Prompt then
+            ExistingEntry.Prompt = Prompt
+            ExistingEntry.Name = Prompt.ObjectText ~= "" and Prompt.ObjectText or Object.Name
+        end
+        return
+    end
 
 	local Folder = NState.ItemESPState.Folder
 	local Color = NState.ItemESPColors[Category]
@@ -5809,6 +5881,7 @@ NState.addItemESPObject = function(Category, Object)
 	Box.Parent = Folder
 
 	local Label
+	local Text
 
 	if NState.Environment.NotorietyItemESPLabels then
 		Label = NState.ServiceResolver.ns("BillboardGui")
@@ -5822,7 +5895,7 @@ NState.addItemESPObject = function(Category, Object)
 			Label.MaxDistance = NState.resolveESPMaxDistance(NState.Environment.NotorietyItemESPMaxDistance, 2500)
 			Label.Parent = Folder
 
-			local Text = NState.ServiceResolver.ns("TextLabel")
+			Text = NState.ServiceResolver.ns("TextLabel")
 
 			if Text then
 				Text.BackgroundTransparency = 1
@@ -5850,9 +5923,11 @@ NState.addItemESPObject = function(Category, Object)
 		Category = Category,
 		Adornee = Adornee,
 		Box = Box,
-		Label = Label,
-		Connection = AncestryConnection,
-	}
+        Label = Label,
+        Text = Text,
+        Name = Prompt and Prompt.ObjectText ~= "" and Prompt.ObjectText or Object.Name,
+        Prompt = Prompt,		Connection = AncestryConnection,
+}
 end
 
 NState.updateItemESPVisibility = function()
@@ -5863,33 +5938,36 @@ NState.updateItemESPVisibility = function()
 
 	for Object, Entry in NState.ItemESPState.Tracked do
 		local Adornee = Entry.Adornee
-		local Visible = NState.isItemESPCategoryEnabled(Entry.Category)
-
-		if Visible and Root and typeof(Adornee) == "Instance" and Adornee:IsA("BasePart") then
-			Visible = (Root.Position - Adornee.Position).Magnitude <= MaxDistance
-		end
+        if not Object:IsDescendantOf(NState.Workspace)
+            or typeof(Adornee) ~= "Instance"
+            or not Adornee:IsA("BasePart")
+            or not Adornee:IsDescendantOf(NState.Workspace) then
+            NState.removeItemESPObject(Object)
+            continue
+        end
+        local Dist = Root and (Root.Position - Adornee.Position).Magnitude or 0
+        local Visible = NState.isItemESPCategoryEnabled(Entry.Category) and Dist <= MaxDistance
+        if Entry.Text then
+            local Name = Entry.Name
+            if NState.Environment.NotorietyESPDistanceLabels then Name ..= string.format(" • %d studs", math.floor(Dist + 0.5)) end
+            if Entry.Text.Text ~= Name then Entry.Text.Text = Name end
+        end
 
 		if Entry.Box then
-			Entry.Box.Visible = Visible
-			Entry.Box.Transparency = Transparency
+			if Entry.Box.Visible ~= Visible then Entry.Box.Visible = Visible end
+			if Entry.Box.Transparency ~= Transparency then Entry.Box.Transparency = Transparency end
 		end
 
 		if Entry.Label then
-			Entry.Label.Enabled = Visible and NState.Environment.NotorietyESPTextEnabled and NState.Environment.NotorietyItemESPLabels
-			Entry.Label.MaxDistance = MaxDistance
-		end
-
-		if not Object.Parent
-			or typeof(Adornee) ~= "Instance"
-			or not Adornee.Parent
-		then
-			NState.removeItemESPObject(Object)
+			local Show = Visible and NState.Environment.NotorietyESPTextEnabled and NState.Environment.NotorietyItemESPLabels
+			if Entry.Label.Enabled ~= Show then Entry.Label.Enabled = Show end
+			if Entry.Label.MaxDistance ~= MaxDistance then Entry.Label.MaxDistance = MaxDistance end
 		end
 	end
 end
 
 NState.inspectItemESPPrompt = function(Prompt)
-	if NState.Environment.NotorietyUnloaded
+	if NState.Unloaded
 		or not NState.Environment.NotorietyItemESPEnabled
 		or not Prompt:IsA("ProximityPrompt")
 		or not Prompt:IsDescendantOf(NState.Workspace)
@@ -5911,7 +5989,7 @@ NState.inspectItemESPPrompt = function(Prompt)
 
 	local Category = NState.classifyItemESPInteraction(Prompt, Key, Data)
 
-	NState.addItemESPObject(Category, Object)
+	NState.addItemESPObject(Category, Object, Prompt)
 end
 
 NState.stopItemESP = function()
@@ -5954,10 +6032,7 @@ end
 NState.startItemESP = function()
 	NState.stopItemESP()
 
-	if not NState.loadInteractionDefinitions() then
-		warn("Item ESP could not load InteractList")
-		return false
-	end
+	NState.loadInteractionDefinitions()
 
 	local Folder = NState.ServiceResolver.ns("Folder")
 
@@ -5983,9 +6058,21 @@ NState.startItemESP = function()
 	NState.ItemESPState.ScanList = NState.CollectionService:GetTagged("Prompt")
 	NState.ItemESPState.ScanCursor = 1
 	NState.ItemESPState.Rescan = 0
-	NState.ItemESPState.ScanRefresh = 0
+    NState.ItemESPState.ScanRefresh = 0
+    table.insert(NState.ItemESPState.Connections, NState.Workspace.DescendantAdded:Connect(function(Obj)
+        if Obj:IsA("ProximityPrompt") then task.defer(NState.inspectItemESPPrompt, Obj) end
+    end))
+    task.spawn(function()
+        local Count = 0
+        for _, Obj in NState.Workspace:GetDescendants() do
+            if NState.Unloaded or NState.ItemESPState.Folder ~= Folder then return end
+            if Obj:IsA("ProximityPrompt") then NState.inspectItemESPPrompt(Obj) end
+            Count += 1
+            if Count % 300 == 0 then task.wait() end
+        end
+    end)
 
-	for _, Prompt in NState.ItemESPState.ScanList do
+    for _, Prompt in NState.ItemESPState.ScanList do
 		NState.inspectItemESPPrompt(Prompt)
 	end
 
@@ -6060,7 +6147,7 @@ NState.addPoliceESP = function(Model)
 	local Head = Model:FindFirstChild("Head", true)
 	local Root = Model:FindFirstChild("HumanoidRootPart", true) or Head
 
-	if not Humanoid or not Root or not Root:IsA("BasePart") then
+	if not Humanoid or Humanoid.Health <= 0 or not Root or not Root:IsA("BasePart") then
 		return
 	end
 
@@ -6130,7 +6217,7 @@ NState.addPoliceESP = function(Model)
 
 	Connections[#Connections + 1] = Humanoid.HealthChanged:Connect(refreshText)
 	Connections[#Connections + 1] = Model.AncestryChanged:Connect(function(_, Parent)
-		if not Parent then NState.removePoliceESP(Model) end
+		if not Parent or not Model:IsDescendantOf(NState.Workspace) then NState.removePoliceESP(Model) end
 	end)
 
 	NState.PoliceESPState.Tracked[Model] = {
@@ -6226,22 +6313,29 @@ NState.updatePoliceESP = function()
 		if not Model.Parent
 			or not Entry.Humanoid
 			or not Entry.Humanoid.Parent
+            or Entry.Humanoid.Health <= 0
 			or not Entry.Root
 			or not Entry.Root.Parent
+            or (NState.PoliceESPState.PoliceFolder and not Model:IsDescendantOf(NState.PoliceESPState.PoliceFolder))
 		then
 			NState.removePoliceESP(Model)
 		else
 			local Visible = true
+            local Dist = LocalRoot and (LocalRoot.Position - Entry.Root.Position).Magnitude or 0
 
 			if LocalRoot then
 				Visible = (LocalRoot.Position - Entry.Root.Position).Magnitude <= MaxDistance
 			end
 
-			if Entry.Highlight then Entry.Highlight.Enabled = Visible end
+			if Entry.Highlight and Entry.Highlight.Enabled ~= Visible then Entry.Highlight.Enabled = Visible end
 			if Entry.Label then
 				Entry.Label.MaxDistance = MaxDistance
-				Entry.RefreshText()
-				Entry.Label.Enabled = Visible and Entry.Label.Enabled
+                Entry.RefreshText()
+                if Entry.Text and NState.Environment.NotorietyESPDistanceLabels then
+                    Entry.Text.Text ..= string.format(" • %d studs", math.floor(Dist + 0.5))
+                    Entry.Label.Enabled = NState.Environment.NotorietyESPTextEnabled
+                end
+                Entry.Label.Enabled = Visible and Entry.Label.Enabled
 			end
 		end
 	end
@@ -6250,7 +6344,7 @@ end
 NState.setPoliceESPEnabled = function(Enabled)
 	NState.Environment.NotorietyPoliceESPEnabled = Enabled == true
 	if NState.Environment.NotorietyPoliceESPEnabled then
-		if not NState.startPoliceESP() then NState.Environment.NotorietyPoliceESPEnabled = false end
+		NState.startPoliceESP()
 	else
 		NState.stopPoliceESP()
 	end
@@ -6503,6 +6597,94 @@ end
 
 NState.initializeMusicOverride()
 
+NState.findGameFunction = function(Name, Suffix)
+    local Items
+    if type(filtergc) == "function" then
+        local Ok, Found = pcall(filtergc, "function", { Name = Name }, false)
+        if Ok and type(Found) == "table" then Items = Found end
+    end
+    if not Items and type(getgc) == "function" then
+        local Ok, Found = pcall(getgc, false)
+        if Ok then Items = Found end
+    end
+    if type(Items) ~= "table" or type(debug.getinfo) ~= "function" then return nil end
+    for _, Func in Items do
+        if type(Func) ~= "function" then continue end
+        local Ok, Info = pcall(debug.getinfo, Func)
+        if Ok and type(Info) == "table" and Info.name == Name
+            and tostring(Info.source or Info.short_src or ""):find(Suffix, 1, true) then return Func end
+    end
+    return nil
+end
+
+NState.useGameFunction = function(Name, Source, ...)
+    local Func = NState.findGameFunction(Name, Source)
+    if Func then return pcall(Func, ...) end
+    NState.NotorietyUI.Library:Notify({ Content = "This action is not available right now." })
+    return false
+end
+
+NState.fireGameAction = function(Name, ...)
+    if NState.Unloaded then return false end
+    local Folder = NState.RS_Package:FindFirstChild("Remotes")
+    local Remote = Folder and Folder:FindFirstChild(Name)
+    if not Remote or not Remote:IsA("RemoteEvent") then return false end
+    Remote:FireServer(...)
+    return true
+end
+
+NState.watchHeistObjects = function()
+    local Waiting = setmetatable({}, { __mode = "k" })
+    local function BindPolice()
+        if NState.Environment.NotorietyPoliceHitboxConnection then NState.Environment.NotorietyPoliceHitboxConnection:Disconnect() end
+        local Folder = NState.Workspace:FindFirstChild("Police")
+        NState.PoliceFolder = Folder
+        if not Folder then return end
+        NState.Environment.NotorietyPoliceHitboxConnection = Folder.DescendantAdded:Connect(function(Obj)
+            if NState.Unloaded then return end
+            local NPC = NState.getPoliceNPC(Obj, Folder)
+            if not NPC or Waiting[NPC] then return end
+            Waiting[NPC] = true
+            task.defer(function()
+                Waiting[NPC] = nil
+                if NState.Unloaded then return end
+                NState.resizePoliceNPC(NPC)
+                if NState.Environment.NotorietyPoliceESPEnabled then NState.addPoliceESP(NPC) end
+                if NState.Environment.NotorietyAutoVoidPoliceEnabled then NState.queuePolice() end
+            end)
+        end)
+        NState.applyPoliceHeadScale()
+        if NState.Environment.NotorietyPoliceESPEnabled then NState.startPoliceESP() end
+    end
+    local function BindBags()
+        local State = NState.BagTeleportState
+        for _, Conn in State.Connections do Conn:Disconnect() end
+        table.clear(State.Connections)
+        local Folder = NState.Workspace:FindFirstChild("Bags")
+        if not Folder then return end
+        State.Connections[1] = Folder.DescendantAdded:Connect(function(Obj)
+            if not NState.Unloaded and NState.Environment.NotorietyBagAutoTeleportEnabled
+                and (Obj:IsA("BasePart") or Obj:IsA("Model")) then NState.queueBags() end
+        end)
+    end
+    BindPolice()
+    BindBags()
+    table.insert(NState.Environment.NotorietyUIConnections, NState.Workspace.ChildAdded:Connect(function(Obj)
+        if NState.Unloaded then return end
+        if Obj.Name == "Police" then task.defer(BindPolice) end
+        if Obj.Name == "Bags" then task.defer(BindBags) end
+    end))
+    table.insert(NState.Environment.NotorietyUIConnections, NState.Workspace.DescendantAdded:Connect(function(Obj)
+        if NState.Unloaded or not NState.GlassState.Active or not Obj:IsA("BasePart") then return end
+        local Folder = NState.Workspace:FindFirstChild("Glass")
+        if Obj:HasTag("Glass") or (Folder and Obj:IsDescendantOf(Folder)) then NState.hideGlassPart(Obj) end
+    end))
+    table.insert(NState.Environment.NotorietyUIConnections, NState.CollectionService:GetInstanceAddedSignal("Glass"):Connect(function(Obj)
+        if not NState.Unloaded and NState.GlassState.Active and Obj:IsA("BasePart") then NState.hideGlassPart(Obj) end
+    end))
+end
+
+
 NState.createObsidianUI = function()
 	local UIAdapter = NState.NotorietyUI.Library
 	local Window = UIAdapter:CreateWindow({
@@ -6579,22 +6761,35 @@ NState.createObsidianUI = function()
 		end,
 	})
 
-	MainTab:Button({
-		Title = "Void Police [P]",
-		Desc = "Moves police below the map using the ownership and teleport options below",
-		Icon = "crosshair",
-		Callback = function()
-			task.spawn(function()
-				local Moved, Attempted = NState.movePoliceToVoid()
-				NState.NotorietyUI.Library:Notify({
-					Title = "Void Police",
-					Content = string.format("Moved %d/%d police model(s).", Moved, Attempted),
-					Icon = Moved > 0 and "check" or "triangle-alert",
-					Duration = 3,
-				})
-			end)
-		end,
-	})
+    MainTab:Dropdown({
+        Flag = "PoliceMode",
+        Title = "Police Action",
+        Desc = "Void moves them below the map. Kill uses weapon damage",
+        Values = { "Void", "Kill" },
+        Value = NState.Environment.NotorietyPoliceMode,
+        Callback = function(Value)
+            NState.Environment.NotorietyPoliceMode = Value == "Kill" and "Kill" or "Void"
+            requestConfigSave()
+        end,
+    })
+    MainTab:Button({
+        Title = "Handle Police Now",
+        Desc = "Uses the police action selected above",
+        Icon = "crosshair",
+        Callback = function() task.spawn(NState.runPoliceAction) end,
+    })
+    MainTab:Keybind({
+        Flag = "PoliceActionKey",
+        Title = "Police Action Key",
+        Desc = "Click to choose a key. Backspace clears it",
+        Value = "P",
+        Mode = "Press",
+        Pressed = function()
+            if NState.Unloaded or NState.NotorietyUI.ConfigLoading or NState.UserInputService:GetFocusedTextBox() then return end
+            task.spawn(NState.runPoliceAction)
+        end,
+        Callback = function() requestConfigSave() end,
+    })
 
 	MainTab:Button({
 		Title = "Void Citizens (Partial)",
@@ -6615,8 +6810,8 @@ NState.createObsidianUI = function()
 
 	MainTab:Toggle({
 		Flag = "AutoVoidPolice",
-		Title = "Auto Void Police",
-		Desc = "Automatically moves newly spawned police below the map",
+		Title = "Auto Handle Police",
+		Desc = "Uses your selected mode on new police",
 		Value = NState.Environment.NotorietyAutoVoidPoliceEnabled,
 		Callback = function(Enabled)
 			NState.Environment.NotorietyAutoVoidPoliceEnabled = Enabled == true
@@ -6716,8 +6911,8 @@ NState.createObsidianUI = function()
 	})
 
 	MainTab:Button({
-		Title = "Break All Glass (Visual)",
-		Desc = "Hides all map glass locally; server glass state is unchanged",
+		Title = "Remove Glass Locally",
+		Desc = "Hides glass and lets you walk through it on your screen",
 		Icon = "square-x",
 		Callback = function()
 			local Count = NState.clearGlass()
@@ -6730,7 +6925,20 @@ NState.createObsidianUI = function()
 		end,
 	})
 
-	local TeammateTargetValues = NState.getTeammatePickerValues()
+    MainTab:Button({
+        Title = "Restore Local Glass",
+        Desc = "Restores the glass hidden by Remove Glass Locally",
+        Icon = "rotate-ccw",
+        Callback = NState.restoreGlassVisuals,
+    })
+    MainTab:Button({
+        Title = "Break Nearby Glass",
+        Desc = "Hits glass within 30 studs with your equipped weapon",
+        Icon = "square-x",
+        Callback = function() task.spawn(NState.breakGlass) end,
+    })
+
+    local TeammateTargetValues = NState.getTeammatePickerValues()
 	if not table.find(TeammateTargetValues, NState.Environment.NotorietyTeammateTarget) then
 		NState.Environment.NotorietyTeammateTarget = "All"
 	end
@@ -6748,7 +6956,7 @@ NState.createObsidianUI = function()
 	})
 
 	local function refreshTeammateTargetDropdown()
-		if NState.Environment.NotorietyUnloaded then
+		if NState.Unloaded then
 			return
 		end
 
@@ -6928,8 +7136,21 @@ NState.createObsidianUI = function()
 		end,
 	})
 
-	ESPTab:Toggle({
-		Flag = "ItemESP",
+    ESPTab:Toggle({
+        Flag = "ESPDistanceLabels",
+        Title = "Show Distances",
+        Desc = "Adds distance to item and police labels",
+        Value = NState.Environment.NotorietyESPDistanceLabels,
+        Callback = function(On)
+            NState.Environment.NotorietyESPDistanceLabels = On == true
+            NState.updateItemESPVisibility()
+            NState.updatePoliceESP()
+            requestConfigSave()
+        end,
+    })
+
+    ESPTab:Toggle({
+        Flag = "ItemESP",
 		Title = "Item / Interaction ESP",
 		Desc = "Highlights supported interactions and incrementally re-scans tagged prompts to catch late-loaded items",
 		Value = NState.Environment.NotorietyItemESPEnabled,
@@ -6999,7 +7220,7 @@ NState.createObsidianUI = function()
 	ESPTab:Toggle({
 		Flag = "PoliceESP",
 		Title = "Police ESP",
-		Desc = "Highlights police through walls with event-driven late-load retries plus a bounded reconciliation scan",
+		Desc = "Highlights living police and picks up new spawns automatically",
 		Value = NState.Environment.NotorietyPoliceESPEnabled,
 		Callback = function(Enabled)
 			NState.setPoliceESPEnabled(Enabled)
@@ -7297,13 +7518,32 @@ NState.createObsidianUI = function()
 		end,
 	})
 
-	MutatorsTab:Button({
-		Title = "Refresh Client Mutators",
+    for _, Info in {
+        { "UnlimitedAmmo", "Unlimited Ammo", "Uses the game's local unlimited-ammo behavior. Some special weapons ignore it" },
+        { "Sus", "Sus Sounds", "Uses the local Sus objective and downed sounds" },
+        { "NationalGuard", "Military Assault Display", "Uses the military assault icon and text on your screen" },
+    } do
+        local Name = Info[1]
+        MutatorsTab:Toggle({
+            Flag = "ClientMutator_" .. Name,
+            Title = Info[2],
+            Desc = Info[3],
+            Value = NState.ExtraMutators[Name],
+            Callback = function(On)
+                NState.setExtraMutator(Name, On)
+                requestConfigSave()
+            end,
+        })
+    end
+
+    MutatorsTab:Button({
+        Title = "Refresh Client Mutators",
 		Desc = "Re-applies enabled client mutators and rescans runtime SAW/Chainsaw parts",
 		Icon = "refresh-cw",
 		Callback = function()
 			NState.setRealismModeEnabled(NState.Environment.NotorietyRealismModeEnabled)
 			NState.setBugFeatureEnabled(NState.Environment.NotorietyBugFeatureEnabled)
+            NState.applyExtraMutators()
 		end,
 	})
 
@@ -7350,8 +7590,9 @@ NState.createObsidianUI = function()
 		end,
 	})
 
+	local AudioSliders = {}
 	local function addAudioSlider(Flag, Title, Desc, EnvironmentKey)
-		return AudioTab:Slider({
+		local Slider = AudioTab:Slider({
 			Flag = Flag,
 			Title = Title,
 			Desc = Desc,
@@ -7372,7 +7613,57 @@ NState.createObsidianUI = function()
 				requestConfigSave()
 			end,
 		})
+        AudioSliders[#AudioSliders + 1] = Slider
+        return Slider
 	end
+
+    for _, Info in {
+        { "MasterVolume", "Master Volume", "Mutes every tracked sound at 0%", "NotorietyMasterVolume" },
+        { "PoliceVoicesVolume", "Police Voices", "Police speech and callouts", "NotorietyPoliceVoicesVolume" },
+        { "CitizenVoicesVolume", "Citizen Voices", "Civilian speech", "NotorietyCitizenVoicesVolume" },
+        { "NarratorVolume", "Narrator", "Mission narration and radio dialogue", "NotorietyNarratorVolume" },
+        { "FootstepsVolume", "Footsteps", "Walking and running sounds", "NotorietyFootstepsVolume" },
+        { "ExplosionsVolume", "Explosions", "Explosion and detonation sounds", "NotorietyExplosionsVolume" },
+    } do addAudioSlider(Info[1], Info[2], Info[3], Info[4]) end
+
+    local Audio = NState.AudioState
+    Audio.Choice = AudioTab:Dropdown({
+        Flag = "SoundChoice",
+        Title = "Choose a Sound",
+        Desc = "Lists sound IDs found in this match",
+        Values = NState.getAudioChoices(),
+        Value = "Choose a sound",
+        Callback = function(Value)
+            Audio.Selected = tostring(Value):match("%[([^%]]+)%]$")
+            if Audio.VolumeSlider then
+                Audio.Selecting = true
+                Audio.VolumeSlider:SetValue(Audio.Levels[Audio.Selected] or 100)
+                Audio.Selecting = false
+            end
+        end,
+    })
+    Audio.VolumeSlider = AudioTab:Slider({
+        Flag = "SoundVolume",
+        Title = "Selected Sound Volume",
+        Desc = "0% mutes this sound ID, including new copies of it",
+        Min = 0, Max = 100, Step = 1, Suffix = "%", Value = 100,
+        Callback = function(Value)
+            if Audio.Selecting or not Audio.Selected then return end
+            Audio.Levels[Audio.Selected] = math.clamp(tonumber(Value) or 100, 0, 100)
+            NState.applyAudioVolumes()
+            NState.saveAudioLevels()
+        end,
+    })
+    AudioTab:Button({
+        Title = "Refresh Sound List",
+        Desc = "Finds sounds in the current map and updates the list",
+        Icon = "refresh-cw",
+        Callback = function()
+            NState.scanSafeAudioRoots()
+            Audio.Choice:SetValues(NState.getAudioChoices())
+        end,
+    })
+
 
 	NState.NotorietyUI.MusicVolumeSlider = addAudioSlider(
 		"MusicVolume",
@@ -7422,27 +7713,11 @@ NState.createObsidianUI = function()
 		Desc = "Resets all script audio sliders to 100%",
 		Icon = "rotate-ccw",
 		Callback = function()
-			NState.Environment.NotorietyMusicVolume = 100
-			NState.Environment.NotorietySFXVolume = 100
-			NState.Environment.NotorietyLocalGunshotsVolume = 100
-			NState.Environment.NotorietyGunshotsVolume = 100
-			NState.Environment.NotorietyMapAmbienceVolume = 100
-			NState.Environment.NotorietyVoicesVolume = 100
-			NState.Environment.NotorietyUIVolume = 100
-
-			for _, Slider in {
-				NState.NotorietyUI.MusicVolumeSlider,
-				NState.NotorietyUI.SFXVolumeSlider,
-				NState.NotorietyUI.LocalGunshotsVolumeSlider,
-				NState.NotorietyUI.GunshotsVolumeSlider,
-				NState.NotorietyUI.MapAmbienceVolumeSlider,
-				NState.NotorietyUI.VoicesVolumeSlider,
-				NState.NotorietyUI.UIVolumeSlider,
-			} do
-				pcall(function()
-					Slider:SetValue(100)
-				end)
-			end
+            for _, Key in NState.AudioKeys do NState.Environment[Key] = 100 end
+            for _, Slider in AudioSliders do Slider:SetValue(100) end
+            table.clear(NState.AudioState.Levels)
+            NState.saveAudioLevels()
+            NState.AudioState.VolumeSlider:SetValue(100)
 
 			NState.applyAudioVolumes()
 			requestConfigSave()
@@ -7536,36 +7811,6 @@ NState.createObsidianUI = function()
 		Callback = function(Enabled)
 			NState.Environment.NotorietyInfiniteEquipmentEnabled = Enabled == true
 			NState.Apply()
-			requestConfigSave()
-		end,
-	})
-
-	EquipmentTab:Toggle({
-		Flag = "EquipmentRangeEnabled",
-		Title = "Extended Placement Range",
-		Desc = "Extends the equipment placement ray beyond the normal 10 studs",
-		Value = NState.Environment.NotorietyEquipmentRangeEnabled,
-		Callback = function(Enabled)
-			NState.Environment.NotorietyEquipmentRangeEnabled = Enabled == true
-			NState.applyEquipmentPlacementRange()
-			requestConfigSave()
-		end,
-	})
-
-	NState.NotorietyUI.EquipmentRangeSlider = EquipmentTab:Slider({
-		Flag = "EquipmentPlacementRange",
-		Title = "Placement Range",
-		Desc = "Game default: 10 studs",
-		Min = 10,
-		Max = 100,
-		Step = 1,
-		Suffix = " studs",
-		Value = math.clamp(NState.Environment.NotorietyEquipmentPlacementRange, 10, 100),
-		Callback = function(Value)
-			local Number = tonumber(Value)
-			if Number == nil or Number ~= Number then return end
-			NState.Environment.NotorietyEquipmentPlacementRange = math.clamp(Number, 10, 100)
-			NState.applyEquipmentPlacementRange()
 			requestConfigSave()
 		end,
 	})
@@ -7668,6 +7913,63 @@ NState.createObsidianUI = function()
 		end,
 	})
 
+    local MiscTab = Window:Tab({ Title = "Misc", Icon = "ellipsis", Border = true })
+    MiscTab:Button({
+        Title = "Vote to Restart",
+        Desc = "Casts the same restart vote as the game menu",
+        Icon = "rotate-ccw",
+        Callback = function() NState.fireGameAction("VoteReset") end,
+    })
+    MiscTab:Button({
+        Title = "Exit to Main Menu",
+        Desc = "Leaves this heist and returns to the Notoriety menu",
+        Icon = "log-out",
+        Callback = function()
+            NState.fireGameAction("GoToMenu")
+            local Place = game.GameId == 6947822728 and 126858122424968 or 21532277
+            NState.ServiceResolver.cs("TeleportService", NState.Reference):Teleport(Place)
+        end,
+    })
+    MiscTab:Button({
+        Title = "Ready / Unready",
+        Desc = "Uses the loadout screen's ready button",
+        Icon = "check",
+        Callback = function()
+            task.spawn(NState.useGameFunction, "toggleReady", ".PlayerGui.SG_Package.MainGui.RunHUD")
+        end,
+    })
+    MiscTab:Button({
+        Title = "Switch Equipment",
+        Desc = "Switches between your primary and secondary equipment",
+        Icon = "arrow-left-right",
+        Callback = function()
+            task.spawn(NState.useGameFunction, "switchEquipment", ".PlayerGui.SG_Package.LocalMovement")
+        end,
+    })
+    MiscTab:Button({
+        Title = "Vote Quickplay with Crew",
+        Desc = "Votes to keep playing with your crew after a heist",
+        Icon = "users",
+        Callback = function()
+            local Gui = NState.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+            local Pack = Gui and Gui:FindFirstChild("SG_Package")
+            local Main = Pack and Pack:FindFirstChild("MainGui")
+            local Results = Main and Main:FindFirstChild("frame_heistResults")
+            if Results and Results.Visible then NState.fireGameAction("VoteQuickplay")
+            else NState.NotorietyUI.Library:Notify({ Content = "Available after the heist ends." }) end
+        end,
+    })
+    MiscTab:Button({
+        Title = "Refresh Active Weapons",
+        Desc = "Re-applies your settings to weapons already loaded in this match",
+        Icon = "refresh-cw",
+        Callback = function()
+            NState.WeaponState.Scanned = false
+            NState.refreshWeaponModifications()
+        end,
+    })
+
+
 	local UtilityTab = Window:Tab({
 		Title = "Utility",
 		Icon = "settings",
@@ -7742,23 +8044,8 @@ NState.createObsidianUI = function()
 		NState.NotorietyUI.ConfigLoading = false
 	end
 
-	pcall(function()
-		NState.ContextActionService:UnbindAction("NotorietyKillPolice")
-	end)
+	NState.ContextActionService:UnbindAction("NotorietyKillPolice")
 
-	NState.ContextActionService:BindActionAtPriority(
-		"NotorietyKillPolice",
-		function(_, InputState)
-			if InputState == Enum.UserInputState.Begin and not NState.Environment.NotorietyUnloaded then
-				task.spawn(NState.movePoliceToVoid)
-			end
-
-			return Enum.ContextActionResult.Pass
-		end,
-		false,
-		Enum.ContextActionPriority.High.Value + 1,
-		Enum.KeyCode.P
-	)
 end
 
 NState.disconnectConnection = function(Connection)
@@ -7782,7 +8069,7 @@ NState.disconnectConnections = function(Connections)
 end
 
 NState.unloadNotoriety = function()
-	if NState.Environment.NotorietyUnloaded then
+	if NState.Unloaded then
 		return
 	end
 
@@ -7790,6 +8077,7 @@ NState.unloadNotoriety = function()
 		NState.NotorietyUI.SaveConfig()
 	end
 
+	NState.Unloaded = true
 	NState.Environment.NotorietyUnloaded = true
 	NState.Environment.MaxEverythingEnabled = false
 	NState.Environment.NotorietyWeaponEnabled = false
@@ -7826,7 +8114,9 @@ NState.unloadNotoriety = function()
 	NState.Environment.MaxEverythingCharacterConnection = nil
 	NState.Environment.NotorietyPoliceHitboxConnection = nil
 
-	NState.disconnectConnections(NState.Environment.NotorietyWeaponConnections)
+    for _, Conn in NState.BagTeleportState.Connections do Conn:Disconnect() end
+    table.clear(NState.BagTeleportState.Connections)
+    NState.disconnectConnections(NState.Environment.NotorietyWeaponConnections)
 	NState.disconnectConnections(NState.Environment.NotorietyUIConnections)
 
 	if type(NState.Environment.NotorietyGetAmmoWrappers) == "table" then
@@ -7846,7 +8136,14 @@ NState.unloadNotoriety = function()
 	NState.restoreAllCameras()
 	NState.setCitizensCleared(false)
 	NState.restoreGlassVisuals()
-	NState.restoreClientMutators()
+    for Char, Saved in NState.MutatorAttrs do
+        local Value = Char:GetAttribute("InfAmmo")
+        if Char.Parent and (Value == NState.MAX_VALUE or Value == true) then NState.setAmmoMutatorValue(Char, Saved.Value) end
+    end
+    table.clear(NState.MutatorAttrs)
+    NState.restoreMutatorProps()
+    NState.restoreClientMutators()
+    if NState.SusTouched then NState.syncSusMutator() end
 	NState.restoreRuntimeSilentAimWrappers()
 	NState.restoreAllWeaponData()
 	NState.restoreRuntimeWeaponAccuracy()
@@ -7912,6 +8209,7 @@ if typeof(NState.NotorietyUI.Root) == "Instance" and type(NState.UIProtector.pro
 	end
 end
 
+NState.watchHeistObjects()
 NState.applyPoliceHeadScale()
 NState.setFriendlyFireEnabled(NState.Environment.NotorietyFriendlyFireEnabled)
 NState.setRealismModeEnabled(NState.Environment.NotorietyRealismModeEnabled)
@@ -7930,7 +8228,7 @@ NState.YellPatchState.SetAutoYellEnabled(NState.Environment.NotorietyAutoYellEna
 NState.YellPatchState.SetNoDelayEnabled(NState.Environment.NotorietyNoYellDelayEnabled)
 NState.applyEquipmentPlacementSpeed()
 NState.applyEquipmentPositioning()
-NState.applyEquipmentPlacementRange()
+
 NState.applyMobileEquipmentPlacementFix()
 NState.applyAudioVolumes()
 if NState.Environment.NotorietyItemESPEnabled then NState.setItemESPEnabled(true) end
@@ -7939,17 +8237,19 @@ NState.applyMusicTrackSelection(true)
 NState.applyMusicModeOverride()
 
 NState.Environment.MaxEverythingConnection = NState.RunService.Heartbeat:Connect(function(DeltaTime)
-	if NState.Environment.NotorietyUnloaded then
+	if NState.Unloaded then
 		return
 	end
 
 	NState.Apply()
 
-	if NState.Environment.NotorietyBagAutoTeleportEnabled then
-		NState.queueBags()
-	else
-		NState.BagTeleportState.Refresh = 0
-	end
+    if NState.Environment.NotorietyBagAutoTeleportEnabled then
+        NState.BagTeleportState.Refresh += DeltaTime
+        if NState.BagTeleportState.Refresh >= 0.15 then
+            NState.BagTeleportState.Refresh = 0
+            NState.queueBags()
+        end
+    end
 
 	if NState.Environment.NotorietyAutoVoidPoliceEnabled then
 		NState.PoliceVoidState.Refresh += DeltaTime
@@ -8058,7 +8358,11 @@ NState.Environment.MaxEverythingConnection = NState.RunService.Heartbeat:Connect
 
 	NState.MusicOverrideState.Refresh += DeltaTime
 	if NState.MusicOverrideState.Refresh >= 1 then
-		NState.MusicOverrideState.Refresh = 0
+        NState.MusicOverrideState.Refresh = 0
+        if NState.AudioState.Dirty and NState.AudioState.Choice then
+            NState.AudioState.Dirty = false
+            NState.AudioState.Choice:SetValues(NState.getAudioChoices())
+        end
 		if NState.Environment.NotorietyMusicTrack ~= "Game Selection" then NState.applyMusicTrackSelection(false) end
 		if NState.Environment.NotorietyMusicMode ~= "Follow Game" and not NState.MusicOverrideState.HookInstalled then
 			NState.applyMusicModeOverride()
@@ -8071,9 +8375,12 @@ NState.Environment.MaxEverythingConnection = NState.RunService.Heartbeat:Connect
 		NState.EquipmentSpeedState.Refresh = 0
 
 		if NState.Environment.NotorietyInfiniteYellMarkEnabled then
-			NState.applyYellMarkPatch()
-		end
-	end
+	            NState.applyYellMarkPatch()
+        end
+        NState.applyEquipmentPositioning()
+        NState.applyExtraMutators()
+        if NState.Environment.NotorietyWeaponEnabled then NState.queueLoadedWeaponFallback() end
+    end
 
 	if not NState.Environment.NotorietyWeaponEnabled then
 		return
@@ -8085,27 +8392,33 @@ NState.Environment.MaxEverythingConnection = NState.RunService.Heartbeat:Connect
 	if NState.WeaponState.RuntimeRefresh >= 0.25 then
 		NState.WeaponState.RuntimeRefresh = 0
 
-		for Data in NState.WeaponState.Backups do
-			NState.applyWeaponData(Data)
-		end
+		for State in NState.WeaponState.RuntimeWeapons do
+            NState.applyWeaponData(State.data)
+        end
+        local Tool = NState.getEquippedGun()
+        if Tool ~= NState.WeaponState.LastTool then
+            NState.WeaponState.LastTool = Tool
+            NState.WeaponState.Scanned = false
+            NState.queueLoadedWeaponFallback()
+        end
 	end
 end)
 
 NState.Environment.MaxEverythingCharacterConnection = NState.LocalPlayer.CharacterAdded:Connect(function(Character)
-	if NState.Environment.NotorietyUnloaded then
+	if NState.Unloaded then
 		return
 	end
 
 	task.wait(1)
 
-	if NState.Environment.NotorietyUnloaded then
+	if NState.Unloaded then
 		return
 	end
 
 	NState.Apply()
 	NState.applyEquipmentPlacementSpeed()
 	NState.applyEquipmentPositioning()
-	NState.applyEquipmentPlacementRange()
+
 	NState.applyMobileEquipmentPlacementFix()
 	NState.applyAudioVolumes()
 	if NState.Environment.NotorietyPoliceESPEnabled then NState.refreshPoliceESP() end

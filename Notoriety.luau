@@ -622,6 +622,8 @@ NState.Environment.NotorietyInfiniteDamageEnabled = NState.Environment.Notoriety
 NState.Environment.NotorietyInstantReloadEnabled = NState.Environment.NotorietyInstantReloadEnabled == true
 NState.Environment.NotorietyFullAutoEnabled = NState.Environment.NotorietyFullAutoEnabled ~= false
 NState.Environment.NotorietyBagAutoTeleportEnabled = NState.Environment.NotorietyBagAutoTeleportEnabled == true
+NState.Environment.NotorietyAutoGlassEnabled = NState.Environment.NotorietyAutoGlassEnabled == true
+NState.Environment.NotorietyAutoGlassRange = math.clamp(tonumber(NState.Environment.NotorietyAutoGlassRange) or 30, 0, 10000)
 NState.Environment.NotorietyAutoVoidPoliceEnabled = NState.Environment.NotorietyAutoVoidPoliceEnabled == true
 NState.Environment.NotorietyPoliceMode = NState.Environment.NotorietyPoliceMode == "Kill" and "Kill" or "Void"
 NState.Environment.NotorietyVoidTeleportEnabled = NState.Environment.NotorietyVoidTeleportEnabled ~= false
@@ -767,6 +769,12 @@ NState.CitizenState = {
 }
 
 NState.GlassState = {
+    Refresh = 0.5,
+    Gen = 0,
+    Cursor = 0,
+    Queued = false,
+    Breaking = false,
+    NextTry = setmetatable({}, { __mode = "k" }),
 	Parts = {},
 	Decals = {},
 	Effects = {},
@@ -1618,21 +1626,30 @@ NState.restoreGlassVisuals = function()
     NState.restoreVisualState(State)
 end
 
-NState.breakGlass = function()
-    if NState.Unloaded or NState.GlassState.Breaking then return end
+NState.getAutoGlassRange = function()
+    local Range = tonumber(NState.Environment.NotorietyAutoGlassRange) or 30
+    if Range ~= Range or Range == math.huge or Range == -math.huge then Range = 30 end
+    return math.clamp(Range, 0, 10000)
+end
+
+NState.breakGlass = function(Auto)
+    Auto = Auto == true
+    local State = NState.GlassState
+    if NState.Unloaded or State.Breaking
+        or (Auto and not NState.Environment.NotorietyAutoGlassEnabled) then return 0 end
     local Gun = NState.getEquippedGun()
     local Remote = NState.Remotes:FindFirstChild("HitObject")
     local Char = NState.LocalPlayer.Character
     local Root = Char and NState.getModelRoot(Char)
     if not Gun or not Remote or not Root then
-        NState.NotorietyUI.Library:Notify({ Content = "Equip a weapon before breaking glass." })
-        return
+        if not Auto then NState.NotorietyUI.Library:Notify({ Content = "Equip a weapon before breaking glass." }) end
+        return 0
     end
     local Melee = Gun:FindFirstChild("Melee") ~= nil
     local Damage, Knockback = 100, 30
-    for State in NState.WeaponState.RuntimeWeapons do
-        if State.tool ~= Gun then continue end
-        local Data = State.altMode and State.AltData or State.data
+    for Weapon in NState.WeaponState.RuntimeWeapons do
+        if Weapon.tool ~= Gun then continue end
+        local Data = Weapon.altMode and Weapon.AltData or Weapon.data
         if type(Data) == "table" then
             Melee = Data.WeaponType == "Melee"
             Damage = tonumber(Data.Damage) or Damage
@@ -1640,40 +1657,72 @@ NState.breakGlass = function()
         end
         break
     end
-    NState.GlassState.Breaking = true
-    local Parts = {}
-    for _, Part in NState.getGlassParts() do
-        if (Part.Position - Root.Position).Magnitude <= 30 then Parts[#Parts + 1] = Part end
-    end
+    local Gen = State.Gen
+    local Range = Auto and NState.getAutoGlassRange() or 0
+    local Tried = {}
     local Sent = 0
+    State.Breaking = true
     local Ok, Err = pcall(function()
-        for _, Part in Parts do
-            if NState.Unloaded or Gun.Parent ~= NState.LocalPlayer.Character then break end
-            if Part.Parent then
-                local Camera = NState.Workspace.CurrentCamera
-                local Origin = Camera and Camera.CFrame.Position or Root.Position
-                local Delta = Part.Position - Origin
-                local Force = Delta.Magnitude > 0.001 and Delta.Unit * Knockback or Vector3.zero
-                Remote:FireServer(Gun, Part, Melee, nil, nil, not Melee and Force or nil,
-                    Damage, nil, not Melee and Part.Position or nil)
-                Sent += 1
-                if Sent % 8 == 0 then task.wait(0.05) end
-            end
+        local Parts = NState.getGlassParts()
+        local Count = #Parts
+        local Cursor = Auto and State.Cursor or 0
+        for Step = 1, Count do
+            if NState.Unloaded or Char ~= NState.LocalPlayer.Character or Gun.Parent ~= Char then break end
+            if Auto and (not NState.Environment.NotorietyAutoGlassEnabled or Gen ~= State.Gen) then break end
+            local Index = (Cursor + Step - 1) % Count + 1
+            if Auto then State.Cursor = Index end
+            local Part = Parts[Index]
+            if not Part.Parent or not Part:IsDescendantOf(NState.Workspace) then continue end
+            if Auto and Range > 0 and (Part.Position - Root.Position).Magnitude > Range then continue end
+            if Auto and os.clock() < (State.NextTry[Part] or 0) then continue end
+            local Camera = NState.Workspace.CurrentCamera
+            local Origin = Camera and Camera.CFrame.Position or Root.Position
+            local Delta = Part.Position - Origin
+            local Force = Delta.Magnitude > 0.001 and Delta.Unit * Knockback or Vector3.zero
+            State.NextTry[Part] = os.clock() + 5
+            Remote:FireServer(Gun, Part, Melee, nil, nil, not Melee and Force or nil,
+                Damage, nil, not Melee and Part.Position or nil)
+            Sent += 1
+            Tried[#Tried + 1] = Part
+            if Auto and Sent >= 16 then break end
+            if Sent % 8 == 0 then task.wait(0.05) end
         end
     end)
-    task.wait(0.5)
+    if not Auto and Sent > 0 and not NState.Unloaded then task.wait(0.5) end
+    State.Breaking = false
+    if Auto then return Sent, Ok and nil or Err end
     local Broken = 0
-    for _, Part in Parts do if not Part.Parent then Broken += 1 end end
-    NState.GlassState.Breaking = false
+    for _, Part in Tried do if not Part:IsDescendantOf(NState.Workspace) then Broken += 1 end end
     if not NState.Unloaded then
         NState.NotorietyUI.Library:Notify({
             Title = "Break Glass",
             Content = not Ok and tostring(Err)
-                or Sent == 0 and "No glass within 30 studs."
+                or Sent == 0 and "No glass found."
                 or Broken == 0 and string.format("No pane removal confirmed after %d hit requests.", Sent)
                 or string.format("%d panes removed after %d hit requests.", Broken, Sent),
         })
     end
+    return Sent
+end
+
+NState.queueGlass = function()
+    local State = NState.GlassState
+    if NState.Unloaded or not NState.Environment.NotorietyAutoGlassEnabled
+        or State.Queued or State.Breaking then return end
+    State.Queued = true
+    local Gen = State.Gen
+    task.defer(function()
+        State.Queued = false
+        if Gen ~= State.Gen then return end
+        NState.breakGlass(true)
+    end)
+end
+
+NState.setAutoGlass = function(On)
+    if NState.Unloaded then return end
+    NState.Environment.NotorietyAutoGlassEnabled = On == true
+    NState.GlassState.Gen += 1
+    NState.GlassState.Refresh = 0.5
 end
 
 NState.getEquipmentSpeedMultiplier = function()
@@ -6932,10 +6981,33 @@ NState.createObsidianUI = function()
         Callback = NState.restoreGlassVisuals,
     })
     MainTab:Button({
-        Title = "Break Nearby Glass",
-        Desc = "Hits glass within 30 studs with your equipped weapon",
+        Title = "Break All Glass",
+        Desc = "Hits all loaded glass with your equipped weapon",
         Icon = "square-x",
         Callback = function() task.spawn(NState.breakGlass) end,
+    })
+    MainTab:Toggle({
+        Flag = "AutoBreakGlass",
+        Title = "Auto Break Glass",
+        Desc = "Automatically breaks glass within the distance below",
+        Value = NState.Environment.NotorietyAutoGlassEnabled,
+        Callback = function(On)
+            NState.setAutoGlass(On)
+            requestConfigSave()
+        end,
+    })
+    MainTab:Slider({
+        Flag = "AutoGlassDistance",
+        Title = "Auto Glass Distance",
+        Desc = "Maximum distance for auto breaking. 0 = unlimited",
+        Min = 0, Max = 10000, Step = 10, Suffix = " studs",
+        Value = NState.Environment.NotorietyAutoGlassRange,
+        Callback = function(Value)
+            NState.Environment.NotorietyAutoGlassRange = math.clamp(tonumber(Value) or 30, 0, 10000)
+            NState.GlassState.Gen += 1
+            NState.GlassState.Refresh = 0.5
+            requestConfigSave()
+        end,
     })
 
     local TeammateTargetValues = NState.getTeammatePickerValues()
@@ -8084,6 +8156,10 @@ NState.unloadNotoriety = function()
 	NState.Environment.NotorietyInfiniteDamageEnabled = false
 	NState.Environment.NotorietyInstantReloadEnabled = false
 	NState.Environment.NotorietyBagAutoTeleportEnabled = false
+    NState.Environment.NotorietyAutoGlassEnabled = false
+    NState.GlassState.Gen += 1
+    NState.GlassState.Queued = false
+    table.clear(NState.GlassState.NextTry)
 	NState.Environment.NotorietyAutoVoidPoliceEnabled = false
 	NState.Environment.NotorietyVoidTeleportEnabled = true
 	NState.Environment.NotorietyCamerasDisabled = false
@@ -8242,6 +8318,16 @@ NState.Environment.MaxEverythingConnection = NState.RunService.Heartbeat:Connect
 	end
 
 	NState.Apply()
+
+    if NState.Environment.NotorietyAutoGlassEnabled then
+        NState.GlassState.Refresh += DeltaTime
+        if NState.GlassState.Refresh >= 0.5 then
+            NState.GlassState.Refresh = 0
+            NState.queueGlass()
+        end
+    else
+        NState.GlassState.Refresh = 0
+    end
 
     if NState.Environment.NotorietyBagAutoTeleportEnabled then
         NState.BagTeleportState.Refresh += DeltaTime

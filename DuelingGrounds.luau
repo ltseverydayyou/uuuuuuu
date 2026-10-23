@@ -3,6 +3,7 @@ local RS = cloneref and cloneref(game:GetService("ReplicatedStorage")) or game:G
 local Run = cloneref and cloneref(game:GetService("RunService")) or game:GetService("RunService")
 local Tags = cloneref and cloneref(game:GetService("CollectionService")) or game:GetService("CollectionService")
 local Input = cloneref and cloneref(game:GetService("UserInputService")) or game:GetService("UserInputService")
+local Http = cloneref and cloneref(game:GetService("HttpService")) or game:GetService("HttpService")
 local Player = Players.LocalPlayer
 local App = {}
 local S = {
@@ -11,10 +12,11 @@ local S = {
     blockEnd = 0, busyEnd = 0, recover = 0, recoverAt = 0, stableAt = 0,
     lastDodge = 0, lastGuard = 0, lastEquip = 0, counter = nil, moving = false,
     forceDir = Vector3.zero, forceEnd = 0, moveDir = Vector3.zero,
-    side = 1, sideAt = 0, mode = "Ready", stats = { attacks = 0, parries = 0, dodges = 0 },
+    side = 1, sideAt = 0, mode = "Ready", stats = { attacks = 0, parries = 0, dodges = 0, chains = 0, jumps = 0, rushes = 0, trades = 0, punishes = 0 },
     lastPick = 0, lastNav = 0, lastBind = 0, lastHud = 0, lastPing = 0,
     ping = 0, epoch = 0, failures = 0, los = {}, loadNext = {}, frame = 1 / 60,
-    pressEnd = 0, evadeEnd = 0,
+    pressEnd = 0, evadeEnd = 0, combo = 0, lastJump = 0,
+    chainAt = 0, lastSet = 0, soon = math.huge, lastRush = 0,
 }
 local C = { native = false }
 local UI = {}
@@ -118,6 +120,9 @@ function App:boot()
             return { ready = S.ready, native = C.native, mode = S.mode, fighters = count,
                 attacks = S.stats.attacks, parries = S.stats.parries, dodges = S.stats.dodges,
                 failures = S.failures, auto = self:flag("AutoAttack", false),
+                chains = S.stats.chains, jumps = S.stats.jumps, combo = S.combo,
+                config = UI.cfgName, saving = UI.save ~= nil, version = 4,
+                aggressive = self:aggressive(), rushes = S.stats.rushes, trades = S.stats.trades,
                 master = self:flag("Master", true), recovery = S.recover > 0, camera = 2 }
         end
     end
@@ -180,10 +185,11 @@ function App:boot()
     if impact then
         self:link(impact.OnClientEvent, function(_, data) self:impact(data) end)
     end
-    self:link(Run.Heartbeat, function(dt) self:step(dt) end)
+    self:link(Run.PreRender, function(dt) self:step(dt) end)
     if setthreadidentity then pcall(setthreadidentity, 8) end
     self:link(UI.lib.ScreenGui.Destroying, function() self:cleanup() end)
     S.ready = true
+    self:loadPrefs()
     self:hud()
     self:note((C.native and "Native combat ready." or "Input compatibility mode ready.")
         .. " Tap the floating Auto attack button when you want to fight.")
@@ -203,17 +209,22 @@ function App:makeUI()
     local tabs = {
         Main = UI.win:AddTab("Main", "swords"),
         Defense = UI.win:AddTab("Defense", "shield"),
+        Aggression = UI.win:AddTab("Aggression", "flame"),
         Movement = UI.win:AddTab("Movement", "move"),
         Settings = UI.win:AddTab("Settings", "settings"),
     }
+    UI.prefKeys = { "FightKey", "MenuKey" }
     local function tog(box, key, text, value, tip)
+        table.insert(UI.prefKeys, key)
         return box:AddToggle(key, { Text = text, Default = value, Tooltip = tip })
     end
     local function slide(box, key, text, value, low, high, digits, suffix)
+        table.insert(UI.prefKeys, key)
         return box:AddSlider(key, { Text = text, Default = value, Min = low, Max = high,
             Rounding = digits or 0, Suffix = suffix or "" })
     end
     local function pick(box, key, text, values, value)
+        table.insert(UI.prefKeys, key)
         return box:AddDropdown(key, { Text = text, Values = values, Default = value })
     end
     local main = tabs.Main:AddLeftGroupbox("Combat")
@@ -226,6 +237,9 @@ function App:makeUI()
     pick(main, "AttackMode", "Attack style", { "Smart", "Light", "Heavy", "Mixed" }, "Smart")
     slide(main, "AtkRange", "Attack distance", 10, 3, 20, 1, " studs")
     slide(main, "AtkGap", "Minimum attack gap", 0.15, 0.08, 0.6, 2, " s")
+    tog(main, "Combos", "Chain attacks into combos", true)
+    tog(main, "JumpAtk", "Use jump attacks", true)
+    slide(main, "JumpGap", "Jump attack cooldown", 2.4, 1, 6, 1, " s")
     tog(main, "AutoUlt", "Use ultimate", true)
     tog(main, "AutoCrit", "Use critical strike", true)
     tog(main, "PauseSafe", "Pause in safe zones", true)
@@ -244,6 +258,8 @@ function App:makeUI()
     local def = tabs.Defense:AddLeftGroupbox("Defense")
     tog(def, "AutoParry", "Parry attacks", true)
     tog(def, "AutoDodge", "Dodge attacks", true)
+    tog(def, "Perfect", "Time dodges close to impact", true)
+    slide(def, "DodgeLead", "Dodge timing lead", 65, 25, 160, 0, " ms")
     pick(def, "DefMode", "Defense style", { "Hybrid", "Parry", "Dodge" }, "Hybrid")
     slide(def, "ThreatDist", "Threat distance", 18, 6, 32, 0, " studs")
     slide(def, "Lead", "Parry timing lead", 85, 20, 220, 0, " ms")
@@ -265,6 +281,27 @@ function App:makeUI()
     tog(guard, "Counter", "Counter after a successful parry", true)
     pick(guard, "CounterAtk", "Counter attack", { "Smart", "Light", "Heavy" }, "Smart")
     slide(guard, "CounterGap", "Counter delay", 0.04, 0, 0.3, 2, " s")
+    local push = tabs.Aggression:AddLeftGroupbox("Pressure")
+    tog(push, "Aggro", "Aggressive combat", false)
+    slide(push, "Commit", "Attack commitment", 70, 0, 100, 0, "%")
+    push:AddLabel("Higher commitment takes shorter openings and can leave less time to defend.", true)
+    slide(push, "AggroGap", "Attack retry delay", 0.09, 0.06, 0.3, 2, " s")
+    tog(push, "Punish", "Punish missed swings", true)
+    tog(push, "Rush", "Dash into attack range", true)
+    slide(push, "RushRange", "Dash-in distance", 18, 10, 28, 0, " studs")
+    slide(push, "DashGap", "Dash-in cooldown", 1.15, 0.6, 3, 2, " s")
+    tog(push, "Trades", "Allow light-hit trades", false,
+        "May take a light hit to finish a swing that is about to land.")
+    slide(push, "TradeHp", "Stop trades below", 40, 10, 90, 0, "% health")
+    local follow = tabs.Aggression:AddRightGroupbox("Follow-ups")
+    pick(follow, "Finisher", "Combo finisher", { "Smart", "Light", "Heavy", "Jump" }, "Smart")
+    slide(follow, "ComboLen", "Combo length", 3, 2, 5, 0)
+    tog(follow, "Quick", "Counter as soon as possible", true)
+    tog(follow, "Close", "Stay close to the target", true)
+    slide(follow, "CloseDist", "Pressure distance", 4.5, 3, 9, 1, " studs")
+    follow:AddButton("Aggressive preset", function() self:preset("Aggressive") end)
+    follow:AddButton("Rush preset", function() self:preset("Rush") end)
+    follow:AddLabel("Rush closes in more often and allows light-hit trades. Both presets keep your auto attack toggle.", true)
     local move = tabs.Movement:AddLeftGroupbox("Footwork")
     tog(move, "Chase", "Follow target", true)
     tog(move, "Strafe", "Circle target", true)
@@ -283,6 +320,10 @@ function App:makeUI()
         Default = "RightControl", NoUI = true, Text = "Menu key",
     })
     lib.ToggleKeybind = lib.Options.MenuKey
+    tog(opts, "AutoSave", "Save changes automatically", true,
+        "Keeps your loaded config up to date, including keybinds and floating controls.")
+    opts:AddButton("Save settings now", function() self:savePrefs(true) end)
+    UI.cfgStatus = opts:AddLabel("Settings ready", true)
     opts:AddButton("Reset floating controls", function() self:place() end)
     opts:AddButton("Refresh fighters", function() self:scan() self:note("Fighter list refreshed.") end)
     opts:AddButton("Unload", function() self:unload() end)
@@ -315,30 +356,338 @@ function App:makeUI()
         S.manual = false
         if not value then self:unlock() else self:lock(S.target) end
     end)
+    lib.Toggles.Aggro:OnChanged(function()
+        S.lastRush, S.tradeAction = 0, nil
+        self:cancel()
+        self:hud()
+    end)
     lib.Toggles.AutoTarget:OnChanged(function()
         self:unlock()
         S.manual = false
         self:setTarget(nil)
     end)
     local ok, err = pcall(function()
-        UI.theme = self:load("addons/ThemeManager.lua")
         UI.save = self:load("addons/SaveManager.lua")
-        UI.theme:SetLibrary(lib)
         UI.save:SetLibrary(lib)
         UI.save:IgnoreThemeSettings()
-        UI.save:SetIgnoreIndexes({ "MenuKey", "FightKey", "AutoAttack" })
-        UI.theme:SetFolder("DuelingGrounds")
         UI.save:SetFolder("DuelingGrounds/Combat")
+        self:config()
         UI.save:BuildConfigSection(tabs.Settings)
-        UI.theme:ApplyToTab(tabs.Settings)
-        UI.save:LoadAutoloadConfig()
     end)
     if not ok then
+        UI.save = nil
         warn("[Dueling Grounds] Settings: " .. tostring(err))
-        opts:AddLabel("Settings could not load. Combat controls are still available.", true)
+        UI.cfgStatus:SetText("Settings unavailable: " .. tostring(err))
     end
-    lib.Toggles.AutoAttack:SetValue(false)
+    local themed, why = pcall(function()
+        UI.theme = self:load("addons/ThemeManager.lua")
+        UI.theme:SetLibrary(lib)
+        UI.theme:SetFolder("DuelingGrounds")
+        UI.theme:ApplyToTab(tabs.Settings)
+    end)
+    if not themed then warn("[Dueling Grounds] Theme: " .. tostring(why)) end
 end
+
+function App:aggressive(key)
+    return self:flag("Aggro", false) and (not key or self:flag(key, true))
+end
+
+function App:preset(name)
+    local rush = name == "Rush"
+    local values = {
+        Aggro = true, Commit = rush and 95 or 70, AggroGap = rush and 0.06 or 0.09,
+        Punish = true, Rush = true, DashGap = rush and 0.75 or 1.15,
+        RushRange = rush and 24 or 18, Finisher = rush and "Jump" or "Heavy",
+        ComboLen = rush and 2 or 3, Quick = true, Close = true,
+        CloseDist = rush and 3.5 or 4.5, Trades = rush, TradeHp = 40,
+        Combos = true, JumpAtk = true, Chase = true,
+    }
+    for key, value in values do
+        local obj = UI.lib.Toggles[key] or UI.lib.Options[key]
+        if obj then obj:SetValue(value) end
+    end
+    self:note(name .. " settings applied. Auto attack uses your existing toggle.")
+end
+
+function App:attackGap()
+    return self:aggressive() and self:flag("AggroGap", 0.09) or self:flag("AtkGap", 0.15)
+end
+
+function App:counterGap(now)
+    local delay = self:flag("CounterGap", 0.04)
+    if self:aggressive("Quick") then
+        delay = 0
+        S.busyEnd = math.min(S.busyEnd, now)
+        S.nextAtk = math.min(S.nextAtk, now)
+    end
+    return delay
+end
+
+function App:noticeOpen(rec, run, now)
+    local def, track = run.def, run.track
+    local last = def and def.hits[#def.hits]
+    if not last or def.ult or run.opened or not track.IsPlaying then return end
+    local pos, speed = track.TimePosition, math.abs(track.Speed)
+    if speed <= 0.01 or pos < last.markerTime + 0.015 then return end
+    run.opened = true
+    local marks = def.info.timeMarkers
+    local ends = marks and (marks.canCancel or marks.complete)
+    if type(ends) ~= "number" or ends <= pos then return end
+    rec.openEnd = now + math.min(0.55, (ends - pos) / speed)
+    rec.openBorn = run.born
+end
+
+function App:punish(rec, now)
+    return self:aggressive("Punish") and rec ~= nil and now < (rec.openEnd or 0)
+        and S.lastHit <= (rec.openBorn or 0) and (rec.attackAt or 0) <= (rec.openBorn or 0) and not rec.guarding
+end
+
+function App:queueWait()
+    local am = S.h and S.h.ActionManager
+    local action = am and am.CurrentAction
+    if not action or action.CanCancel or action.CanChainBasicAttack then return 0 end
+    local info, track = action.AttackInfo, action.AnimationTrack
+    local marks = info and info.timeMarkers
+    if marks and track and type(marks.canCancel) == "number" then
+        return math.clamp((marks.canCancel - track.TimePosition) / math.max(0.01, math.abs(track.Speed)), 0, 1.5)
+    end
+    return action.ActionType == "Dodge" and math.max(0, 0.267 - (action.ActionTime or 0)) or 0
+end
+
+function App:attackBudget(kind, rec, now)
+    local safe = self:commitTime(kind)
+    if not self:aggressive() or kind == "Ultimate" then return safe end
+    local def = self:attackDef(kind)
+    local hit = def and def.hits[1]
+    if not hit then return safe end
+    local speed = math.max(0.01, def.info.attackSpeedMultiplier or 1)
+    local early = hit.markerTime / speed + self:lead() + S.frame
+    local value = self:flag("Commit", 70) / 100
+    if self:punish(rec, now) then value = math.max(value, 0.9) end
+    return self:queueWait() + math.max(early, safe - math.max(0, safe - early) * value)
+end
+
+function App:finish(rec, now)
+    if not self:aggressive() or not self:flag("Combos", true) or S.combo < 1 then return end
+    local count = self:flag("ComboLen", 3)
+    if S.combo % count ~= count - 1 then return end
+    local kind = self:flag("Finisher", "Smart")
+    if kind ~= "Smart" then return kind end
+    if rec.guarding or self:punish(rec, now) then return "Heavy" end
+    return math.floor(S.combo / count) % 2 == 0 and "Heavy" or "Jump"
+end
+
+function App:rush(rec, now, soon)
+    if not self:aggressive("Rush") or not C.native or not self:flag("Chase", true) then return false end
+    if now - S.lastRush < self:flag("DashGap", 1.15) or soon < 0.5 or S.recover > 0 then return false end
+    local dist = self:dist(rec)
+    if dist < self:reach("Light") + 0.5 or dist > self:flag("RushRange", 18) then return false end
+    local am = S.h and S.h.ActionManager
+    if not am or am.CurrentMiniStun or am.IsSwappingWeapon or am._queuedActionType then return false end
+    local action = am.CurrentAction
+    if action and not action.CanCancel then return false end
+    if S.guardHeld or self:danger(rec, now) or not self:sight(rec, now) then return false end
+    if self:dodge(rec, now, true) then
+        S.lastRush = now
+        S.stats.rushes += 1
+        return true
+    end
+    return false
+end
+
+function App:trade(rec, heavy, ult, remaining)
+    if not self:aggressive("Trades") or heavy or ult or S.recover > 0 or rec ~= S.target then return false end
+    if remaining == nil or remaining < 0 then return false end
+    local h = S.h
+    local model = h and h.OriginalModel
+    local hp, max = model and model:GetAttribute("Health"), model and model:GetAttribute("MaxHealth")
+    if type(hp) ~= "number" or type(max) ~= "number" or max <= 0 or hp / max <= self:flag("TradeHp", 40) / 100 then return false end
+    local action = h.ActionManager and h.ActionManager.CurrentAction
+    if not action or action.ActionType ~= "BasicAttack" or not action.IsConfirmed or action.Recovering or action.IsImpactPaused then return false end
+    local track, info = action.AnimationTrack, action.AttackInfo
+    if not track or not info or not track.IsPlaying then return false end
+    local speed = math.abs(track.Speed)
+    if speed <= 0.01 then return false end
+    local soon
+    for _, hit in info.impacts do
+        local left = (hit.markerTime - track.TimePosition) / speed
+        if left >= -S.frame and (not soon or left < soon) then soon = left end
+    end
+    if not soon or soon > math.min(0.12, remaining + 0.035) then return false end
+    if S.tradeAction ~= action then S.tradeAction = action S.stats.trades += 1 end
+    return true
+end
+
+
+function App:pos(value)
+    return { value.X.Scale, value.X.Offset, value.Y.Scale, value.Y.Offset }
+end
+
+function App:fromPos(value)
+    if type(value) ~= "table" or #value ~= 4 then return end
+    for _, num in value do
+        if type(num) ~= "number" or num ~= num or math.abs(num) > 100000 then return end
+    end
+    return UDim2.new(value[1], value[2], value[3], value[4])
+end
+
+function App:prefState()
+    local values = {}
+    for _, key in UI.prefKeys do
+        local obj = UI.lib.Toggles[key] or UI.lib.Options[key]
+        if obj then
+            local row = { key, obj.Value }
+            if obj.Type == "KeyPicker" then
+                row[3] = obj.Mode
+                row[4] = {}
+                for _, val in obj.Modifiers or {} do table.insert(row[4], tostring(val)) end
+            end
+            table.insert(values, row)
+        end
+    end
+    if UI.float then table.insert(values, { "FloatPos", self:pos(UI.float.Button.Position) }) end
+    if UI.hud and UI.hud.Label then table.insert(values, { "HudPos", self:pos(UI.hud.Label.Position) }) end
+    return Http:JSONEncode(values)
+end
+
+function App:cfgName(name)
+    UI.cfgName = name
+    local ok = pcall(writefile, "DuelingGrounds/Combat/active.txt", name)
+    if ok and delfile then pcall(delfile, "DuelingGrounds/Combat/settings/active.txt") end
+    if UI.cfgStatus then UI.cfgStatus:SetText("Config: " .. name) end
+end
+
+function App:config()
+    local sm = UI.save
+    local save, load = sm.Save, sm.Load
+    local pack, unpack = sm.SaveJSON, sm.LoadJSON
+    local remove = sm.Delete
+    sm.SaveJSON = function(manager, name)
+        local raw, ok, err = pack(manager, name)
+        if not ok then return raw, ok, err end
+        local data = Http:JSONDecode(raw)
+        data.dueling = { version = 4 }
+        if UI.float then data.dueling.float = self:pos(UI.float.Button.Position) end
+        if UI.hud and UI.hud.Label then data.dueling.hud = self:pos(UI.hud.Label.Position) end
+        return Http:JSONEncode(data), true
+    end
+    sm.LoadJSON = function(manager, raw)
+        local good, data = pcall(Http.JSONDecode, Http, raw)
+        if not good or type(data) ~= "table" or type(data.objects) ~= "table" then
+            return false, "Config data could not be read"
+        end
+        UI.loadId = (UI.loadId or 0) + 1
+        local token = UI.loadId
+        UI.loading = true
+        self:halt()
+        local ok, err = unpack(manager, raw)
+        if not ok then UI.loading = false return ok, err end
+        task.defer(function()
+            if not S.alive or token ~= UI.loadId then return end
+            local extra = data.dueling
+            if type(extra) == "table" then
+                local float = self:fromPos(extra.float)
+                local hud = self:fromPos(extra.hud)
+                if float and UI.float then UI.float.Button.Position = float end
+                if hud and UI.hud and UI.hud.Label then UI.hud.Label.Position = hud end
+            end
+            local key = UI.lib.Options.FightKey
+            key.Toggled = self:flag("AutoAttack", false)
+            key:Update()
+            UI.loading = false
+            UI.seen = self:prefState()
+            UI.saved, UI.dirtyAt = UI.seen, nil
+            self:hud()
+        end)
+        return true
+    end
+    sm.Save = function(manager, name)
+        if UI.loading then return false, "Wait for the current config to finish loading" end
+        local ok, err = save(manager, name)
+        if ok then
+            self:cfgName(name)
+            UI.seen = self:prefState()
+            UI.saved, UI.dirtyAt = UI.seen, nil
+        end
+        return ok, err
+    end
+    sm.Load = function(manager, name)
+        local ok, err = load(manager, name)
+        if ok then self:cfgName(name) end
+        return ok, err
+    end
+    sm.Delete = function(manager, name)
+        local ok, err = remove(manager, name)
+        if ok and UI.cfgName == name then
+            UI.cfgName = nil
+            if delfile then
+                pcall(delfile, "DuelingGrounds/Combat/active.txt")
+                pcall(delfile, "DuelingGrounds/Combat/settings/active.txt")
+            end
+            if UI.cfgStatus then UI.cfgStatus:SetText("Config deleted") end
+        end
+        return ok, err
+    end
+end
+
+function App:loadPrefs()
+    if not UI.save then return end
+    local name, good = UI.save:GetAutoloadConfig()
+    if not good then
+        local ok, raw = pcall(readfile, "DuelingGrounds/Combat/active.txt")
+        if not ok then ok, raw = pcall(readfile, "DuelingGrounds/Combat/settings/active.txt") end
+        name = ok and raw:match("^%s*(.-)%s*$") or nil
+    end
+    if type(name) == "string" and name ~= "" then
+        local ok, err = UI.save:Load(name)
+        if not ok then self:note("Could not load config: " .. tostring(err)) end
+    end
+    if not UI.loading then
+        UI.seen = self:prefState()
+        UI.saved = UI.seen
+    end
+end
+
+function App:savePrefs(manual)
+    if not UI.save or UI.loading then
+        if manual then self:note(UI.loading and "Settings are still loading." or "Config saving is unavailable.") end
+        return false
+    end
+    local fresh = not UI.cfgName
+    local name = UI.cfgName or "Default"
+    if not manual and not fresh and self:prefState() == UI.saved then return true end
+    local good, ok, err = pcall(UI.save.Save, UI.save, name)
+    if not good or not ok then
+        local why = good and err or ok
+        if manual or os.clock() - (UI.saveErr or 0) > 8 then
+            UI.saveErr = os.clock()
+            self:note("Settings could not save: " .. tostring(why))
+        end
+        return false
+    end
+    if fresh then
+        local _, auto = UI.save:GetAutoloadConfig()
+        if not auto then UI.save:SaveAutoloadConfig(name) end
+        local list = UI.lib.Options.SaveManager_ConfigList
+        if list then list:SetValues(UI.save:RefreshConfigList()) list:SetValue(name) end
+    end
+    if UI.cfgStatus then UI.cfgStatus:SetText("Saved: " .. name) end
+    if manual then self:note("Saved config " .. name .. ".") end
+    return true
+end
+
+function App:watchPrefs(now)
+    if not UI.save or UI.loading or not S.ready then return end
+    local state = self:prefState()
+    if state ~= UI.seen then
+        UI.seen, UI.dirtyAt = state, now
+        if UI.cfgStatus then UI.cfgStatus:SetText("Unsaved changes" .. (UI.cfgName and ": " .. UI.cfgName or "")) end
+    end
+    if self:flag("AutoSave", true) and UI.dirtyAt and now - UI.dirtyAt >= 0.6 and state ~= UI.saved then
+        self:savePrefs(false)
+    end
+end
+
 
 function App:place()
     if UI.float then
@@ -386,6 +735,7 @@ end
 function App:paused()
     local h = S.h
     if not S.alive or not self:flag("Master", true) then return "Paused" end
+    if UI.loading then return "Loading settings" end
     if not h or not h.Root or not h.Root.Parent or self:dead(h.OriginalModel) then return "Waiting for character" end
     if self:flag("PauseSafe", true) and (h.OriginalModel:GetAttribute("InSafeZone") or Player:GetAttribute("InSafeZone")) then
         return "Safe zone"
@@ -435,7 +785,7 @@ function App:weapon(h)
             end
         end
     end
-    local data = { byId = {}, byName = {}, light = nil, heavy = nil }
+    local data = { byId = {}, byName = {}, light = nil, heavy = nil, air = nil }
     for key, info in defs do
         if type(info) == "table" and info.animation and info.impacts then
             local id = info.animation.AnimationId:match("%d+")
@@ -458,6 +808,7 @@ function App:weapon(h)
                 if plain:sub(-7) == "light01" then data.light = def end
                 if plain:sub(-7) == "heavy01" then data.heavy = def end
                 if def.ult then data.ultimate = def end
+                if def.air then data.air = def end
             end
         end
     end
@@ -471,6 +822,7 @@ end
 function App:endRun(rec, track)
     local run = rec.runs[track]
     if not run then return end
+    self:noticeOpen(rec, run, os.clock())
     self:drop(run.cons)
     rec.runs[track] = nil
 end
@@ -494,6 +846,7 @@ function App:startRun(rec, track, seed)
     if def then
         rec.burst = now - (rec.attackAt or -math.huge) < 1.15 and (rec.burst or 1) + 1 or 1
         rec.attackAt = now
+        rec.openEnd = 0
     end
     local run = { track = track, def = def, index = 1, cons = {}, born = now, due = 0 }
     rec.runs[track] = run
@@ -501,13 +854,12 @@ function App:startRun(rec, track, seed)
         if rec.runs[track] == run then self:endRun(rec, track) end
     end, run.cons)
     if def and not self:paused() and self:valid(rec, self:flag("ThreatDist", 18)) then
-        self:cancel()
         local hit = def.hits[1]
         local speed = math.abs(track.Speed)
         local left = hit and speed > 0.01 and (hit.markerTime - track.TimePosition) / speed
         if left and self:threatens(rec, hit.impactInfo, left, def.air) then
             self:pressure(rec, now, run, left)
-            if left <= self:lead() and left >= -0.1 then
+            if left <= self:defLead(def.heavy, def.ult) and left >= -0.12 then
                 if self:defend(rec, def.heavy, def.ult, now, left) then
                     run.acted = run.index
                     run.due = now + math.max(0.03, left + 0.03)
@@ -592,6 +944,7 @@ function App:remove(model)
     if S.counter and S.counter.rec == rec then S.counter = nil end
     if S.recoverFoe == rec then S.recoverFoe = nil end
     if S.lastFoe == rec then S.lastFoe = nil end
+    if S.punishFoe == rec then S.punishFoe = nil end
     if S.pressFoe == rec then S.pressFoe, S.pressEnd = nil, 0 end
 end
 
@@ -612,12 +965,17 @@ function App:bind(_, clear)
     S.epoch += 1
     S.recover, S.recoverAt, S.stableAt = 0, 0, 0
     S.lastStun, S.counter, S.lastFoe, S.parryAt = nil, nil, nil, nil
-    S.nextAtk, S.lastDodge, S.lastGuard = 0, 0, 0
+    S.nextAtk, S.lastDodge, S.lastGuard, S.lastJump = 0, 0, 0, 0
+    S.combo, S.chainAt, S.chainFoe, S.jump = 0, 0, nil, nil
+    S.lastRush, S.winAt, S.winAction, S.tradeAction = 0, nil, nil, nil
     S.pressEnd, S.evadeEnd, S.pressFoe = 0, 0, nil
     if not h then return end
     if h.Parried then
         self:link(h.Parried, function(...)
             S.stats.parries += 1
+            S.winAt = os.clock()
+            self:releaseGuard()
+            S.pressEnd = 0
             if not self:flag("Counter", true) then return end
             local rec = S.target
             for _, arg in { ... } do
@@ -628,13 +986,14 @@ function App:bind(_, clear)
             end
             if rec then
                 local now = os.clock()
-                S.counter = { rec = rec, at = now + self:flag("CounterGap", 0.04), untilAt = now + 0.7, epoch = S.epoch }
+                S.counter = { rec = rec, at = now + self:counterGap(now), untilAt = now + 0.7, epoch = S.epoch }
             end
         end, S.own)
     end
     local am = h.ActionManager
     if am then
         self:link(am.ActionStarted, function(action)
+            self:started(action)
             if self:parryStun(action) then
                 S.lastStun = action
                 self:recover(S.lastFoe or S.target)
@@ -781,6 +1140,7 @@ end
 function App:setTarget(rec)
     if rec == S.target then return end
     self:cancel()
+    S.combo, S.chainFoe = 0, nil
     S.target = rec
     S.counter = nil
     self:lock(rec)
@@ -788,13 +1148,13 @@ end
 
 function App:input(kind)
     local names = { Light = "LightAttackAction", Heavy = "HeavyAttackAction", Guard = "GuardAction",
-        Dodge = "DodgeAction", Ultimate = "UltimateAbility", Lock = "LockToTarget" }
+        Dodge = "DodgeAction", Jump = "JumpAction", Ultimate = "UltimateAbility", Lock = "LockToTarget" }
     local ctrls = RS:FindFirstChild("Controllers")
     local ctrl = ctrls and ctrls:FindFirstChild("PlayerInputController")
     local actions = ctrl and ctrl:FindFirstChild("InputActions")
     local ctx = actions and actions:FindFirstChild("CharacterGameplayContext")
     local eq = ctx and ctx:FindFirstChild("EquippedWeaponContext")
-    local parent = kind == "Dodge" and ctx or eq
+    local parent = (kind == "Dodge" or kind == "Jump") and ctx or eq
     if kind == "Lock" then parent = actions and actions:FindFirstChild("CameraGameplayContext") end
     if kind == "Ultimate" then parent = eq and eq:FindFirstChild("UltimateAvailableContext") end
     return parent and parent:FindFirstChild(names[kind])
@@ -802,7 +1162,7 @@ end
 
 function App:key(kind)
     local defaults = { Light = Enum.KeyCode.MouseLeftButton, Heavy = Enum.KeyCode.MouseRightButton,
-        Guard = Enum.KeyCode.F, Dodge = Enum.KeyCode.Q, Ultimate = Enum.KeyCode.R }
+        Guard = Enum.KeyCode.F, Dodge = Enum.KeyCode.Q, Jump = Enum.KeyCode.Space, Ultimate = Enum.KeyCode.R }
     local action = self:input(kind)
     if action then
         for _, name in { "KeyboardBinding", "KeyboardBinding2" } do
@@ -861,22 +1221,18 @@ end
 
 function App:cancel()
     local h = S.h
-    if C.native then
-        if not h then return end
-        if S.queued then
-            if S.queuedInput and h._desiredQueuedAction == S.queued then
-                h._desiredQueuedAction, h._desiredQueuedActionDuration = nil, nil
-            end
-            local am = h.ActionManager
-            if am and am._queuedActionType == "BasicAttack"
-                and (not S.queueData or am._queuedActionProperties == S.queueData) then
-                self:call(am._clearQueuedAction, am)
-            end
+    if C.native and h and S.queued then
+        if S.queuedInput and h._desiredQueuedAction == S.queued then
+            h._desiredQueuedAction, h._desiredQueuedActionDuration = nil, nil
         end
-    else
-        for _, kind in { "Light", "Heavy", "Ultimate" } do self:release(kind) end
+        local am = h.ActionManager
+        if am and S.queueData and am._queuedActionProperties == S.queueData then
+            self:call(am._clearQueuedAction, am)
+        end
+    elseif not C.native then
+        for _, kind in { "Light", "Heavy", "Ultimate", "Jump" } do self:release(kind) end
     end
-    S.queued, S.queueData, S.queuedInput = nil, nil, nil
+    S.queued, S.queueData, S.queuedInput, S.jump = nil, nil, nil, nil
 end
 
 function App:releaseGuard()
@@ -898,24 +1254,41 @@ function App:releaseGuard()
     S.guardHeld, S.blockEnd = nil, 0
 end
 
-function App:parry(now)
-    if not self:flag("AutoParry", true) or now - S.lastGuard < 0.18 then return false end
+function App:activate(am, action, guard)
+    if not action or action.Started or not am._startAction then return end
+    self:call(function()
+        if not guard and am.BlockAction and not action.ParallelBlockAllowed then
+            am:_replaceActionWith(am.BlockAction, action)
+            am.BlockAction = nil
+        end
+        am:_startAction(action)
+        local signal = guard and am.BlockActionStarted or am.ActionStarted
+        signal:Fire(action)
+    end)
+end
+
+function App:parry(now, remaining)
+    if not self:flag("AutoParry", true) then return false end
     local h = S.h
     if not h or not h.EquippedWeapon then return false end
     if C.native then
         local am = h.ActionManager
-        if not am or am.BlockAction or not self:call(am.CanStartBlock, am) or not h._blockInputQueue then return false end
+        if not am or am.BlockAction or not h._blockInputQueue then return false end
+        if not self:call(am.CanStartBlock, am) then return false end
         self:cancel()
         local item = { state = true }
         table.insert(h._blockInputQueue, item)
         S.guardHeld = item
+        if am._checkForBlockActionChanges then self:call(am._checkForBlockActionChanges, am) end
+        self:activate(am, am.BlockAction, true)
     else
+        if now - S.lastGuard < 0.24 then return false end
         if not self:send(self:key("Guard"), true) then return false end
         S.guardHeld = true
     end
     S.lastGuard = now
-    S.blockEnd = now + self:flag("BlockHold", 0.19)
-    S.busyEnd = math.max(S.busyEnd, S.blockEnd + 0.05)
+    S.blockEnd = now + math.max(self:flag("BlockHold", 0.19), (remaining or 0) + 0.05)
+    S.busyEnd = math.max(S.busyEnd, now + math.max(0.08, (remaining or 0) + 0.025))
     return true
 end
 
@@ -962,8 +1335,8 @@ function App:away(rec)
     return dir.Magnitude > 0.01 and dir.Unit or Vector3.new(0, 0, 1)
 end
 
-function App:dodge(rec, now)
-    if not self:flag("AutoDodge", true) or now - S.lastDodge < 0.35 then return false end
+function App:dodge(rec, now, push)
+    if (not push and not self:flag("AutoDodge", true)) or now - S.lastDodge < 0.30 then return false end
     local h = S.h
     if C.native then
         local am = h and h.ActionManager
@@ -979,7 +1352,9 @@ function App:dodge(rec, now)
     local away = self:away(rec)
     local mode = self:flag("DodgeDir", "Smart")
     local dir = away
-    if mode == "Side" then
+    if push then
+        dir = (-away + Vector3.new(-away.Z, 0, away.X) * S.side * 0.15).Unit
+    elseif mode == "Side" then
         dir = Vector3.new(-away.Z, 0, away.X) * S.side
     elseif mode == "Smart" then
         local escape = now < S.pressEnd
@@ -1001,24 +1376,27 @@ function App:dodge(rec, now)
             direction = dir, isReverse = reverse, dodgeStamina = am._dodgeStamina,
         })
         ok = action ~= nil
+        if ok then self:activate(am, action, false) end
     else
         self:move(dir)
         ok = self:tap("Dodge")
     end
     if ok then
         S.lastDodge = now
-        S.evadeEnd = now + 0.5
-        S.pressEnd = math.max(S.pressEnd, now + 0.65)
-        S.pressFoe = rec or S.pressFoe
+        S.evadeEnd = now + 0.30
+        if not push then
+            S.pressEnd = math.max(S.pressEnd, now + 0.20)
+            S.pressFoe = rec or S.pressFoe
+        end
         S.forceDir, S.forceEnd = dir, now + self:flag("DodgeHold", 0.16)
-        S.busyEnd = math.max(S.busyEnd, now + 0.28)
+        S.busyEnd = math.max(S.busyEnd, now + 0.24)
         S.stats.dodges += 1
     end
     return ok
 end
 
 function App:parryStun(action)
-    if not action or action.ActionType ~= "Stagger" then return false end
+    if not action or action == S.winAction or action.ActionType ~= "Stagger" then return false end
     local props = action.Properties
     return props and tostring(props.staggerType):lower():find("parry", 1, true) ~= nil
 end
@@ -1081,10 +1459,32 @@ function App:danger(rec, now)
     return false
 end
 
-function App:lead()
-    local lead = self:flag("Lead", 85) / 1000
+function App:lead(kind)
+    local dodge = kind == "Dodge" and self:flag("Perfect", true)
+    local lead = self:flag(dodge and "DodgeLead" or "Lead", dodge and 65 or 85) / 1000
     if self:flag("PingLead", true) then lead += math.clamp(S.ping * 0.5, 0, 0.08) end
-    return math.clamp(lead, 0.02, 0.28)
+    lead += math.clamp(S.frame, 1 / 240, 0.05)
+    return math.clamp(lead, 0.025, 0.26)
+end
+
+function App:wantsDodge(heavy, ult)
+    local mode = self:flag("DefMode", "Hybrid")
+    local am = S.h and S.h.ActionManager
+    local model = S.h and S.h.OriginalModel
+    local val = model and model:GetAttribute("Posture")
+    local max = model and model:GetAttribute("MaxPosture")
+    return mode == "Dodge" or not self:flag("AutoParry", true)
+        or (ult and self:flag("DodgeUlt", true)) or S.recover > 0
+        or (mode == "Hybrid" and heavy and self:flag("DodgeHeavy", true))
+        or (am and (am._blockStrength or 1) < 0.25)
+        or (type(val) == "number" and type(max) == "number" and max > 0 and val < max * 0.35)
+end
+
+function App:defLead(heavy, ult)
+    if self:wantsDodge(heavy, ult) and self:flag("AutoDodge", true) then
+        return self:lead("Dodge")
+    end
+    return self:lead("Guard")
 end
 
 function App:pressure(rec, now, run, remaining)
@@ -1094,7 +1494,7 @@ function App:pressure(rec, now, run, remaining)
         if now >= S.pressEnd or not S.pressFoe or self:dist(rec) <= self:dist(S.pressFoe) then
             S.pressFoe = rec
         end
-        S.pressEnd = math.max(S.pressEnd, now + math.clamp((remaining or 0) + 0.4, 0.65, 1.4))
+        S.pressEnd = math.max(S.pressEnd, now + math.clamp((remaining or 0) + 0.10, 0.12, 0.42))
     end
 end
 
@@ -1104,15 +1504,21 @@ function App:covered(now, remaining, guard)
     if not h or not am then return false end
     local action = am.CurrentAction
     local left = math.max(remaining or 0, 0)
-    if h.IsDodging and action and action.ActionType == "Dodge" then
-        local time = action.ActionTime
-        if type(time) == "number" and time + left + S.frame < 0.3 then return true end
+    if h.IsDodging and action then
+        if action.ActionType == "Dodge" then
+            if (action.ActionTime or 0) + left + S.frame < 0.30 then return true end
+        elseif action.ActionType == "Jump" and not action.PerformedJump and left <= S.frame then
+            return true
+        end
     end
     local block = am.BlockAction
-    if guard and self:flag("AutoParry", true) and h.IsBlocking and block
-        and not block._isReleasing and not block._wantsToRelease then
-        if S.guardHeld then S.blockEnd = math.max(S.blockEnd, now + left + 0.08) end
-        return true
+    if guard and self:flag("AutoParry", true) and h.IsParrying and block
+        and not block._isReleasing then
+        local time = block.ActionTime or now - S.lastGuard
+        if time + left + S.frame < (block._parryDuration or 0.20) then
+            if S.guardHeld then S.blockEnd = math.max(S.blockEnd, now + left + 0.04) end
+            return true
+        end
     end
     return false
 end
@@ -1146,42 +1552,39 @@ function App:threatens(rec, info, remaining, air)
 end
 
 function App:defend(rec, heavy, ult, now, remaining)
+    if not self:flag("AutoDodge", true) and not self:flag("AutoParry", true) then return false end
+    if self:trade(rec, heavy, ult, remaining) then return true end
     self:cancel()
-    if self:covered(now, remaining, false) then
-        S.busyEnd = math.max(S.busyEnd, now + math.max(remaining or 0, 0) + 0.08)
-        return true
-    end
-    local mode = self:flag("DefMode", "Hybrid")
-    local dodge = mode == "Dodge" or (ult and self:flag("DodgeUlt", true))
-        or (mode == "Hybrid" and heavy and self:flag("DodgeHeavy", true)) or S.recover > 0
-    local am = S.h and S.h.ActionManager
-    if am and (am._blockStrength or 1) < 0.25 then dodge = true end
-    local model = S.h and S.h.OriginalModel
-    local posture = model and model:GetAttribute("Posture")
-    local max = model and model:GetAttribute("MaxPosture")
-    if type(posture) == "number" and type(max) == "number" and max > 0 and posture < max * 0.35 then
-        dodge = true
-    end
+    if self:covered(now, remaining, false) then return true end
+    local dodge = self:wantsDodge(heavy, ult)
     local acted
     if dodge then acted = self:dodge(rec, now)
-    else acted = self:covered(now, remaining, true) or self:parry(now) end
+    else acted = self:covered(now, remaining, true) or self:parry(now, remaining) end
     if not acted then
-        if dodge then acted = self:covered(now, remaining, true) or self:parry(now)
+        if dodge then acted = self:covered(now, remaining, true) or self:parry(now, remaining)
         else acted = self:dodge(rec, now) end
     end
-    if acted then S.busyEnd = math.max(S.busyEnd, now + 0.18) end
-    return acted
+    if not acted then
+        local h = S.h
+        local block = h and h.ActionManager and h.ActionManager.BlockAction
+        if block and h.IsBlocking and not block._isReleasing then
+            if S.guardHeld then S.blockEnd = math.max(S.blockEnd, now + math.max(remaining or 0, 0) + 0.06) end
+            acted = true
+        end
+    end
+    if acted then S.busyEnd = math.max(S.busyEnd, now + math.max(remaining or 0, 0) + 0.04) end
+    return acted == true
 end
 
 function App:threats(now)
     local chosen, chosenRun, soon, heavy, ult
     local nearest = math.huge
-    local lead = self:lead()
     for _, rec in S.foes do
         if self:valid(rec, self:flag("ThreatDist", 18))
             and (self:flag("Multi", true) or rec == S.target) then
             self:guard(rec)
             for track, run in rec.runs do
+                self:noticeOpen(rec, run, now)
                 if not track.IsPlaying or (track.WeightCurrent < 0.02 and now - run.born > 0.12)
                     or now - run.born > 12 then
                     self:endRun(rec, track)
@@ -1203,7 +1606,8 @@ function App:threats(now)
                             if (hit or not def) and self:threatens(rec, hit and hit.impactInfo, left, def and def.air) then
                                 nearest = math.min(nearest, left)
                                 self:pressure(rec, now, run, left)
-                                if now >= run.due and left <= lead and (not soon or left < soon) then
+                                if now >= run.due and left <= self:defLead(def and def.heavy, def and def.ult)
+                                    and (not soon or left < soon) then
                                     chosen, chosenRun, soon, heavy, ult = rec, run, left, def and def.heavy, def and def.ult
                                 end
                             end
@@ -1236,6 +1640,7 @@ function App:attackDef(kind)
     local data = self:weapon(S.h)
     if not data then return end
     if kind == "Ultimate" then return data.ultimate end
+    if kind == "JumpAttack" then return data.air end
     local am = S.h.ActionManager
     local name = am and (kind == "Heavy" and am._nextHeavyAttackName or am._nextLightAttackName)
     if name then
@@ -1262,70 +1667,148 @@ function App:commitTime(kind)
 end
 
 function App:canAttack()
-    local am = S.h and S.h.ActionManager
+    local h = S.h
+    local am = h and h.ActionManager
     if not am then return not C.native end
-    if am.ExpectingServerOwnership or am.CurrentMiniStun or am.IsSwappingWeapon then return false end
+    if am.CurrentMiniStun or am.IsSwappingWeapon or am._queuedActionType then return false end
+    if h._desiredQueuedAction and not S.queuedInput then return false end
     local action, block = am.CurrentAction, am.BlockAction
-    if action and action.ActionType == "Stagger" then return false end
-    if action and not action.CanCancel and not action.CanChainBasicAttack
-        and not action.CanQueueBasicAttacks and not action.CanQueueActions then return false end
-    if block and not block.CanCancel then return false end
-    return not am._queuedActionType
+    if am.ExpectingServerOwnership and not action then return false end
+    if action then
+        if action.ActionType == "Stagger" and not (action == S.winAction and self:aggressive("Quick")
+            and (action.CanQueueActions or action.CanQueueBasicAttacks or action.CanCancel)) then return false end
+        if action.ActionType == "BasicAttack" and not self:flag("Combos", true) and not action.CanCancel then return false end
+        if not action.CanCancel and not action.CanChainBasicAttack
+            and not action.CanQueueBasicAttacks and not action.CanQueueActions then return false end
+    end
+    return not block or block.CanCancel == true
 end
 
 function App:queue(kind, rec, now)
     if not self:canAttack() then return false end
-    local ok = true
     self:releaseGuard()
+    local ok
     if C.native then
-        local action = kind == "Ultimate" and "Ultimate" or kind .. "Attack"
-        local am = S.h.ActionManager
-        if C.desktop and am and am.TryQueueBasicAttack then
+        local h, am = S.h, S.h.ActionManager
+        if am.TryQueueBasicAttack then
             ok = self:call(am.TryQueueBasicAttack, am, kind) == true
             if ok then
                 S.queueData = am._queuedActionProperties
                 S.queuedInput = false
             end
         else
-            S.h._desiredQueuedAction = action
-            S.h._desiredQueuedActionDuration = 0.12
-            S.queuedInput = true
+            local action = kind == "Ultimate" and "Ultimate" or kind .. "Attack"
+            h._desiredQueuedAction, h._desiredQueuedActionDuration = action, 0.15
+            S.queuedInput, ok = true, true
         end
-        if ok then S.queued = action end
+        if ok then S.queued = kind == "Ultimate" and "Ultimate" or kind .. "Attack" end
     else
         ok = self:tap(kind)
     end
     if not ok then return false end
     S.lastAtk, S.lastFoe = now, rec
-    S.nextAtk = now + self:flag("AtkGap", 0.15)
+    if self:punish(rec, now) and (S.punishFoe ~= rec or S.punishAt ~= rec.openBorn) then
+        S.punishFoe, S.punishAt = rec, rec.openBorn
+        S.stats.punishes += 1
+    end
+    S.nextAtk = now + self:attackGap()
     if not C.native then
         local def = self:attackDef(kind)
-        local markers = def and def.info.timeMarkers
-        local duration = markers and (markers.canCancel or markers.complete)
-        if duration then
-            S.nextAtk = now + math.max(self:flag("AtkGap", 0.15), duration / (def.info.attackSpeedMultiplier or 1))
-        end
+        local info = def and def.info
+        local marks = info and info.timeMarkers
+        local duration = marks and (marks.canCancel or marks.complete)
+        if duration then S.nextAtk = now + math.max(self:attackGap(), duration / (info.attackSpeedMultiplier or 1)) end
+        S.stats.attacks += 1
+        S.combo += 1
     end
-    S.stats.attacks += 1
-    S.combo = (S.combo or 0) + 1
     return true
+end
+
+function App:started(action)
+    if not action then return end
+    local props = action.Properties
+    if action ~= S.winAction then S.winAction = nil end
+    if action ~= S.tradeAction then S.tradeAction = nil end
+    if props and S.queueData and props.uniqueId == S.queueData.uniqueId then
+        S.queued, S.queueData, S.queuedInput = nil, nil, nil
+    end
+    if action.ActionType == "Stagger" and props and S.winAt and os.clock() - S.winAt < 0.15
+        and tostring(props.staggerType):lower() == "parry" then S.winAction = action end
+    if action.ActionType == "BasicAttack" then
+        local now = os.clock()
+        local rec = S.lastFoe
+        if not rec or now - S.lastAtk > 1.5 then return end
+        local chain = S.chainFoe == rec and now - S.chainAt < 1.6
+        S.combo = chain and S.combo + 1 or 1
+        S.chainAt, S.chainFoe = now, rec
+        S.stats.attacks += 1
+        if chain then S.stats.chains += 1 end
+        local name = props and tostring(props.attackName):lower() or ""
+        if name:find("jump", 1, true) then S.stats.jumps += 1 end
+    end
+end
+
+function App:reach(kind)
+    local limit = self:flag("AtkRange", 10)
+    local def = self:attackDef(kind)
+    local hit = def and def.hits[1]
+    local info = hit and hit.impactInfo
+    if info and typeof(info.hitboxSize) == "Vector3" and typeof(info.hitboxCFrame) == "CFrame" then
+        return math.min(limit, math.max(3, -info.hitboxCFrame.Z + info.hitboxSize.Z * 0.5 + 1.6))
+    end
+    return math.min(limit, def and def.air and 9 or limit)
+end
+
+function App:wantJump(rec, now, soon)
+    if not C.native or not self:flag("JumpAtk", true) or now - S.lastJump < self:flag("JumpGap", 2.4) then return false end
+    local h = S.h
+    local am = h and h.ActionManager
+    if not am or not am.TryQueueJump or (am._jumpStamina or 0) < 0.9 or (am._dodgeStamina or 0) < 0.85 then return false end
+    if soon < 0.70 + S.ping or self:dist(rec) > self:reach("JumpAttack") then return false end
+    local data = self:weapon(h)
+    return data ~= nil and data.air ~= nil
+end
+
+function App:jump(rec, now, soon)
+    if not self:wantJump(rec, now, soon) then return false end
+    local am = S.h.ActionManager
+    if not self:call(am.CanQueueJump, am) then return false end
+    local dir = self:route(-self:away(rec), rec, false)
+    if not self:call(am.TryQueueJump, am, dir) then return false end
+    S.queued, S.queueData, S.queuedInput = "Jump", am._queuedActionProperties, false
+    S.jump = { rec = rec, epoch = S.epoch, untilAt = now + 1.5 }
+    S.lastJump, S.nextAtk = now, now + S.frame
+    return true
+end
+
+function App:airborne(now, soon)
+    local jump = S.jump
+    if not jump then return false end
+    local rec = jump.rec
+    if jump.epoch ~= S.epoch or now > jump.untilAt or not self:flag("JumpAtk", true)
+        or not self:valid(rec, self:flag("AtkRange", 10) + 4) then self:cancel() return false end
+    local am = S.h.ActionManager
+    local action = am and am.CurrentAction
+    if action and action.ActionType == "Jump" and action.CanQueueBasicAttacks then
+        if self:danger(rec, now) or soon < self:defLead(false, false) then return true end
+        if self:queue("Light", rec, now) then S.jump = nil end
+    end
+    return S.jump ~= nil
 end
 
 function App:offense(now, soon)
     if not self:flag("AutoAttack", false) then return end
     local rec = S.target
-    if not self:valid(rec, self:flag("AtkRange", 10)) or not self:sight(rec, now) then return end
-    if S.recover > 0 or now < S.busyEnd or now < S.nextAtk or self:danger(rec, now) then return end
-    if soon < 0.24 or not self:canAttack() then return end
-    local action = S.h.ActionManager and S.h.ActionManager.CurrentAction
-    if now < S.evadeEnd or (action and action.ActionType == "Dodge" and not action.IsCompleted) then return end
-    if now < S.pressEnd then
-        local counter = S.counter
-        if not counter or counter.rec ~= rec or counter.epoch ~= S.epoch
-            or now < counter.at or now > counter.untilAt then return end
-    end
-    if soon < math.huge and action and not action.CanCancel then return end
-    if not S.h.EquippedWeapon then return end
+    if not self:valid(rec, self:flag("PickRange", 90)) or not self:sight(rec, now) then return end
+    if S.recover > 0 or S.pending or now < S.nextAtk or self:danger(rec, now) then return end
+    if not self:valid(rec, self:flag("AtkRange", 10) + 2) then self:rush(rec, now, soon) return end
+    if S.jump and self:airborne(now, soon) then return end
+    if now < S.busyEnd or not self:canAttack() or not S.h.EquippedWeapon then return end
+    local am = S.h.ActionManager
+    local action = am and am.CurrentAction
+    if action and action.ActionType == "Dodge" and not action.CanChainBasicAttack then return end
+    if not C.native and now < S.evadeEnd then return end
+    if soon < self:lead() + 0.045 then return end
     if self:flag("AutoCrit", true) and now - (S.lastCrit or 0) > 0.45 then
         local critical = C.lock and C.lock.CriticalStrikeTarget or rec.h.Root
         if critical and (C.lock and C.lock.CriticalStrikeTarget == critical or critical:GetAttribute("OpenForCritical")) then
@@ -1338,29 +1821,39 @@ function App:offense(now, soon)
             end
         end
     end
-    local kind = self:flag("AttackMode", "Smart")
     local counter = S.counter
     if counter and (counter.epoch ~= S.epoch or now > counter.untilAt or counter.rec ~= rec) then
         S.counter, counter = nil, nil
     end
-    local counterNow = counter and now >= counter.at
-    if counter and not counterNow then return end
-    if counterNow then
-        kind = self:flag("CounterAtk", "Smart")
-    elseif self:flag("AutoUlt", true) and (S.h.OriginalModel:GetAttribute("UltimateEnergy") or 0) >= 100
-        and not rec.guarding and soon > math.max(0.8, self:commitTime("Ultimate"))
+    if counter and now < counter.at then return end
+    local kind = counter and self:flag("CounterAtk", "Smart") or self:flag("AttackMode", "Smart")
+    if not counter and self:flag("AutoUlt", true) and (S.h.OriginalModel:GetAttribute("UltimateEnergy") or 0) >= 100
+        and not rec.guarding and soon > math.max(0.9, self:commitTime("Ultimate"))
         and now - (S.lastUlt or 0) > 1.5 then
         if self:queue("Ultimate", rec, now) then S.lastUlt = now end
         return
     end
-    if kind == "Mixed" then kind = ((S.combo or 0) % 4 == 3) and "Heavy" or "Light" end
+    if not action and now - S.chainAt > 1.6 then S.combo = 0 end
+    if kind == "Mixed" then kind = S.combo % 3 == 2 and "Heavy" or "Light" end
     if kind == "Smart" then
-        local posture, max = rec.model:GetAttribute("Posture"), rec.model:GetAttribute("MaxPosture")
-        local low = type(posture) == "number" and type(max) == "number" and posture < max * 0.3
-        kind = (rec.guarding or low or counterNow) and "Heavy" or "Light"
+        local val, max = rec.model:GetAttribute("Posture"), rec.model:GetAttribute("MaxPosture")
+        local low = type(val) == "number" and type(max) == "number" and max > 0 and val < max * 0.35
+        kind = (rec.guarding or (low and S.combo >= 1)) and "Heavy" or "Light"
     end
-    if soon < self:commitTime(kind) then return end
-    if self:queue(kind, rec, now) and counterNow then S.counter = nil end
+    local finish = not counter and self:finish(rec, now)
+    if finish == "Light" or finish == "Heavy" then kind = finish end
+    if self:dist(rec) > self:reach(kind) then self:rush(rec, now, soon) return end
+    if soon < self:attackBudget(kind, rec, now) then return end
+    local jump = self:aggressive() and finish == "Jump"
+        or (not self:aggressive() and (rec.guarding or S.combo >= 2 or self:dist(rec) >= 7))
+    if not counter and jump and self:wantJump(rec, now, soon) then
+        if not action or action.CanCancel then
+            if self:jump(rec, now, soon) then return end
+        elseif action.ActionType == "BasicAttack" then
+            return
+        end
+    end
+    if self:queue(kind, rec, now) and counter then S.counter = nil end
 end
 
 function App:move(dir)
@@ -1399,17 +1892,24 @@ function App:navigate(now)
         self:move(Vector3.zero)
         return
     end
-    local retreat = now < S.pressEnd or now < S.evadeEnd
+    local retreat = S.pending or (now < S.pressEnd and S.soon < 0.24)
+    if self:aggressive("Close") and not S.pending and self:covered(now, S.soon, false) then retreat = false end
+    local counter = S.counter
+    if counter and counter.rec == S.target and now <= counter.untilAt then retreat = false end
     local rec = S.recover > 0 and S.recoverFoe or (retreat and S.pressFoe) or S.target
     if not self:valid(rec, self:flag("PickRange", 90)) then self:move(Vector3.zero) return end
     local root, other = S.h.Root, rec.h.Root
     local delta = self:flat(other.Position - root.Position)
     if delta.Magnitude < 0.01 then self:move(Vector3.zero) return end
     local dist, toward = delta.Magnitude, delta.Unit
-    local space = math.min(self:flag("Spacing", 7), self:flag("AtkRange", 10) - 1)
+    local space = math.min(self:flag("Spacing", 7), self:reach("Light") - 1)
+    if self:aggressive("Close") then space = math.min(space, self:flag("CloseDist", 4.5))
+    elseif S.combo > 0 and not retreat then space = math.max(3, space - 1) end
+    if self:punish(rec, now) and not retreat then space = math.min(space, 4) end
     if S.recover > 0 then space = self:flag("Retreat", 13) end
     if retreat then space = math.max(space, self:flag("Retreat", 13)) end
     if self:danger(rec, now) then space = math.max(space, self:flag("AtkRange", 10) + 2) end
+    if self:rush(rec, now, S.soon) then return end
     local predict = self:flat(other.AssemblyLinearVelocity) * self:flag("Predict", 0.12)
     if predict.Magnitude > 4 then predict = predict.Unit * 4 end
     local dir
@@ -1429,7 +1929,9 @@ function App:halt()
     self:releaseGuard()
     self:move(Vector3.zero)
     self:unlock()
-    S.target, S.counter = nil, nil
+    S.target, S.counter, S.jump, S.chainFoe = nil, nil, nil, nil
+    S.combo, S.soon = 0, math.huge
+    S.winAction, S.tradeAction, S.punishFoe = nil, nil, nil
     S.forceEnd, S.busyEnd, S.pending = 0, 0, false
     S.pressEnd, S.evadeEnd, S.pressFoe = 0, 0, nil
 end
@@ -1446,7 +1948,7 @@ function App:hud()
     local rec = S.target
     local player = rec and Players:GetPlayerByUserId(rec.model:GetAttribute("UserId") or 0)
     local name = player and player.DisplayName or rec and rec.model.Name or "none"
-    local text = S.mode .. (rec and (" | " .. name .. " | " .. math.floor(self:dist(rec)) .. " studs") or "")
+    local text = (self:aggressive() and "Aggressive | " or "") .. S.mode .. (rec and (" | " .. name .. " | " .. math.floor(self:dist(rec)) .. " studs") or "")
     if UI.hud then UI.hud:SetText(text) UI.hud:SetVisible(self:flag("HUD", true)) end
     if UI.info then UI.info:SetText("Target: " .. name) end
     if UI.detail then
@@ -1460,14 +1962,16 @@ function App:hud()
         UI.detail:SetText(detail)
     end
     if UI.counts then
-        UI.counts:SetText(string.format("Attacks: %d\nSuccessful parries: %d\nDodges: %d",
-            S.stats.attacks, S.stats.parries, S.stats.dodges))
+        UI.counts:SetText(string.format("Attacks: %d\nCombo follow-ups: %d\nJump attacks: %d\nSuccessful parries: %d\nDodges: %d",
+            S.stats.attacks, S.stats.chains, S.stats.jumps, S.stats.parries, S.stats.dodges)
+            .. string.format("\nDash-ins: %d | Punishes: %d\nLight-hit trades: %d", S.stats.rushes, S.stats.punishes, S.stats.trades))
     end
 end
 
 function App:step(dt)
     local now = os.clock()
     S.frame = S.frame * 0.85 + math.clamp(dt, 1 / 500, 0.1) * 0.15
+    if now - S.lastSet >= 0.25 then S.lastSet = now self:watchPrefs(now) end
     if now - S.lastBind >= 0.5 then
         S.lastBind = now
         self:bind()
@@ -1505,6 +2009,7 @@ function App:step(dt)
         if S.pending or S.defTick >= interval then
             S.defTick %= interval
             local soon = self:threats(now)
+            S.soon = soon
             if not recovering then self:offense(now, soon) end
         end
         if self:flag("AutoAttack", false) and self:flag("AutoEquip", true) and not S.h.EquippedWeapon
@@ -1513,11 +2018,12 @@ function App:step(dt)
             if equip then equip:FireServer(true) end
             S.lastEquip = now
         end
-        if now - S.lastNav >= 0.1 then S.lastNav = now self:navigate(now) end
+        if now - S.lastNav >= 0.04 then S.lastNav = now self:navigate(now) end
         if recovering then S.mode = "Recovering"
         elseif now < S.busyEnd then S.mode = "Defending"
         elseif now < S.evadeEnd then S.mode = "Dodge recovery"
-        elseif now < S.pressEnd then S.mode = "Watching follow-ups"
+        elseif S.jump then S.mode = "Jump attack"
+        elseif S.combo >= 2 and now - S.chainAt < 1.6 then S.mode = "Combo " .. S.combo
         elseif S.target and self:danger(S.target, now) then S.mode = "Waiting out parry"
         elseif S.target then S.mode = "Fighting"
         elseif self:flag("AutoAttack", false) then S.mode = "Looking for target"
@@ -1529,6 +2035,7 @@ end
 function App:cleanup()
     if not S.alive then return end
     if setthreadidentity then pcall(setthreadidentity, 8) end
+    if UI.save and not UI.loading and self:flag("AutoSave", true) then pcall(self.savePrefs, self, false) end
     S.alive, S.ready = false, false
     pcall(self.halt, self)
     self:drop(S.cons)

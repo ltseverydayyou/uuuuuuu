@@ -1856,34 +1856,139 @@ function App:offense(now, soon)
     if self:queue(kind, rec, now) and counter then S.counter = nil end
 end
 
-function App:move(dir)
-    local h = S.h
-    if C.native then
-        if h and h.Root then
-            if dir.Magnitude > 0.01 then
-                h.DesiredMoveTo = h.Root.Position + dir * 7
-                S.moving = true
-            elseif S.moving then
-                h.DesiredMoveTo = nil
-                S.moving = false
-            end
-        end
-    else
-        local cam = workspace.CurrentCamera
-        local cf = cam and cam.CFrame or CFrame.new()
-        local front, right = self:flat(cf.LookVector), self:flat(cf.RightVector)
-        local f, r = 0, 0
-        if dir.Magnitude > 0.01 and front.Magnitude > 0.01 and right.Magnitude > 0.01 then
-            f, r = dir.Unit:Dot(front.Unit), dir.Unit:Dot(right.Unit)
-        end
-        for _, key in { Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D } do
-            local down = (key == Enum.KeyCode.W and f > 0.28) or (key == Enum.KeyCode.S and f < -0.28)
-                or (key == Enum.KeyCode.D and r > 0.28) or (key == Enum.KeyCode.A and r < -0.28)
-            self:send(key, down)
-        end
-        S.moving = dir.Magnitude > 0.01
+function App:walkKeys(dir)
+    local nav = S.walk
+    if dir.Magnitude > 0.01 and not C.input and nav and os.clock() >= (nav.inputAt or 0) then
+        nav.inputAt = os.clock() + 2
+        pcall(function() C.input = Instance.new("VirtualInputManager") end)
     end
-    S.moveDir = dir
+    local cam = workspace.CurrentCamera
+    local cf = cam and cam.CFrame or CFrame.new()
+    local front, right = self:flat(cf.LookVector), self:flat(cf.RightVector)
+    if front.Magnitude < 0.01 and nav and nav.root then front = self:flat(nav.root.CFrame.LookVector) end
+    if right.Magnitude < 0.01 then right = Vector3.new(-front.Z, 0, front.X) end
+    local f, r = 0, 0
+    if dir.Magnitude > 0.01 and front.Magnitude > 0.01 and right.Magnitude > 0.01 then
+        f, r = dir.Unit:Dot(front.Unit), dir.Unit:Dot(right.Unit)
+    end
+    for _, key in { Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D } do
+        local down = (key == Enum.KeyCode.W and f > 0.28) or (key == Enum.KeyCode.S and f < -0.28)
+            or (key == Enum.KeyCode.D and r > 0.28) or (key == Enum.KeyCode.A and r < -0.28)
+        self:send(key, down)
+    end
+    if nav then nav.keys = dir.Magnitude > 0.01 end
+end
+
+function App:walkGoal(nav)
+    if nav.h and nav.goal then
+        pcall(function()
+            if nav.h.DesiredMoveTo == nav.goal then nav.h.DesiredMoveTo = nil end
+        end)
+    end
+    nav.goal = nil
+end
+
+function App:stopWalk(reset)
+    local nav = S.walk
+    if nav then
+        if nav.conn then nav.conn:Disconnect() nav.conn = nil end
+        self:walkGoal(nav)
+        if nav.active and nav.mode > 1 and nav.hum and nav.hum.Parent then
+            pcall(nav.hum.Move, nav.hum, Vector3.zero, false)
+        end
+        if nav.h and nav.direct then
+            pcall(function()
+                if nav.h.DesiredMoveDirection == nav.direct then nav.h.DesiredMoveDirection = Vector3.zero end
+            end)
+        end
+        if nav.keys then self:walkKeys(Vector3.zero) end
+        nav.active, nav.dir, nav.direct, nav.pos, nav.at = false, Vector3.zero, nil, nil, 0
+        if reset then S.walk = nil end
+    end
+    S.moving, S.moveDir = false, Vector3.zero
+end
+
+function App:walkBusy(h)
+    local am = h and h.ActionManager
+    local action = am and am.CurrentAction
+    local block = am and am.BlockAction
+    return am and (am.CurrentMiniStun or (action and (not action.CanCancel or am.ExpectingServerOwnership))
+        or (block and not block.CanCancel))
+end
+
+function App:walkStep()
+    local nav = S.walk
+    if not nav or not nav.active then return end
+    if not S.alive or not nav.root:IsDescendantOf(workspace) then self:stopWalk(true) return end
+    if self:walkBusy(nav.h) then
+        if nav.hum and nav.hum.Parent then pcall(nav.hum.Move, nav.hum, Vector3.zero, false) end
+        if nav.h and nav.direct then
+            pcall(function()
+                if nav.h.DesiredMoveDirection == nav.direct then nav.h.DesiredMoveDirection = Vector3.zero end
+            end)
+            nav.direct = nil
+        end
+        if nav.keys then self:walkKeys(Vector3.zero) end
+        return
+    end
+    if C.native and nav.h then
+        pcall(function()
+            if nav.h.DesiredMoveDirection ~= nav.dir then nav.h.DesiredMoveDirection = nav.dir end
+            nav.direct = nav.dir
+        end)
+    end
+    local ok = false
+    if nav.hum and nav.hum.Parent then ok = pcall(nav.hum.Move, nav.hum, nav.dir, false) end
+    if not ok then nav.mode = 3 end
+    if nav.mode == 3 then self:walkKeys(nav.dir) end
+end
+
+function App:move(dir)
+    dir = self:flat(dir)
+    if dir.Magnitude <= 0.01 then self:stopWalk(false) return end
+    dir = dir.Magnitude > 1 and dir.Unit or dir
+    local h = S.h
+    local root = h and h.Root
+    if typeof(root) ~= "Instance" or not root:IsA("BasePart") or not root:IsDescendantOf(workspace) then
+        local char = Player.Character
+        root = char and (char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart)
+    end
+    if not root or not root:IsDescendantOf(workspace) then self:stopWalk(true) return end
+    local model = root:FindFirstAncestorOfClass("Model")
+    local hum = model and model:FindFirstChildOfClass("Humanoid")
+    if not hum and h and h.Humanoid and h.Humanoid:IsDescendantOf(workspace) then hum = h.Humanoid end
+    local nav = S.walk
+    if not nav or nav.root ~= root or nav.hum ~= hum then
+        self:stopWalk(true)
+        nav = { root = root, hum = hum, mode = C.native and 1 or 3, dir = Vector3.zero, at = 0 }
+        S.walk = nav
+    end
+    local now = os.clock()
+    local pos = root.Position
+    local busy = self:walkBusy(h)
+    if not nav.pos or not nav.active or busy or (nav.dir.Magnitude > 0.01 and nav.dir.Unit:Dot(dir.Unit) < 0.4)
+        or self:flat(pos - nav.pos).Magnitude >= 0.5 then
+        nav.pos, nav.at = pos, now
+    end
+    local stuck = not busy and now - nav.at >= 0.9
+    nav.h, nav.dir, nav.active = h, dir, true
+    if nav.mode == 1 then
+        local goal = pos + dir * 7
+        local ok = pcall(function() h.DesiredMoveTo = goal end)
+        if ok then nav.goal = goal end
+        if not ok or stuck then
+            self:walkGoal(nav)
+            nav.mode, nav.pos, nav.at, stuck = 2, pos, now, false
+        end
+    end
+    if nav.mode == 2 and (not hum or stuck) then
+        nav.mode, nav.pos, nav.at = 3, pos, now
+    end
+    if nav.mode > 1 then
+        if not nav.conn then nav.conn = Run.PreSimulation:Connect(function() self:walkStep() end) end
+        self:walkStep()
+    end
+    S.moving, S.moveDir = true, dir
 end
 
 function App:navigate(now)
@@ -2038,6 +2143,7 @@ function App:cleanup()
     if UI.save and not UI.loading and self:flag("AutoSave", true) then pcall(self.savePrefs, self, false) end
     S.alive, S.ready = false, false
     pcall(self.halt, self)
+    self:stopWalk(true)
     self:drop(S.cons)
     self:drop(S.own)
     for model in S.foes do self:remove(model) end

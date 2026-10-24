@@ -1909,13 +1909,6 @@ local function main()
 				Decompile = true,
 				RemovePlayerCharacters = false
 			}
-			local nativeSave = env.native_saveinstance
-			if type(nativeSave) == "function" then
-				local ok = pcall(nativeSave, obj, options)
-				if ok then
-					return
-				end
-			end
 			env.saveinstance(obj, options)
 		end
 

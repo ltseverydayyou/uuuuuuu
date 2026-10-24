@@ -457,6 +457,11 @@ DefaultSettings = (function()
 			SaveInstanceNameFormat = "{placeName}_{timestamp}",
 			ObjectSaveNameFormat = "{className}_{name}_{timestamp}"
 		},
+		SaveInstance = {
+			SchemaVersion = 2,
+			ExtraOptionsJson = "",
+			Options = {}
+		},
 		RemoteBlockWriteAttribute = false, -- writes attribute to remote instance if remote is blocked/unblocked
 		ClassIcon = "NewDark",
 		-- What available icons:
@@ -1562,20 +1567,20 @@ Main = (function()
 			if __lt.cs("RunService", cloneref):IsStudio() then return function() error("Cannot run in Roblox Studio!") end end
 
 			local cacheHost = (getgenv and getgenv()) or _G
-			local cacheKey = "__dex_saveinstance420_v1"
+			local cacheKey = "__dex_synsaveinstance_v1"
 			local cached = type(cacheHost) == "table" and rawget(cacheHost, cacheKey)
 			if type(cached) == "function" then
 				return cached
 			end
 
 			local Params = {
-				RepoURL = "https://sirmemegithub.com/RealSlimShady2000/SaveInstance420Edition/raw/branch/main/",
+				RepoURL = "https://raw.githubusercontent.com/luau/UniversalSynSaveInstance/main/",
 				SSI = "saveinstance",
 			}
 			local loaderState = {Loading = false, Ready = false, Error = nil}
 			local synsaveinstance
 
-			local function startSaveInstance420()
+			local function startSynSaveInstance()
 				if loaderState.Loading or loaderState.Ready then
 					return
 				end
@@ -1597,11 +1602,11 @@ Main = (function()
 			]], 1)
 						local compiled, compileError = loadstring(source, Params.SSI)
 						if type(compiled) ~= "function" then
-							error("Failed to compile SaveInstance420Edition: "..tostring(compileError), 0)
+							error("Failed to compile UniversalSynSaveInstance: "..tostring(compileError), 0)
 						end
 						local loaded = compiled()
 						if type(loaded) ~= "function" then
-							error("SaveInstance420Edition did not return a function", 0)
+							error("UniversalSynSaveInstance did not return a function", 0)
 						end
 						synsaveinstance = loaded
 					end)
@@ -1615,19 +1620,19 @@ Main = (function()
 				end)
 			end
 
-			local function getSaveInstance420()
-				startSaveInstance420()
+			local function getSynSaveInstance()
+				startSynSaveInstance()
 				while loaderState.Loading do
 					task.wait()
 				end
 				if not loaderState.Ready then
 					local previousError = loaderState.Error
-					startSaveInstance420()
+					startSynSaveInstance()
 					while loaderState.Loading do
 						task.wait()
 					end
 					if not loaderState.Ready then
-						error(loaderState.Error or previousError or "Failed to load SaveInstance420Edition", 0)
+						error(loaderState.Error or previousError or "Failed to load UniversalSynSaveInstance", 0)
 					end
 				end
 				return synsaveinstance
@@ -1683,50 +1688,59 @@ Main = (function()
 				end
 			end
 
-			local function normalizeSaveInstanceOptions(finalOptions)
-				local aliases = {
-					DecompileTimeout = "timeout",
+			local function normalizeSaveInstanceOptions(opts)
+				local alias = {
+					timeout = "DecompileTimeout",
 					FileName = "FilePath",
 					IgnoreArchivable = "IgnoreNotArchivable",
 					IgnoreDefaultProps = "IgnoreDefaultProperties",
 					SaveNonCreatable = "SaveNotCreatable",
 					SavePlayers = "IsolatePlayers",
-					Streaming = "SetStreaming",
 				}
-				for alias, canonical in aliases do
-					if finalOptions[alias] ~= nil then
-						finalOptions[canonical] = finalOptions[alias]
-					end
-					finalOptions[alias] = nil
-				end
-
-				if finalOptions.Decompile ~= nil then
-					finalOptions.noscripts = not finalOptions.Decompile
-				end
-				if finalOptions.SavePlayerCharacters ~= nil then
-					finalOptions.RemovePlayerCharacters = not finalOptions.SavePlayerCharacters
-				end
-				if finalOptions.RemovePlayers ~= nil then
-					finalOptions.IsolatePlayers = not finalOptions.RemovePlayers
-				end
-
-				finalOptions.Decompile = nil
-				finalOptions.SavePlayerCharacters = nil
-				finalOptions.RemovePlayers = nil
-				finalOptions.KillAllScripts = nil
-				finalOptions.BoostFPS = nil
-				finalOptions.AvoidFileOverwrite = nil
-				finalOptions.MaxThreads = nil
-
-				if typeof(finalOptions.Object) == "Instance" then
-					if finalOptions.Object == game then
-						finalOptions.Object = nil
-					elseif finalOptions.mode == nil or string.lower(tostring(finalOptions.mode)) == "optimized" then
-						finalOptions.mode = "full"
+				for oldKey, newKey in alias do
+					if opts[oldKey] ~= nil then
+						if opts[newKey] == nil then
+							opts[newKey] = opts[oldKey]
+						end
+						opts[oldKey] = nil
 					end
 				end
-
-				return finalOptions
+				if opts.noscripts ~= nil then
+					if opts.Decompile == nil then opts.Decompile = not opts.noscripts end
+					opts.noscripts = nil
+				end
+				if opts.RemovePlayerCharacters ~= nil then
+					if opts.SavePlayerCharacters == nil then
+						opts.SavePlayerCharacters = not opts.RemovePlayerCharacters
+					end
+					opts.RemovePlayerCharacters = nil
+				end
+				if opts.RemovePlayers ~= nil then
+					if opts.IsolatePlayers == nil then opts.IsolatePlayers = not opts.RemovePlayers end
+					opts.RemovePlayers = nil
+				end
+				for _, key in {
+					"Debug", "DecompilePrepass", "PrepassConcurrency", "PrepassRateGap",
+					"PrepassMaxScripts", "PrepassApiUrl", "UseUGCValidationService",
+					"IgnoreSharedStrings", "SharedStringOverwrite", "NeutralizeLighting",
+					"ExportObj", "SetStreaming", "StreamingAreaSize", "StreamingRadius",
+					"StreamingTimeout", "StreamingConcurrency", "StreamingSlices",
+					"StreamingMaxTime", "StreamingChunkWait", "StreamingSettleTime",
+					"MaxThreads"
+				} do
+					opts[key] = nil
+				end
+				if opts.CompressionMode == "none" then opts.CompressionMode = false end
+				if typeof(opts.Object) == "Instance" then
+					if opts.Object == game then
+						opts.Object = nil
+						opts.mode = "full"
+						opts.IsModel = false
+					elseif opts.mode == nil or opts.mode == "optimized" then
+						opts.mode = "full"
+					end
+				end
+				return opts
 			end
 
 			local function getLocalHumanoid()
@@ -1800,43 +1814,79 @@ Main = (function()
 				end)
 			end
 
+
+			local function avoidSaveOverwrite(options)
+				if options.AvoidFileOverwrite ~= true or type(options.FilePath) ~= "string" or type(isfile) ~= "function" then
+					return
+				end
+				local path = options.FilePath
+				if path == "" then return end
+				local ext = path:match("(%.[^./\\]+)$")
+				local model = options.IsModel == true or (typeof(options.Object) == "Instance" and options.Object ~= game and options.IsModel ~= false)
+				if not ext then
+					ext = options.Binary == false and (model and ".rbxmx" or ".rbxlx") or (model and ".rbxm" or ".rbxl")
+				end
+				local name = path:sub(-#ext) == ext and path:sub(1, #path - #ext) or path
+				local ok, exists = pcall(isfile, name..ext)
+				if not ok or not exists then return end
+				for i = 2, 9999 do
+					local candidate = name.."_"..i..ext
+					local checked, occupied = pcall(isfile, candidate)
+					if not checked then return end
+					if not occupied then
+						options.FilePath = candidate
+						return
+					end
+				end
+				error("No unused filename was found for "..path, 0)
+			end
+
 			local function wrappedsaveinstance(obj, filepath, options)
 				local finalOptions = {}
 				applySavedSaveInstanceOptions(finalOptions)
-
-				if type(obj) == "table" and filepath == nil and options == nil then
-					options = obj
-					obj = nil
-				elseif type(filepath) == "table" and options == nil then
-					options = filepath
-					filepath = options.FilePath or options.FileName
-				end
-
-				mergeOptions(finalOptions, options)
-				if filepath ~= nil then
-					finalOptions.FilePath = filepath
-				end
-				if typeof(obj) == "Instance" and obj ~= game then
+				if type(obj) == "table" and options == nil and filepath == nil then
+					if typeof(obj[1]) == "Instance" then
+						finalOptions.ExtraInstances = obj
+						finalOptions.IsModel = true
+						finalOptions.mode = "custom"
+					else
+						mergeOptions(finalOptions, obj)
+					end
+				elseif typeof(obj) == "Instance" then
+					if type(filepath) == "table" then
+						mergeOptions(finalOptions, filepath)
+					elseif type(filepath) == "string" and filepath ~= "" then
+						finalOptions.FilePath = filepath
+					end
+					mergeOptions(finalOptions, options)
 					finalOptions.Object = obj
+				elseif type(obj) == "string" and obj ~= "" then
+					finalOptions.FilePath = obj
+					if type(filepath) == "table" then mergeOptions(finalOptions, filepath) end
+					mergeOptions(finalOptions, options)
+				else
+					if type(filepath) == "table" then
+						mergeOptions(finalOptions, filepath)
+					elseif type(filepath) == "string" and filepath ~= "" then
+						finalOptions.FilePath = filepath
+					end
+					mergeOptions(finalOptions, options)
 				end
 				normalizeSaveInstanceOptions(finalOptions)
-
+				avoidSaveOverwrite(finalOptions)
 				local clientState = captureClientState()
-				local saveFunction = getSaveInstance420()
+				local saveFunction = getSynSaveInstance()
 				local ok, result = pcall(saveFunction, finalOptions)
 				restoreClientState(clientState)
 				task.defer(restoreClientState, clientState)
 				task.delay(1, restoreClientState, clientState)
-
-				if not ok then
-					error(result, 0)
-				end
+				if not ok then error(result, 0) end
 				return result
 			end
 
 			if type(cacheHost) == "table" then
 					Main.SetExport(cacheHost, cacheKey, wrappedsaveinstance)
-				Main.SetExport(cacheHost, "__dex_saveinstance420", wrappedsaveinstance)
+				Main.SetExport(cacheHost, "__dex_synsaveinstance", wrappedsaveinstance)
 				Main.SetExport(cacheHost, "saveinstance", wrappedsaveinstance)
 			end
 			return wrappedsaveinstance

@@ -100,20 +100,23 @@ local function main()
 	
 	local SaveInstanceArgs = {
 		__DEBUG_MODE = false,
-		Debug = false,
 		ReadMe = true,
 		SafeMode = true,
+		KillAllScripts = false,
+		BoostFPS = false,
 		ShutdownWhenDone = false,
 		AntiIdle = true,
 		Anonymous = false,
 		ShowStatus = true,
 		mode = "optimized",
-		noscripts = false,
+		Decompile = true,
 		scriptcache = true,
-		timeout = 10,
+		DecompileTimeout = 10,
+		BytecodeTimeout = 3,
 		DecompileJobless = false,
+		RecoverScriptsFromAssets = true,
 		SaveBytecode = false,
-		DecompileIgnore = {"Chat", "CoreGui", "CorePackages"},
+		DecompileIgnore = {"TextChatService"},
 		IgnoreList = {"CoreGui", "CorePackages"},
 		IgnoreProperties = {},
 		SaveCacheInterval = 0x1600 * 10,
@@ -122,54 +125,46 @@ local function main()
 		IgnoreNotArchivable = true,
 		IgnorePropertiesOfNotScriptsOnScriptsMode = false,
 		IgnoreSpecialProperties = false,
-		UseUGCValidationService = true,
-		IsolateStarterPlayer = true,
+		IsolateStarterPlayer = false,
 		IsolatePlayers = false,
 		IsolateLocalPlayer = false,
 		IsolateLocalPlayerCharacter = false,
-		RemovePlayerCharacters = true,
+		SavePlayerCharacters = false,
 		SaveNotCreatable = false,
 		AlternativeWritefile = true,
-		IgnoreDefaultPlayerScripts = true,
-		IgnoreSharedStrings = true,
-		SharedStringOverwrite = false,
+		IgnoreDefaultPlayerScripts = false,
 		TreatUnionsAsParts = false,
 		NotCreatableFixes = {"Player", "PlayerScripts", "PlayerGui", "TouchTransmitter"},
-		SetStreaming = false,
-		StreamingAreaSize = 10000,
-		StreamingRadius = 1024,
-		StreamingTimeout = 20,
-		StreamingConcurrency = false,
-		StreamingSlices = 2,
-		StreamingMaxTime = false,
-		StreamingChunkWait = 12,
-		StreamingSettleTime = 5,
-		NeutralizeLighting = false,
-		ExportObj = false,
-		DecompilePrepass = false,
-		PrepassConcurrency = 24,
-		PrepassRateGap = 0.12,
-		PrepassApiUrl = "https://api.lua.expert/decompile",
-		PrepassMaxScripts = 6000
+		Binary = true,
+		CompressionMode = "zstd",
+		CompressionLevel = 9,
+		SharedBinaryStrings = false,
+		CopyToClipboard = false,
+		AvoidFileOverwrite = true
 	}
 	local ExtraOptionsJson = ""
 	local cloneOptions
 
 	local function loadPersistedConfig()
 		local savedState = Settings and Settings.SaveInstance
-		if type(savedState) ~= "table" then
-			return
-		end
-
-		local savedOptions = savedState.Options
-		if type(savedOptions) == "table" then
-			for key, value in savedOptions do
+		if type(savedState) ~= "table" then return end
+		local saved = savedState.Options
+		if type(saved) == "table" then
+			for key, value in saved do
 				if SaveInstanceArgs[key] ~= nil then
 					SaveInstanceArgs[key] = value
 				end
 			end
+			if saved.Decompile == nil and saved.noscripts ~= nil then
+				SaveInstanceArgs.Decompile = not saved.noscripts
+			end
+			if saved.DecompileTimeout == nil and saved.timeout ~= nil then
+				SaveInstanceArgs.DecompileTimeout = tonumber(saved.timeout) or 10
+			end
+			if saved.SavePlayerCharacters == nil and saved.RemovePlayerCharacters ~= nil then
+				SaveInstanceArgs.SavePlayerCharacters = not saved.RemovePlayerCharacters
+			end
 		end
-
 		if type(savedState.ExtraOptionsJson) == "string" then
 			ExtraOptionsJson = savedState.ExtraOptionsJson
 		end
@@ -177,6 +172,7 @@ local function main()
 
 	local function persistSaveConfig()
 		Settings.SaveInstance = Settings.SaveInstance or {}
+		Settings.SaveInstance.SchemaVersion = 2
 		Settings.SaveInstance.Options = cloneOptions(SaveInstanceArgs)
 		Settings.SaveInstance.ExtraOptionsJson = ExtraOptionsJson
 
@@ -372,7 +368,8 @@ local function main()
 
 	local function buildSaveOptions()
 		local options = cloneOptions(SaveInstanceArgs)
-		options.MaxThreads = nil
+		options.DecompileTimeout = math.clamp(tonumber(options.DecompileTimeout) or 10, 1, 120)
+		options.BytecodeTimeout = math.clamp(tonumber(options.BytecodeTimeout) or 3, 1, 120)
 
 		if ExtraOptionsJson ~= "" then
 			local okDecode, decoded = pcall(service.HttpService.JSONDecode, service.HttpService, ExtraOptionsJson)
@@ -457,6 +454,18 @@ local function main()
 			persistSaveConfig()
 		end)
 
+		local Kill = AddCheckbox("Kill Scripts", SaveInstanceArgs.KillAllScripts)
+		Main.Connect(Kill.OnInput, function()
+			SaveInstanceArgs.KillAllScripts = Kill.Toggled
+			persistSaveConfig()
+		end)
+
+		local Boost = AddCheckbox("Boost FPS", SaveInstanceArgs.BoostFPS)
+		Main.Connect(Boost.OnInput, function()
+			SaveInstanceArgs.BoostFPS = Boost.Toggled
+			persistSaveConfig()
+		end)
+
 		local AntiIdle = AddCheckbox("Anti Idle", SaveInstanceArgs.AntiIdle)
 		Main.Connect(AntiIdle.OnInput, function()
 			SaveInstanceArgs.AntiIdle = AntiIdle.Toggled
@@ -487,12 +496,6 @@ local function main()
 			persistSaveConfig()
 		end)
 
-		local DetailedDebug = AddCheckbox("Write Detailed Debug Log", SaveInstanceArgs.Debug)
-		Main.Connect(DetailedDebug.OnInput, function()
-			SaveInstanceArgs.Debug = DetailedDebug.Toggled
-			persistSaveConfig()
-		end)
-
 		local Anonymous = AddCheckbox("Anonymous", SaveInstanceArgs.Anonymous)
 		Main.Connect(Anonymous.OnInput, function()
 			SaveInstanceArgs.Anonymous = Anonymous.Toggled
@@ -507,9 +510,9 @@ local function main()
 			persistSaveConfig()
 		end)
 
-		local Decompile = AddCheckbox("Decompile Scripts", not SaveInstanceArgs.noscripts)
+		local Decompile = AddCheckbox("Decompile Scripts", SaveInstanceArgs.Decompile)
 		Main.Connect(Decompile.OnInput, function()
-			SaveInstanceArgs.noscripts = not Decompile.Toggled
+			SaveInstanceArgs.Decompile = Decompile.Toggled
 			persistSaveConfig()
 		end)
 
@@ -519,10 +522,23 @@ local function main()
 			persistSaveConfig()
 		end)
 
-		local decompileTimeout = AddTextbox("Decompile Timeout (s)", SaveInstanceArgs.timeout, 40)
+		local decompileTimeout = AddTextbox("Decompile Timeout (s)", SaveInstanceArgs.DecompileTimeout, 40)
 		Main.Connect(decompileTimeout.TextBox.FocusLost, function()
-			SaveInstanceArgs.timeout = tonumber(decompileTimeout.TextBox.Text) or SaveInstanceArgs.timeout
-			decompileTimeout.TextBox.Text = tostring(SaveInstanceArgs.timeout)
+			SaveInstanceArgs.DecompileTimeout = tonumber(decompileTimeout.TextBox.Text) or SaveInstanceArgs.DecompileTimeout
+			decompileTimeout.TextBox.Text = tostring(SaveInstanceArgs.DecompileTimeout)
+			persistSaveConfig()
+		end)
+
+		local BytecodeTime = AddTextbox("Bytecode Timeout (s)", SaveInstanceArgs.BytecodeTimeout, 40)
+		Main.Connect(BytecodeTime.TextBox.FocusLost, function()
+			SaveInstanceArgs.BytecodeTimeout = math.clamp(tonumber(BytecodeTime.TextBox.Text) or 3, 1, 120)
+			BytecodeTime.TextBox.Text = tostring(SaveInstanceArgs.BytecodeTimeout)
+			persistSaveConfig()
+		end)
+
+		local Recover = AddCheckbox("Recover Scripts From Assets", SaveInstanceArgs.RecoverScriptsFromAssets)
+		Main.Connect(Recover.OnInput, function()
+			SaveInstanceArgs.RecoverScriptsFromAssets = Recover.Toggled
 			persistSaveConfig()
 		end)
 
@@ -535,44 +551,6 @@ local function main()
 		local SaveBytecode = AddCheckbox("Save Bytecode", SaveInstanceArgs.SaveBytecode)
 		Main.Connect(SaveBytecode.OnInput, function()
 			SaveInstanceArgs.SaveBytecode = SaveBytecode.Toggled
-			persistSaveConfig()
-		end)
-
-		local DecompilePrepass = AddCheckbox("Decompile Prepass", SaveInstanceArgs.DecompilePrepass)
-		Main.Connect(DecompilePrepass.OnInput, function()
-			SaveInstanceArgs.DecompilePrepass = DecompilePrepass.Toggled
-			persistSaveConfig()
-		end)
-
-		local PrepassConcurrency = AddTextbox("Prepass Concurrency", SaveInstanceArgs.PrepassConcurrency, 40)
-		Main.Connect(PrepassConcurrency.TextBox.FocusLost, function()
-			SaveInstanceArgs.PrepassConcurrency = tonumber(PrepassConcurrency.TextBox.Text) or SaveInstanceArgs.PrepassConcurrency
-			PrepassConcurrency.TextBox.Text = tostring(SaveInstanceArgs.PrepassConcurrency)
-			persistSaveConfig()
-		end)
-
-		local PrepassRateGap = AddTextbox("Prepass Rate Gap", SaveInstanceArgs.PrepassRateGap, 45)
-		Main.Connect(PrepassRateGap.TextBox.FocusLost, function()
-			SaveInstanceArgs.PrepassRateGap = tonumber(PrepassRateGap.TextBox.Text) or SaveInstanceArgs.PrepassRateGap
-			PrepassRateGap.TextBox.Text = tostring(SaveInstanceArgs.PrepassRateGap)
-			persistSaveConfig()
-		end)
-
-		local PrepassMaxScripts = AddTextbox("Prepass Max Scripts", SaveInstanceArgs.PrepassMaxScripts, 55)
-		Main.Connect(PrepassMaxScripts.TextBox.FocusLost, function()
-			SaveInstanceArgs.PrepassMaxScripts = tonumber(PrepassMaxScripts.TextBox.Text) or SaveInstanceArgs.PrepassMaxScripts
-			PrepassMaxScripts.TextBox.Text = tostring(SaveInstanceArgs.PrepassMaxScripts)
-			persistSaveConfig()
-		end)
-
-		local PrepassApiUrl = AddTextbox("Prepass API URL", SaveInstanceArgs.PrepassApiUrl, 180)
-		Main.Connect(PrepassApiUrl.TextBox.FocusLost, function()
-			local value = tostring(PrepassApiUrl.TextBox.Text or ""):gsub("^%s+", ""):gsub("%s+$", "")
-			if value ~= "" then
-				SaveInstanceArgs.PrepassApiUrl = value
-			else
-				PrepassApiUrl.TextBox.Text = SaveInstanceArgs.PrepassApiUrl
-			end
 			persistSaveConfig()
 		end)
 
@@ -633,12 +611,6 @@ local function main()
 			persistSaveConfig()
 		end)
 
-		local UseUGCValidationService = AddCheckbox("Use UGC Validation Fallback", SaveInstanceArgs.UseUGCValidationService)
-		Main.Connect(UseUGCValidationService.OnInput, function()
-			SaveInstanceArgs.UseUGCValidationService = UseUGCValidationService.Toggled
-			persistSaveConfig()
-		end)
-
 		local IsolateStarterPlr = AddCheckbox("Isolate StarterPlayer", SaveInstanceArgs.IsolateStarterPlayer)
 		Main.Connect(IsolateStarterPlr.OnInput, function()
 			SaveInstanceArgs.IsolateStarterPlayer = IsolateStarterPlr.Toggled
@@ -663,9 +635,9 @@ local function main()
 			persistSaveConfig()
 		end)
 
-		local RemovePlayerCharacters = AddCheckbox("Remove Player Characters", SaveInstanceArgs.RemovePlayerCharacters)
-		Main.Connect(RemovePlayerCharacters.OnInput, function()
-			SaveInstanceArgs.RemovePlayerCharacters = RemovePlayerCharacters.Toggled
+		local SavePlayerCharacters = AddCheckbox("Save Player Characters", SaveInstanceArgs.SavePlayerCharacters)
+		Main.Connect(SavePlayerCharacters.OnInput, function()
+			SaveInstanceArgs.SavePlayerCharacters = SavePlayerCharacters.Toggled
 			persistSaveConfig()
 		end)
 
@@ -687,18 +659,6 @@ local function main()
 			persistSaveConfig()
 		end)
 
-		local IgnoreSharedStrings = AddCheckbox("Ignore SharedStrings", SaveInstanceArgs.IgnoreSharedStrings)
-		Main.Connect(IgnoreSharedStrings.OnInput, function()
-			SaveInstanceArgs.IgnoreSharedStrings = IgnoreSharedStrings.Toggled
-			persistSaveConfig()
-		end)
-
-		local SharedStringOverwrite = AddCheckbox("SharedString Overwrite", SaveInstanceArgs.SharedStringOverwrite)
-		Main.Connect(SharedStringOverwrite.OnInput, function()
-			SaveInstanceArgs.SharedStringOverwrite = SharedStringOverwrite.Toggled
-			persistSaveConfig()
-		end)
-
 		local TreatUnionsAsParts = AddCheckbox("Treat Unions As Parts", SaveInstanceArgs.TreatUnionsAsParts)
 		Main.Connect(TreatUnionsAsParts.OnInput, function()
 			SaveInstanceArgs.TreatUnionsAsParts = TreatUnionsAsParts.Toggled
@@ -711,83 +671,45 @@ local function main()
 			persistSaveConfig()
 		end)
 
-		AddSeperator("Streaming")
-
-		local SetStreaming = AddCheckbox("Capture Entire Streaming Map", SaveInstanceArgs.SetStreaming)
-		Main.Connect(SetStreaming.OnInput, function()
-			SaveInstanceArgs.SetStreaming = SetStreaming.Toggled
-			persistSaveConfig()
-		end)
-
-		local StreamingAreaSize = AddTextbox("Streaming Area Size", SaveInstanceArgs.StreamingAreaSize, 55)
-		Main.Connect(StreamingAreaSize.TextBox.FocusLost, function()
-			SaveInstanceArgs.StreamingAreaSize = tonumber(StreamingAreaSize.TextBox.Text) or SaveInstanceArgs.StreamingAreaSize
-			StreamingAreaSize.TextBox.Text = tostring(SaveInstanceArgs.StreamingAreaSize)
-			persistSaveConfig()
-		end)
-
-		local StreamingRadius = AddTextbox("Streaming Radius", SaveInstanceArgs.StreamingRadius, 55)
-		Main.Connect(StreamingRadius.TextBox.FocusLost, function()
-			SaveInstanceArgs.StreamingRadius = tonumber(StreamingRadius.TextBox.Text) or SaveInstanceArgs.StreamingRadius
-			StreamingRadius.TextBox.Text = tostring(SaveInstanceArgs.StreamingRadius)
-			persistSaveConfig()
-		end)
-
-		local StreamingTimeout = AddTextbox("Streaming Request Timeout", SaveInstanceArgs.StreamingTimeout, 45)
-		Main.Connect(StreamingTimeout.TextBox.FocusLost, function()
-			SaveInstanceArgs.StreamingTimeout = tonumber(StreamingTimeout.TextBox.Text) or SaveInstanceArgs.StreamingTimeout
-			StreamingTimeout.TextBox.Text = tostring(SaveInstanceArgs.StreamingTimeout)
-			persistSaveConfig()
-		end)
-
-		local StreamingConcurrency = AddTextbox("Streaming Concurrency", SaveInstanceArgs.StreamingConcurrency or "auto", 45)
-		Main.Connect(StreamingConcurrency.TextBox.FocusLost, function()
-			SaveInstanceArgs.StreamingConcurrency = parseAutoNumber(StreamingConcurrency.TextBox.Text, SaveInstanceArgs.StreamingConcurrency)
-			StreamingConcurrency.TextBox.Text = SaveInstanceArgs.StreamingConcurrency == false and "auto" or tostring(SaveInstanceArgs.StreamingConcurrency)
-			persistSaveConfig()
-		end)
-
-		local StreamingSlices = AddTextbox("Streaming Slices", SaveInstanceArgs.StreamingSlices, 35)
-		Main.Connect(StreamingSlices.TextBox.FocusLost, function()
-			SaveInstanceArgs.StreamingSlices = tonumber(StreamingSlices.TextBox.Text) or SaveInstanceArgs.StreamingSlices
-			StreamingSlices.TextBox.Text = tostring(SaveInstanceArgs.StreamingSlices)
-			persistSaveConfig()
-		end)
-
-		local StreamingMaxTime = AddTextbox("Streaming Max Time", SaveInstanceArgs.StreamingMaxTime or "auto", 45)
-		Main.Connect(StreamingMaxTime.TextBox.FocusLost, function()
-			SaveInstanceArgs.StreamingMaxTime = parseAutoNumber(StreamingMaxTime.TextBox.Text, SaveInstanceArgs.StreamingMaxTime)
-			StreamingMaxTime.TextBox.Text = SaveInstanceArgs.StreamingMaxTime == false and "auto" or tostring(SaveInstanceArgs.StreamingMaxTime)
-			persistSaveConfig()
-		end)
-
-		local StreamingChunkWait = AddTextbox("Streaming Chunk Wait", SaveInstanceArgs.StreamingChunkWait, 40)
-		Main.Connect(StreamingChunkWait.TextBox.FocusLost, function()
-			SaveInstanceArgs.StreamingChunkWait = tonumber(StreamingChunkWait.TextBox.Text) or SaveInstanceArgs.StreamingChunkWait
-			StreamingChunkWait.TextBox.Text = tostring(SaveInstanceArgs.StreamingChunkWait)
-			persistSaveConfig()
-		end)
-
-		local StreamingSettleTime = AddTextbox("Streaming Settle Time", SaveInstanceArgs.StreamingSettleTime, 40)
-		Main.Connect(StreamingSettleTime.TextBox.FocusLost, function()
-			SaveInstanceArgs.StreamingSettleTime = tonumber(StreamingSettleTime.TextBox.Text) or SaveInstanceArgs.StreamingSettleTime
-			StreamingSettleTime.TextBox.Text = tostring(SaveInstanceArgs.StreamingSettleTime)
-			persistSaveConfig()
-		end)
-
 		AddSeperator("Output")
 
-		local NeutralizeLighting = AddCheckbox("Neutralize Lighting", SaveInstanceArgs.NeutralizeLighting)
-		Main.Connect(NeutralizeLighting.OnInput, function()
-			SaveInstanceArgs.NeutralizeLighting = NeutralizeLighting.Toggled
+		local Binary = AddCheckbox("Binary Output", SaveInstanceArgs.Binary)
+		Main.Connect(Binary.OnInput, function()
+			SaveInstanceArgs.Binary = Binary.Toggled
 			persistSaveConfig()
 		end)
 
-		local ExportObj = AddCheckbox("Export MeshParts To OBJ", SaveInstanceArgs.ExportObj)
-		Main.Connect(ExportObj.OnInput, function()
-			SaveInstanceArgs.ExportObj = ExportObj.Toggled
+		local comp = AddDropdown("Compression", {"zstd", "lz4", "none"}, SaveInstanceArgs.CompressionMode, false, 80)
+		Main.Connect(comp.OnSelect, function()
+			SaveInstanceArgs.CompressionMode = comp.Selected or "zstd"
 			persistSaveConfig()
 		end)
+
+		local level = AddTextbox("Compression Level (-7 to 22)", SaveInstanceArgs.CompressionLevel, 50)
+		Main.Connect(level.TextBox.FocusLost, function()
+			SaveInstanceArgs.CompressionLevel = math.clamp(tonumber(level.TextBox.Text) or 9, -7, 22)
+			level.TextBox.Text = tostring(SaveInstanceArgs.CompressionLevel)
+			persistSaveConfig()
+		end)
+
+		local Shared = AddCheckbox("Shared Binary Strings", SaveInstanceArgs.SharedBinaryStrings)
+		Main.Connect(Shared.OnInput, function()
+			SaveInstanceArgs.SharedBinaryStrings = Shared.Toggled
+			persistSaveConfig()
+		end)
+
+		local Clip = AddCheckbox("Copy To Clipboard", SaveInstanceArgs.CopyToClipboard)
+		Main.Connect(Clip.OnInput, function()
+			SaveInstanceArgs.CopyToClipboard = Clip.Toggled
+			persistSaveConfig()
+		end)
+
+		local Avoid = AddCheckbox("Avoid File Overwrite", SaveInstanceArgs.AvoidFileOverwrite)
+		Main.Connect(Avoid.OnInput, function()
+			SaveInstanceArgs.AvoidFileOverwrite = Avoid.Toggled
+			persistSaveConfig()
+		end)
+
 		AddSeperator("File")
 
 		local FileNameFormat = AddTextbox("File Name Format", getSaveInstanceFormat(), 140)
@@ -810,7 +732,7 @@ local function main()
 			end)
 		end)
 
-		AddText("Extra Options JSON can override top-level SaveInstance420 options like Anonymous tables or custom IgnoreList maps.")
+		AddText("Extra Options JSON can override top-level SynSaveInstance options like Anonymous tables or custom IgnoreList maps.")
 		local ExtraOptions = AddTextbox("Extra Options JSON", ExtraOptionsJson, 180)
 		Main.Connect(ExtraOptions.TextBox.FocusLost, function()
 			ExtraOptionsJson = tostring(ExtraOptions.TextBox.Text or ""):gsub("^%s+", ""):gsub("%s+$", "")

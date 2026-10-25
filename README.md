@@ -38,7 +38,7 @@ Create topbar buttons, toggles, menus, dropdowns, and small panels from Luau. Bu
 
 Load the root `Icon.luau` file once in your script:
 
-```luau
+```lua
 local Icon = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Icon.luau"))()
 ```
 
@@ -46,7 +46,7 @@ This fork is for executors that support `loadstring` and HTTP downloads. Service
 
 If the raw GitLab entry URL is blocked, use its API URL:
 
-```luau
+```lua
 local url = "https://gitlab.com/api/v4/projects/ltseverydayyou%2Fuuuuuuu/repository/files/Icon.luau/raw?ref=main"
 local Icon = loadstring(game:HttpGet(url))()
 ```
@@ -59,7 +59,7 @@ Loading the library again reuses its cached modules. Calling `Icon.new()` still 
 
 A complete toggle button. Clicking it changes its label, and rerunning the script replaces the old button.
 
-```luau
+```lua
 local Icon = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Icon.luau"))()
 
 local old = Icon.getIcon("Demo")
@@ -96,7 +96,7 @@ Each icon starts visible, aligned left, deselected, and ready to accept input. I
 | `destroyOnRespawn` | `true`, for the calling-ScreenGui behavior described below |
 | `totalNotices` | `0` |
 
-```luau
+```lua
 local btn = Icon.new():setName("Inventory"):setLabel("Inventory")
 
 btn:setEnabled(false)
@@ -114,7 +114,7 @@ btn:destroy()
 
 To find an existing icon:
 
-```luau
+```lua
 local btn = Icon.getIcon("Inventory")
 if btn then
 	btn:setLabel("Items")
@@ -123,7 +123,7 @@ end
 
 `Icon.getIconByUID(uid)` looks up a UID directly. `Icon.getIcons()` returns a dictionary of `UID → icon`:
 
-```luau
+```lua
 for uid, btn in Icon.getIcons() do
 	if btn.name == "Inventory" then
 		btn:setEnabled(true)
@@ -143,7 +143,7 @@ The icon dictionary also contains automatically created overflow icons. Keep you
 
 Use `select()` and `deselect()` for normal toggles. `setState` is available when you need to set the visual state directly:
 
-```luau
+```lua
 btn:select()
 btn:deselect()
 
@@ -155,7 +155,7 @@ Calling `setState()` without a state restores the selected or deselected appeara
 
 For a normal toggle callback:
 
-```luau
+```lua
 btn:bindEvent("toggled", function(self, on, from, src)
 	self:setLabel(on and "Enabled" or "Disabled")
 end)
@@ -170,7 +170,7 @@ There are two ways to connect events:
 
 `bindEvent` supplies the icon as the first argument. A direct signal connection does not:
 
-```luau
+```lua
 btn:bindEvent("selected", function(self)
 	self:setLabel("Open")
 end)
@@ -178,7 +178,7 @@ end)
 btn:unbindEvent("selected")
 ```
 
-```luau
+```lua
 local conn = btn.selected:Connect(function(from, src)
 	btn:setLabel("Open")
 end)
@@ -190,7 +190,7 @@ Signals also support `Once(callback)` and `Wait()`. `Wait()` yields the current 
 
 ### Layout, Alignment, and Overflow
 
-```luau
+```lua
 btn:align("Left")
 btn:align("Center")
 btn:align("Right")
@@ -204,7 +204,7 @@ btn:setRight()
 
 Set the order of buttons in the same group:
 
-```luau
+```lua
 local one = Icon.new():setLabel("One"):setOrder(1)
 local two = Icon.new():setLabel("Two"):setOrder(2)
 local three = Icon.new():setLabel("Three"):setOrder(3)
@@ -212,7 +212,7 @@ local three = Icon.new():setLabel("Three"):setOrder(3)
 
 Lower orders appear first. Use distinct orders when their relative placement matters.
 
-```luau
+```lua
 btn:setWidth(140)
 ```
 
@@ -220,7 +220,7 @@ btn:setWidth(140)
 
 When space runs out, the library moves icons into overflow menus. This also responds to changes in screen size and the space used by the health bar.
 
-```luau
+```lua
 Icon.closeableOverflowMenus = true
 ```
 
@@ -228,7 +228,7 @@ The default is `false`. Enabling it gives overflow menus a visible control for c
 
 For the whole library:
 
-```luau
+```lua
 Icon.setTopbarEnabled(false)
 Icon.setTopbarEnabled(true)
 Icon.setDisplayOrder(50)
@@ -240,7 +240,7 @@ Icon.setDisplayOrder(50)
 
 Most appearance setters accept an optional final state. Leave it out to apply the value across the icon's states.
 
-```luau
+```lua
 btn:setLabel("Tools")
 btn:setLabel("Close", "Selected")
 btn:setLabel("Open tools", "Viewing")
@@ -251,7 +251,7 @@ btn:setImage("rbxassetid://6031075930", "Selected")
 
 Use `btn:setImage("")` to clear an image and `btn:setLabel("")` to clear a label.
 
-```luau
+```lua
 btn:setImageScale(0.6)
 btn:setImageRatio(1)
 btn:setTextSize(16)
@@ -263,7 +263,7 @@ btn:setCornerRadius(UDim.new(0, 6))
 
 Fonts can be a font family name, a family URL, a font asset ID, or an `Enum.Font` value:
 
-```luau
+```lua
 btn:setTextFont("BuilderSans", Enum.FontWeight.Bold)
 btn:setTextFont("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Medium)
 btn:setTextFont(Enum.Font.GothamBold)
@@ -271,13 +271,13 @@ btn:setTextFont(Enum.Font.GothamBold)
 
 To style a font for one state, pass the state as the fourth argument:
 
-```luau
+```lua
 btn:setTextFont("BuilderSans", Enum.FontWeight.Bold, Enum.FontStyle.Normal, "Selected")
 ```
 
 Disable or restore the hover overlay:
 
-```luau
+```lua
 btn:disableOverlay(true)
 btn:disableOverlay(false)
 ```
@@ -288,13 +288,13 @@ btn:disableOverlay(false)
 
 Use themes for properties that do not have a dedicated setter. A modification contains a target name, a property or attribute, a value, and an optional state:
 
-```luau
+```lua
 local mod = { "IconLabel", "TextSize", 18, "Selected" }
 ```
 
 Pass one modification or a list. Valid states are `"Deselected"`, `"Selected"`, and `"Viewing"`. Omitting the state applies the modification to all three.
 
-```luau
+```lua
 btn:modifyTheme({
 	{ "IconButton", "BackgroundColor3", Color3.fromRGB(25, 25, 30) },
 	{ "IconLabel", "TextColor3", Color3.fromRGB(255, 220, 120), "Selected" },
@@ -304,7 +304,7 @@ btn:modifyTheme({
 
 `modifyTheme` returns `icon, uid`. Keep that UID to remove the change later:
 
-```luau
+```lua
 local _, tag = btn:modifyTheme({ "IconLabel", "TextSize", 20, "Selected" })
 
 btn:removeModification(tag)
@@ -312,7 +312,7 @@ btn:removeModification(tag)
 
 You can supply your own UID, or remove matching target/property entries:
 
-```luau
+```lua
 btn:modifyTheme({ "IconLabel", "TextColor3", Color3.fromRGB(100, 200, 255) }, "Accent")
 btn:removeModification("Accent")
 btn:removeModificationWith("IconLabel", "TextColor3", "Selected")
@@ -320,7 +320,7 @@ btn:removeModificationWith("IconLabel", "TextColor3", "Selected")
 
 Use `setTheme` to replace an icon's chosen theme while retaining the library's base defaults:
 
-```luau
+```lua
 btn:setTheme({
 	{ "IconButton", "BackgroundColor3", Color3.fromRGB(28, 28, 34) },
 	{ "IconCorners", "CornerRadius", UDim.new(0, 6) },
@@ -334,7 +334,7 @@ The supplied theme references work directly with `setTheme`.
 
 Change existing entries in the shared base theme for every icon:
 
-```luau
+```lua
 Icon.modifyBaseTheme({
 	{ "IconCorners", "CornerRadius", UDim.new(0, 6) },
 	{ "IconButton", "BackgroundTransparency", 0.15, "Deselected" },
@@ -345,7 +345,7 @@ Use `modifyTheme` for per-icon entries and custom targets. `modifyBaseTheme` upd
 
 Style the current and future children of a menu or dropdown:
 
-```luau
+```lua
 main:modifyChildTheme({
 	{ "Widget", "MinimumWidth", 150 },
 	{ "IconLabel", "TextSize", 15 },
@@ -376,7 +376,7 @@ Common theme targets:
 
 For a value transform, use `setBehaviour`. The callback receives `value, instance, property` and returns the value to apply. Returning `nil` keeps the incoming value.
 
-```luau
+```lua
 btn:setBehaviour("IconButton", "BackgroundTransparency", function(value)
 	return math.clamp(value, 0, 0.5)
 end, true)
@@ -390,7 +390,7 @@ A menu expands horizontally. A dropdown opens a vertical list. Their entries are
 
 #### Horizontal menu
 
-```luau
+```lua
 local main = Icon.new():setName("Tools"):setLabel("Tools")
 local one = Icon.new():setName("ToolOne"):setLabel("One")
 local two = Icon.new():setName("ToolTwo"):setLabel("Two")
@@ -404,7 +404,7 @@ Click the main button to open or close it. The cleanup registrations also remove
 
 The custom `addMenu` builder creates and joins children for you:
 
-```luau
+```lua
 local menu = main:addMenu()
 local on = false
 
@@ -422,7 +422,7 @@ main:addToJanitor(btn)
 
 #### Vertical dropdown
 
-```luau
+```lua
 local main = Icon.new():setName("Settings"):setLabel("Settings")
 local audio = Icon.new():setName("Audio"):setLabel("Audio")
 local video = Icon.new():setName("Video"):setLabel("Video")
@@ -439,7 +439,7 @@ main:modifyChildTheme({ "Widget", "MinimumWidth", 160 })
 
 Dropdowns close on outside clicks and taps by default:
 
-```luau
+```lua
 main:setCloseOnOutsideClick(false)
 main:setCloseOnOutsideClick(true)
 ```
@@ -450,7 +450,7 @@ This setting applies to dropdowns. To close the parent after a child action, cal
 
 #### Join, leave, and resize
 
-```luau
+```lua
 child:joinMenu(main)
 child:joinDropdown(main)
 child:leave()
@@ -460,7 +460,7 @@ An icon can be joined to one parent feature at a time. Joining it again leaves i
 
 You can also get the generated dropdown directly:
 
-```luau
+```lua
 local drop = main:getDropdown()
 drop:SetAttribute("MaxIcons", 4)
 
@@ -475,7 +475,7 @@ menu:SetAttribute("MaxWidth", 300)
 
 A fixed menu stays expanded and hides the main button's spot:
 
-```luau
+```lua
 main:setFixedMenu({ one, two })
 ```
 
@@ -483,7 +483,7 @@ main:setFixedMenu({ one, two })
 
 To return a fixed menu to normal toggling:
 
-```luau
+```lua
 main:unbindEvent("deselected")
 main:modifyTheme({ "IconSpot", "Visible", true })
 main:deselect()
@@ -495,7 +495,7 @@ main:deselect()
 
 #### Notice badges
 
-```luau
+```lua
 btn:notify()
 btn:clearNotices()
 ```
@@ -504,7 +504,7 @@ Each `notify` call adds one notice. Without a custom clear signal, that notice c
 
 Use a custom signal when the notice should last until something else happens:
 
-```luau
+```lua
 local clear = Instance.new("BindableEvent")
 btn:addToJanitor(clear)
 btn:notify(clear.Event, "MessageOne")
@@ -516,7 +516,7 @@ Use a unique ID for each live notice. Reusing an ID does not deduplicate calls.
 
 Show custom badge text instead of the count:
 
-```luau
+```lua
 btn:setNoticeLabel("!")
 btn:notify()
 
@@ -527,14 +527,14 @@ btn:setNoticeLabel(nil)
 
 #### Captions and hints
 
-```luau
+```lua
 btn:setCaption("Open inventory")
 btn:setCaption("")
 ```
 
 Captions show while hovering or focusing the button. Empty text or `nil` removes the caption.
 
-```luau
+```lua
 btn:bindToggleKey(Enum.KeyCode.G)
 btn:setCaptionHint(Enum.KeyCode.G)
 ```
@@ -545,7 +545,7 @@ btn:setCaptionHint(Enum.KeyCode.G)
 
 Gamepad selection uses `DPadUp` by default. Set `Icon.highlightKey` to choose another selection key.
 
-```luau
+```lua
 Icon.highlightKey = Enum.KeyCode.DPadUp
 
 btn:setIndicator(Enum.KeyCode.ButtonA)
@@ -558,7 +558,7 @@ btn:setIndicator(nil)
 
 #### Shortcuts
 
-```luau
+```lua
 btn:bindToggleKey(Enum.KeyCode.G)
 btn:unbindToggleKey(Enum.KeyCode.G)
 ```
@@ -569,7 +569,7 @@ A shortcut toggles selection when the button is unlocked and the input has not a
 
 Use `oneClick` when a button should run an action and return to its deselected state:
 
-```luau
+```lua
 local btn = Icon.new():setName("Refresh"):setLabel("Refresh")
 
 btn:oneClick(function()
@@ -587,7 +587,7 @@ This fork supports both forms:
 
 The direct callback receives `from, src`, without the icon as its first argument. Capture `btn` in the callback or use `bindEvent` if you want a `self` argument.
 
-```luau
+```lua
 btn:oneClick()
 btn:bindEvent("selected", function(self)
 	self:setLabel("Done")
@@ -598,7 +598,7 @@ end)
 
 Normally, selecting another auto-deselecting icon turns the previous one off. Both icons must allow auto-deselect for this to happen.
 
-```luau
+```lua
 btn:autoDeselect(false)
 btn:autoDeselect(true)
 
@@ -613,7 +613,7 @@ Joining children disables auto-deselect on their parent so you can interact with
 
 Use `addInstance` to put a custom `GuiObject` inside the icon's contents:
 
-```luau
+```lua
 local badge = Instance.new("TextLabel")
 badge.Name = "ExtraText"
 badge.Size = UDim2.fromOffset(24, 20)
@@ -631,7 +631,7 @@ Use `bindToggleItem` to show a separate `GuiObject` or `LayerCollector` while an
 
 This creates a small panel inside the library's ScreenGui:
 
-```luau
+```lua
 local btn = Icon.new():setName("Panel"):setLabel("Panel"):align("Right")
 
 local pane = Instance.new("Frame")
@@ -651,7 +651,7 @@ btn:bindToggleItem(pane)
 btn:addToJanitor(pane)
 ```
 
-```luau
+```lua
 btn:unbindToggleItem(pane)
 ```
 
@@ -661,7 +661,7 @@ Unbinding stops future visibility updates and leaves the current visibility unch
 
 Register anything your button creates, including external connections:
 
-```luau
+```lua
 local part = Instance.new("Part")
 local live = true
 
@@ -683,7 +683,7 @@ The optional `method` chooses another cleanup method. A function uses `true`. Re
 
 For a service connection, keep using ServiceResolver:
 
-```luau
+```lua
 local SR = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"))()
 local input = SR.cs("UserInputService", cloneref)
 
@@ -696,7 +696,7 @@ end))
 
 If the script that creates an icon belongs to a `ScreenGui` with `ResetOnSpawn = true`, the library can destroy that icon when the character is removed.
 
-```luau
+```lua
 btn:setDestroyOnRespawn(false)
 btn:setDestroyOnRespawn(true)
 ```
@@ -707,7 +707,7 @@ This setting controls that automatic calling-ScreenGui behavior. It is not a sav
 
 Use the library's accessors to find its generated UI, including UI inside protected containers:
 
-```luau
+```lua
 local label = btn:getInstance("IconLabel")
 local spot = btn:getInstance("IconSpot")
 local corners = btn:getCollective("IconCorners")
@@ -719,7 +719,7 @@ end
 
 `getInstance` returns the named instance or `nil`. `getCollective` returns a list of instances sharing a collective name. `getInstanceOrCollective` returns a list for either kind of target.
 
-```luau
+```lua
 for _, item in btn:getInstanceOrCollective("IconCorners") do
 	item.CornerRadius = UDim.new(0, 6)
 end
@@ -727,7 +727,7 @@ end
 
 Theme refreshes can overwrite direct property edits. Use `modifyTheme` for changes that should survive state changes.
 
-```luau
+```lua
 btn:refreshAppearance(btn:getInstance("IconButton"), "BackgroundTransparency")
 btn:refresh()
 btn:updateParent()
@@ -739,7 +739,7 @@ btn:updateParent()
 
 `clipOutside` lets a popup render beyond the icon's clipped area:
 
-```luau
+```lua
 local popup = Instance.new("Frame")
 popup.Name = "ExtraPopup"
 popup.Size = UDim2.fromOffset(180, 100)
@@ -758,7 +758,7 @@ It returns `icon, placeholder`. The original UI is moved into the library's clip
 
 `convertLabelToNumberSpinner` adapts a compatible existing spinner object. A spinner is not included with this repository. It must supply the `Frame` and formatting/value properties that this adapter uses.
 
-```luau
+```lua
 btn:convertLabelToNumberSpinner(spin, function()
 	spin.Prefix = ""
 	spin.Decimals = 0
@@ -770,7 +770,7 @@ Pass your spinner as `spin`. The callback runs without arguments after setup. Co
 
 #### Asynchronous calls
 
-```luau
+```lua
 btn:call(function(self, text)
 	self:setLabel(text)
 end, "Ready")
@@ -927,7 +927,7 @@ These are mostly useful for advanced integrations. Let the public methods trigge
 
 External library-event connections should be registered with your owner's janitor:
 
-```luau
+```lua
 btn:addToJanitor(Icon.iconAdded:Connect(function(item)
 	if item.name == "Inventory" then
 		item:setOrder(1)
@@ -964,7 +964,7 @@ Read these to inspect state. Prefer the public setters when changing behavior or
 
 A settings dropdown with an on/off action, a panel toggle, and a refresh action. Each child is registered for cleanup with the parent. Rerunning replaces the previous copy.
 
-```luau
+```lua
 local Icon = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Icon.luau"))()
 
 local old = Icon.getIcon("SettingsDemo")

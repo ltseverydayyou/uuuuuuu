@@ -218,6 +218,10 @@ function Janitor.__index:Destroy()
 
 end
 
+function Janitor.__iter(self)
+	return next, self
+end
+
 Janitor.__call = Janitor.__index.Cleanup
 
 local Disconnect = {Connected = true}

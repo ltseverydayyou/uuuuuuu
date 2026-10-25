@@ -1,5 +1,5 @@
 local BASE_URL = "https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Topbar/"
-local revision = 3
+local revision = 4
 local host = type(_G) == "table" and _G or {}
 local loader = rawget(host, "__TopbarHttpLoader")
 

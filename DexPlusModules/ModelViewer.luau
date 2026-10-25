@@ -865,7 +865,7 @@ local function main()
 						{
 							FilePath = filename,
 							Decompile = true,
-							RemovePlayerCharacters = false
+							SavePlayerCharacters = true
 						}
 					)
 					

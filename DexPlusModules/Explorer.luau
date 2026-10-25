@@ -1907,7 +1907,7 @@ local function main()
 			local options = {
 				FilePath = filename,
 				Decompile = true,
-				RemovePlayerCharacters = false
+				SavePlayerCharacters = true
 			}
 			env.saveinstance(obj, options)
 		end

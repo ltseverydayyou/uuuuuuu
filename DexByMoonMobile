@@ -1970,6 +1970,55 @@ local EmbeddedModules = {
 					IconMap = Explorer.MiscIcons,
 					Icon = "Save",
 					OnClick = function()
+						local objs = {}
+						for _, node in selection.List do
+							if typeof(node.Obj) == "Instance" then objs[#objs + 1] = node.Obj end
+						end
+						if #objs == 0 then return end
+						local win = Explorer.SaveWindow
+						if not win then
+							win = Lib.Window.new()
+							win.Alignable = false
+							win.Resizable = false
+							win:SetTitle("Save to File")
+							win:SetSize(280, 105)
+							local box = Lib.ViewportTextBox.new()
+							box.Position = UDim2.new(0, 5, 0, 10)
+							box.Size = UDim2.new(1, -10, 0, 22)
+							win:Add(box, "FileName")
+							local label = Lib.Label.new()
+							label.Position = UDim2.new(0, 5, 0, 36)
+							label.Size = UDim2.new(1, -10, 0, 20)
+							win:Add(label, "Status")
+							local button = Lib.Button.new()
+							button.Text = "Save"
+							button.Position = UDim2.new(0, 5, 1, -25)
+							button.Size = UDim2.new(1, -10, 0, 20)
+							win:Add(button, "Save")
+							Main.Connect(button.OnClick, function()
+								if win.Saving then return end
+								local name = box:GetText():gsub("[%c\\/:*?\"<>|]", "_"):match("^%s*(.-)%s*$")
+								if name == "" then label.Text = "Enter a file name." return end
+								local list = win.Selection
+								if type(list) ~= "table" or #list == 0 then return end
+								win.Saving = true
+								button:SetDisabled(true)
+								label.Text = "Saving..."
+								local opts = { FilePath = name, SafeMode = false, KillAllScripts = false, AvoidFileOverwrite = true }
+								local target = #list == 1 and list[1] or list
+								local ok, err = pcall(env.saveinstance, target, opts)
+								win.Saving = false
+								button:SetDisabled(false)
+								label.Text = ok and "Saved." or "Save failed. Check F9."
+								if not ok then warn("Dex save failed: "..tostring(err)) end
+							end)
+							Explorer.SaveWindow = win
+						end
+						if win.Saving then win:Show() return end
+						win.Selection = objs
+						win.Elements.FileName:SetText((#objs == 1 and objs[1].Name or "Selection").."_"..os.date("%Y%m%d_%H%M%S"))
+						win.Elements.Status.Text = ""
+						win:Show()
 					end
 				});
 				context:Register("VIEW_API", {
@@ -16795,7 +16844,399 @@ Main = (function()
 		env.listfiles = listfiles;
 		env.loadfile = loadfile;
 		env.movefileas = movefileas;
-		env.saveinstance = saveinstance;
+		env.native_saveinstance = saveinstance
+		env.saveinstance = (function()
+			if __lt.cs("RunService", cloneref):IsStudio() then return function() error("Cannot run in Roblox Studio!") end end
+
+			local cacheHost = (getgenv and getgenv()) or _G
+			local cacheKey = "__dex_synsaveinstance_v3"
+			local cached = type(cacheHost) == "table" and rawget(cacheHost, cacheKey)
+			if type(cached) == "function" then
+				return cached
+			end
+
+			local Params = {
+				RepoURL = "https://raw.githubusercontent.com/luau/UniversalSynSaveInstance/main/",
+				SSI = "saveinstance",
+			}
+			local loaderState = {Loading = false, Ready = false, Error = nil}
+			local synsaveinstance
+
+			local function startSynSaveInstance()
+				if loaderState.Loading or loaderState.Ready then
+					return
+				end
+				loaderState.Loading = true
+				loaderState.Error = nil
+
+				task.spawn(function()
+					local ok, result = pcall(function()
+						local source = game:HttpGet(Params.RepoURL .. Params.SSI .. ".luau", true)
+						source = source:gsub("^\239\187\191", "")
+						if source:match("^%s*<") then
+							error("SynSaveInstance returned HTML instead of Luau", 0)
+						end
+						source = source:gsub("local GLOBAL_ENV =", "local __ssiSR = ...\nlocal GLOBAL_ENV =", 1)
+						source = source:gsub("local USSI = GLOBAL_ENV%.USSI", 'local USSI = type(GLOBAL_ENV.USSI) == "table" and GLOBAL_ENV.USSI or nil', 1)
+						source = source:gsub('game:GetService%("CoreGui"%)', '__ssiSR.cs("CoreGui", __ssiSR.cr)')
+						source = source:gsub('[Ss]cript[Cc]ache%s*=%s*"DecompileJobless"%s*,?', "", 1)
+						source = source:gsub("local DecompileJobless = OPTIONS%.DecompileJobless%s*\n", "local DecompileJobless = OPTIONS.DecompileJobless == true\n", 1)
+						local clean = [[
+							if not DecompileJobless and type(ldeccache) == "table" then
+								for key, code in ldeccache do
+									if type(code) == "string" and code:match("^%s*%-%-%s*Not found in already decompiled ScriptCache%s*$") then
+										ldeccache[key] = nil
+									end
+								end
+							end
+						]]
+						source = source:gsub("(local ldeccache = ScriptCache and USSI%.ScriptCache)", function(line) return line.."\n"..clean end, 1)
+						source = source:gsub("(local ldeccache = GLOBAL_ENV%.USSI_scriptcache)", function(line) return line.."\n"..clean end, 1)
+										source = source:gsub("StatusGui%.Parent%s*=%s*global_container%.gethui%(%s*%)", [[
+							local ok, hui = pcall(global_container.gethui)
+							if ok and typeof(hui) == "Instance" then
+								StatusGui.Parent = hui
+							else
+								local CoreGui = __ssiSR.cs("CoreGui", __ssiSR.cr)
+								StatusGui.Parent = CoreGui:FindFirstChild("RobloxGui") or CoreGui
+							end
+						]], 1)
+						local patched
+						source, patched = source:gsub("\nend%s*\nreturn synsaveinstance%s*$", "\n\tif not ok then error(err, 0) end\n\treturn true\nend\n\nreturn synsaveinstance\n", 1)
+						if patched ~= 1 then
+							error("SynSaveInstance changed its entry point. Please report this error.", 0)
+						end
+						local compiled, compileError = loadstring(source, Params.SSI)
+						if type(compiled) ~= "function" then
+							error("Failed to compile UniversalSynSaveInstance: "..tostring(compileError), 0)
+						end
+						local loaded = compiled(__lt)
+						if type(loaded) ~= "function" then
+							error("UniversalSynSaveInstance did not return a function", 0)
+						end
+						synsaveinstance = loaded
+					end)
+
+					loaderState.Loading = false
+					if ok then
+						loaderState.Ready = true
+					else
+						loaderState.Error = result
+					end
+				end)
+			end
+
+			local function getSynSaveInstance()
+				startSynSaveInstance()
+				while loaderState.Loading do
+					task.wait()
+				end
+				if not loaderState.Ready then
+					local previousError = loaderState.Error
+					startSynSaveInstance()
+					while loaderState.Loading do
+						task.wait()
+					end
+					if not loaderState.Ready then
+						error(loaderState.Error or previousError or "Failed to load UniversalSynSaveInstance", 0)
+					end
+				end
+				return synsaveinstance
+			end
+
+			local function copyOptionValue(value)
+				if type(value) ~= "table" then
+					return value
+				end
+				local copy = {}
+				for key, child in value do
+					copy[key] = child
+				end
+				return copy
+			end
+
+			local function applySavedSaveInstanceOptions(finalOptions)
+				local saveState = Settings and Settings.SaveInstance
+				if type(saveState) ~= "table" then
+					return finalOptions
+				end
+
+				local savedOptions = saveState.Options
+				if type(savedOptions) == "table" then
+					for key, value in savedOptions do
+						if finalOptions[key] == nil then
+							finalOptions[key] = copyOptionValue(value)
+						end
+					end
+				end
+
+				local extraOptionsJson = saveState.ExtraOptionsJson
+				if type(extraOptionsJson) == "string" and extraOptionsJson:match("%S") then
+					local okDecode, decoded = pcall(service.HttpService.JSONDecode, service.HttpService, extraOptionsJson)
+					if okDecode and type(decoded) == "table" then
+						for key, value in decoded do
+							if finalOptions[key] == nil then
+								finalOptions[key] = copyOptionValue(value)
+							end
+						end
+					end
+				end
+
+				return finalOptions
+			end
+
+			local function mergeOptions(target, sourceOptions)
+				if type(sourceOptions) ~= "table" then
+					return
+				end
+				for key, value in sourceOptions do
+					target[key] = copyOptionValue(value)
+				end
+			end
+
+			local function fixFlags(opts)
+				local defs = { DecompileJobless = false, scriptcache = true }
+				for key, def in defs do
+					local value = opts[key]
+					for name, item in opts do
+						if type(name) == "string" and name ~= key and name:lower() == key:lower() then
+							if value == nil then value = item end
+							opts[name] = nil
+						end
+					end
+					if value == nil then
+						value = def
+					elseif type(value) == "string" then
+						local text = value:lower():match("^%s*(.-)%s*$")
+						value = text == "true" or text == "on" or text == "1"
+					elseif type(value) == "number" then
+						value = value ~= 0
+					end
+					opts[key] = value == true
+				end
+			end
+
+			local function normalizeSaveInstanceOptions(opts)
+				local alias = {
+					timeout = "DecompileTimeout",
+					FileName = "FilePath",
+					IgnoreArchivable = "IgnoreNotArchivable",
+					IgnoreDefaultProps = "IgnoreDefaultProperties",
+					SaveNonCreatable = "SaveNotCreatable",
+					SavePlayers = "IsolatePlayers",
+				}
+				for oldKey, newKey in alias do
+					if opts[oldKey] ~= nil then
+						if opts[newKey] == nil then
+							opts[newKey] = opts[oldKey]
+						end
+						opts[oldKey] = nil
+					end
+				end
+				if opts.noscripts ~= nil then
+					if opts.Decompile == nil then opts.Decompile = not opts.noscripts end
+					opts.noscripts = nil
+				end
+				if opts.RemovePlayerCharacters ~= nil then
+					if opts.SavePlayerCharacters == nil then
+						opts.SavePlayerCharacters = not opts.RemovePlayerCharacters
+					end
+					opts.RemovePlayerCharacters = nil
+				end
+				if opts.RemovePlayers ~= nil then
+					if opts.IsolatePlayers == nil then opts.IsolatePlayers = not opts.RemovePlayers end
+					opts.RemovePlayers = nil
+				end
+				for _, key in {
+					"Debug", "DecompilePrepass", "PrepassConcurrency", "PrepassRateGap",
+					"PrepassMaxScripts", "PrepassApiUrl", "UseUGCValidationService",
+					"IgnoreSharedStrings", "SharedStringOverwrite", "NeutralizeLighting",
+					"ExportObj", "SetStreaming", "StreamingAreaSize", "StreamingRadius",
+					"StreamingTimeout", "StreamingConcurrency", "StreamingSlices",
+					"StreamingMaxTime", "StreamingChunkWait", "StreamingSettleTime",
+					"MaxThreads"
+				} do
+					opts[key] = nil
+				end
+				if opts.CompressionMode == "none" then opts.CompressionMode = false end
+				if typeof(opts.Object) == "Instance" then
+					if opts.Object == game then
+						opts.Object = nil
+						opts.mode = "full"
+						opts.IsModel = false
+					elseif opts.mode == nil or opts.mode == "optimized" then
+						opts.mode = "full"
+					end
+				end
+				return opts
+			end
+
+			local function getLocalHumanoid()
+				local ok, player = pcall(function()
+					return __lt.cs("Players", cloneref).LocalPlayer
+				end)
+				local character = ok and player and player.Character
+				if character then
+					return character:FindFirstChildOfClass("Humanoid")
+				end
+			end
+
+			local function captureClientState()
+				local state = {}
+				pcall(function()
+					local camera = workspace.CurrentCamera
+					state.Camera = camera
+					if camera then
+						state.CameraType = camera.CameraType
+						state.CameraSubject = camera.CameraSubject
+					end
+				end)
+				pcall(function()
+					local userInput = __lt.cs("UserInputService", cloneref)
+					state.UserInput = userInput
+					state.MouseBehavior = userInput.MouseBehavior
+					state.MouseIconEnabled = userInput.MouseIconEnabled
+				end)
+				return state
+			end
+
+			local function restoreClientState(state)
+				if type(state) ~= "table" then
+					return
+				end
+				pcall(function()
+					local userInput = state.UserInput or __lt.cs("UserInputService", cloneref)
+					if state.MouseBehavior then
+						userInput.MouseBehavior = state.MouseBehavior
+					end
+					if state.MouseIconEnabled ~= nil then
+						userInput.MouseIconEnabled = state.MouseIconEnabled
+					end
+				end)
+				pcall(function()
+					local runService = __lt.cs("RunService", cloneref)
+					if runService and runService.Set3dRenderingEnabled then
+						runService:Set3dRenderingEnabled(true)
+					end
+				end)
+				pcall(function()
+					local camera = state.Camera
+					if not camera or camera.Parent == nil then
+						camera = workspace.CurrentCamera
+					end
+					if not camera then
+						return
+					end
+					local subject = state.CameraSubject
+					if not subject or subject.Parent == nil then
+						subject = getLocalHumanoid()
+					end
+					if subject then
+						camera.CameraSubject = subject
+					end
+					if state.CameraType then
+						camera.CameraType = state.CameraType
+					elseif subject then
+						camera.CameraType = Enum.CameraType.Custom
+					end
+				end)
+			end
+
+
+			local function avoidSaveOverwrite(options)
+				if options.AvoidFileOverwrite ~= true or type(options.FilePath) ~= "string" or type(isfile) ~= "function" then
+					return
+				end
+				local path = options.FilePath
+				if path == "" then return end
+				local ext = path:match("(%.[^./\\]+)$")
+				local model = options.IsModel == true or (typeof(options.Object) == "Instance" and options.Object ~= game and options.IsModel ~= false)
+				if not ext then
+					ext = options.Binary == false and (model and ".rbxmx" or ".rbxlx") or (model and ".rbxm" or ".rbxl")
+				end
+				local name = path:sub(-#ext) == ext and path:sub(1, #path - #ext) or path
+				local ok, exists = pcall(isfile, name..ext)
+				if not ok or not exists then return end
+				for i = 2, 9999 do
+					local candidate = name.."_"..i..ext
+					local checked, occupied = pcall(isfile, candidate)
+					if not checked then return end
+					if not occupied then
+						options.FilePath = candidate
+						return
+					end
+				end
+				error("No unused filename was found for "..path, 0)
+			end
+
+			local saving = false
+			local function wrappedsaveinstance(obj, filepath, options)
+				if saving then error("SynSaveInstance is already saving", 0) end
+				local finalOptions = {}
+				applySavedSaveInstanceOptions(finalOptions)
+				if type(obj) == "table" then
+					if typeof(obj[1]) == "Instance" then
+						for _, item in obj do
+							if typeof(item) ~= "Instance" then error("The selection contains a non-instance value", 0) end
+						end
+						finalOptions.ExtraInstances = obj
+						finalOptions.IsModel = true
+						finalOptions.mode = "custom"
+					else
+						mergeOptions(finalOptions, obj)
+					end
+					if type(filepath) == "table" then mergeOptions(finalOptions, filepath) end
+					if type(filepath) == "string" and filepath ~= "" then finalOptions.FilePath = filepath end
+					mergeOptions(finalOptions, options)
+				elseif typeof(obj) == "Instance" then
+					if type(filepath) == "table" then
+						mergeOptions(finalOptions, filepath)
+					elseif type(filepath) == "string" and filepath ~= "" then
+						finalOptions.FilePath = filepath
+					end
+					mergeOptions(finalOptions, options)
+					finalOptions.Object = obj
+				elseif type(obj) == "string" and obj ~= "" then
+					finalOptions.FilePath = obj
+					if type(filepath) == "table" then mergeOptions(finalOptions, filepath) end
+					mergeOptions(finalOptions, options)
+				else
+					if type(filepath) == "table" then
+						mergeOptions(finalOptions, filepath)
+					elseif type(filepath) == "string" and filepath ~= "" then
+						finalOptions.FilePath = filepath
+					end
+					mergeOptions(finalOptions, options)
+				end
+				if type(obj) == "table" and typeof(obj[1]) == "Instance" then
+					finalOptions.Object = nil
+					finalOptions.IsModel = true
+					finalOptions.mode = "custom"
+				end
+				if finalOptions.SafeMode == nil then finalOptions.SafeMode = false end
+				if finalOptions.KillAllScripts == nil then finalOptions.KillAllScripts = false end
+				normalizeSaveInstanceOptions(finalOptions)
+				fixFlags(finalOptions)
+				avoidSaveOverwrite(finalOptions)
+				saving = true
+				local state = captureClientState()
+				local ok, result = pcall(function()
+					return getSynSaveInstance()(finalOptions)
+				end)
+				saving = false
+				restoreClientState(state)
+				if not ok then error(result, 0) end
+				if result ~= true then error("Saving stopped before completion. Check F9 for the save error.", 0) end
+				return true
+			end
+
+			if type(cacheHost) == "table" then
+					Main.SetExport(cacheHost, cacheKey, wrappedsaveinstance)
+				Main.SetExport(cacheHost, "__dex_synsaveinstance", wrappedsaveinstance)
+				Main.SetExport(cacheHost, "saveinstance", wrappedsaveinstance)
+			end
+			return wrappedsaveinstance
+		end)()
 		env.getupvalues = debug and debug.getupvalues or getupvalues or getupvals;
 		env.getconstants = debug and debug.getconstants or getconstants or getconsts;
 		env.getinfo = debug and (debug.getinfo or debug.info) or getinfo;

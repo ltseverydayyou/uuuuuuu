@@ -101,7 +101,7 @@ local function main()
 	local SaveInstanceArgs = {
 		__DEBUG_MODE = false,
 		ReadMe = true,
-		SafeMode = true,
+		SafeMode = false,
 		KillAllScripts = false,
 		BoostFPS = false,
 		ShutdownWhenDone = false,
@@ -152,7 +152,12 @@ local function main()
 		if type(saved) == "table" then
 			for key, value in saved do
 				if SaveInstanceArgs[key] ~= nil then
-					SaveInstanceArgs[key] = value
+					if type(SaveInstanceArgs[key]) == "boolean" then
+						local text = type(value) == "string" and value:lower() or ""
+						SaveInstanceArgs[key] = value == true or value == 1 or text == "true"
+					else
+						SaveInstanceArgs[key] = value
+					end
 				end
 			end
 			if saved.Decompile == nil and saved.noscripts ~= nil then
@@ -382,6 +387,7 @@ local function main()
 			end
 		end
 
+		options.DecompileJobless = SaveInstanceArgs.DecompileJobless == true
 		return options
 	end
 
@@ -448,7 +454,7 @@ local function main()
 		-- Options
 		AddSeperator("Protection")
 
-		local SafeMode = AddCheckbox("Safe Mode", SaveInstanceArgs.SafeMode)
+		local SafeMode = AddCheckbox("Safe Mode (Disconnect)", SaveInstanceArgs.SafeMode)
 		Main.Connect(SafeMode.OnInput, function()
 			SaveInstanceArgs.SafeMode = SafeMode.Toggled
 			persistSaveConfig()
@@ -542,7 +548,7 @@ local function main()
 			persistSaveConfig()
 		end)
 
-		local DecompileJobless = AddCheckbox("Decompile Jobless", SaveInstanceArgs.DecompileJobless)
+		local DecompileJobless = AddCheckbox("Cached Scripts Only", SaveInstanceArgs.DecompileJobless)
 		Main.Connect(DecompileJobless.OnInput, function()
 			SaveInstanceArgs.DecompileJobless = DecompileJobless.Toggled
 			persistSaveConfig()
@@ -773,7 +779,9 @@ local function main()
 		task.spawn(function()
 			refreshFileNamePreview(false, Main.GetPlaceDisplayName())
 		end)
+		local saving = false
 		Main.Connect(Button.MouseButton1Click, function()
+			if saving then return end
 			local fileName = Main.FormatFileName(FilenameTextBox.TextBox.Text)
 			persistSaveConfig()
 			local saveOptions, optionsErr = buildSaveOptions()
@@ -783,14 +791,16 @@ local function main()
 				window:SetTitle("Save Instance")
 				return
 			end
+			saving = true
 			window:SetTitle("Save Instance - Saving")
 			saveOptions.FilePath = fileName
 			local s, result = pcall(env.saveinstance, saveOptions)
+			saving = false
 			if s then
 				window:SetTitle("Save Instance - Saved")
 			else
 				window:SetTitle("Save Instance - Error")
-				task.spawn(error("Failed to save the game: "..result))
+				warn("Failed to save the game: "..tostring(result))
 			end
 			task.wait(5)
 			window:SetTitle("Save Instance")

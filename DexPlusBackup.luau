@@ -1567,7 +1567,7 @@ Main = (function()
 			if __lt.cs("RunService", cloneref):IsStudio() then return function() error("Cannot run in Roblox Studio!") end end
 
 			local cacheHost = (getgenv and getgenv()) or _G
-			local cacheKey = "__dex_synsaveinstance_v1"
+			local cacheKey = "__dex_synsaveinstance_v3"
 			local cached = type(cacheHost) == "table" and rawget(cacheHost, cacheKey)
 			if type(cached) == "function" then
 				return cached
@@ -1590,21 +1590,45 @@ Main = (function()
 				task.spawn(function()
 					local ok, result = pcall(function()
 						local source = oldgame:HttpGet(Params.RepoURL .. Params.SSI .. ".luau", true)
-						source = source:gsub("StatusGui%.Parent = global_container%.gethui%(%)", [[
-			local huiOk, hui = pcall(global_container.gethui)
-			if huiOk and typeof(hui) == "Instance" then
-				StatusGui.Parent = hui
-			else
-				local CoreGui = game:GetService("CoreGui")
-				local RobloxGui = CoreGui:FindFirstChild("RobloxGui")
-				StatusGui.Parent = RobloxGui or CoreGui
-			end
-			]], 1)
+						source = source:gsub("^\239\187\191", "")
+						if source:match("^%s*<") then
+							error("SynSaveInstance returned HTML instead of Luau", 0)
+						end
+						source = source:gsub("local GLOBAL_ENV =", "local __ssiSR = ...\nlocal GLOBAL_ENV =", 1)
+						source = source:gsub("local USSI = GLOBAL_ENV%.USSI", 'local USSI = type(GLOBAL_ENV.USSI) == "table" and GLOBAL_ENV.USSI or nil', 1)
+						source = source:gsub('game:GetService%("CoreGui"%)', '__ssiSR.cs("CoreGui", __ssiSR.cr)')
+						source = source:gsub('[Ss]cript[Cc]ache%s*=%s*"DecompileJobless"%s*,?', "", 1)
+						source = source:gsub("local DecompileJobless = OPTIONS%.DecompileJobless%s*\n", "local DecompileJobless = OPTIONS.DecompileJobless == true\n", 1)
+						local clean = [[
+							if not DecompileJobless and type(ldeccache) == "table" then
+								for key, code in ldeccache do
+									if type(code) == "string" and code:match("^%s*%-%-%s*Not found in already decompiled ScriptCache%s*$") then
+										ldeccache[key] = nil
+									end
+								end
+							end
+						]]
+						source = source:gsub("(local ldeccache = ScriptCache and USSI%.ScriptCache)", function(line) return line.."\n"..clean end, 1)
+						source = source:gsub("(local ldeccache = GLOBAL_ENV%.USSI_scriptcache)", function(line) return line.."\n"..clean end, 1)
+										source = source:gsub("StatusGui%.Parent%s*=%s*global_container%.gethui%(%s*%)", [[
+							local ok, hui = pcall(global_container.gethui)
+							if ok and typeof(hui) == "Instance" then
+								StatusGui.Parent = hui
+							else
+								local CoreGui = __ssiSR.cs("CoreGui", __ssiSR.cr)
+								StatusGui.Parent = CoreGui:FindFirstChild("RobloxGui") or CoreGui
+							end
+						]], 1)
+						local patched
+						source, patched = source:gsub("\nend%s*\nreturn synsaveinstance%s*$", "\n\tif not ok then error(err, 0) end\n\treturn true\nend\n\nreturn synsaveinstance\n", 1)
+						if patched ~= 1 then
+							error("SynSaveInstance changed its entry point. Please report this error.", 0)
+						end
 						local compiled, compileError = loadstring(source, Params.SSI)
 						if type(compiled) ~= "function" then
 							error("Failed to compile UniversalSynSaveInstance: "..tostring(compileError), 0)
 						end
-						local loaded = compiled()
+						local loaded = compiled(__lt)
 						if type(loaded) ~= "function" then
 							error("UniversalSynSaveInstance did not return a function", 0)
 						end
@@ -1685,6 +1709,28 @@ Main = (function()
 				end
 				for key, value in sourceOptions do
 					target[key] = copyOptionValue(value)
+				end
+			end
+
+			local function fixFlags(opts)
+				local defs = { DecompileJobless = false, scriptcache = true }
+				for key, def in defs do
+					local value = opts[key]
+					for name, item in opts do
+						if type(name) == "string" and name ~= key and name:lower() == key:lower() then
+							if value == nil then value = item end
+							opts[name] = nil
+						end
+					end
+					if value == nil then
+						value = def
+					elseif type(value) == "string" then
+						local text = value:lower():match("^%s*(.-)%s*$")
+						value = text == "true" or text == "on" or text == "1"
+					elseif type(value) == "number" then
+						value = value ~= 0
+					end
+					opts[key] = value == true
 				end
 			end
 
@@ -1841,17 +1887,25 @@ Main = (function()
 				error("No unused filename was found for "..path, 0)
 			end
 
+			local saving = false
 			local function wrappedsaveinstance(obj, filepath, options)
+				if saving then error("SynSaveInstance is already saving", 0) end
 				local finalOptions = {}
 				applySavedSaveInstanceOptions(finalOptions)
-				if type(obj) == "table" and options == nil and filepath == nil then
+				if type(obj) == "table" then
 					if typeof(obj[1]) == "Instance" then
+						for _, item in obj do
+							if typeof(item) ~= "Instance" then error("The selection contains a non-instance value", 0) end
+						end
 						finalOptions.ExtraInstances = obj
 						finalOptions.IsModel = true
 						finalOptions.mode = "custom"
 					else
 						mergeOptions(finalOptions, obj)
 					end
+					if type(filepath) == "table" then mergeOptions(finalOptions, filepath) end
+					if type(filepath) == "string" and filepath ~= "" then finalOptions.FilePath = filepath end
+					mergeOptions(finalOptions, options)
 				elseif typeof(obj) == "Instance" then
 					if type(filepath) == "table" then
 						mergeOptions(finalOptions, filepath)
@@ -1872,16 +1926,26 @@ Main = (function()
 					end
 					mergeOptions(finalOptions, options)
 				end
+				if type(obj) == "table" and typeof(obj[1]) == "Instance" then
+					finalOptions.Object = nil
+					finalOptions.IsModel = true
+					finalOptions.mode = "custom"
+				end
+				if finalOptions.SafeMode == nil then finalOptions.SafeMode = false end
+				if finalOptions.KillAllScripts == nil then finalOptions.KillAllScripts = false end
 				normalizeSaveInstanceOptions(finalOptions)
+				fixFlags(finalOptions)
 				avoidSaveOverwrite(finalOptions)
-				local clientState = captureClientState()
-				local saveFunction = getSynSaveInstance()
-				local ok, result = pcall(saveFunction, finalOptions)
-				restoreClientState(clientState)
-				task.defer(restoreClientState, clientState)
-				task.delay(1, restoreClientState, clientState)
+				saving = true
+				local state = captureClientState()
+				local ok, result = pcall(function()
+					return getSynSaveInstance()(finalOptions)
+				end)
+				saving = false
+				restoreClientState(state)
 				if not ok then error(result, 0) end
-				return result
+				if result ~= true then error("Saving stopped before completion. Check F9 for the save error.", 0) end
+				return true
 			end
 
 			if type(cacheHost) == "table" then

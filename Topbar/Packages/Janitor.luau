@@ -1,33 +1,4 @@
-local __lt = (function()
-	local globalEnv = (getgenv and getgenv()) or _G or {}
-	local sharedEnv = rawget(_G, "shared")
-	local cacheHost = type(sharedEnv) == "table" and sharedEnv or (type(globalEnv) == "table" and globalEnv or nil)
-	if cacheHost then
-		local cached = rawget(cacheHost, "__lt_service_resolver")
-		if type(cached) == "table" then
-			return cached
-		end
-	end
-	local loader = loadstring or load
-	if type(loader) ~= "function" then
-		error("Service resolver loader unavailable")
-	end
-	local resolver =
-		loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
-	if type(resolver) ~= "function" then
-		error("Service resolver failed to compile")
-	end
-	local loaded = resolver()
-	if type(loaded) ~= "table" then
-		error("Service resolver failed to load")
-	end
-	if cacheHost then
-		cacheHost.__lt_service_resolver = loaded
-	end
-	return loaded
-end)()
-
-local RunService = __lt.gs("RunService")
+local RunService = __lt.cs("RunService", cloneref)
 local Heartbeat = RunService.Heartbeat
 local function getPromiseReference()
 	return false
@@ -48,23 +19,23 @@ local NOT_A_PROMISE = "Invalid argument #1 to 'Janitor:AddPromise' (Promise expe
 
 local Janitor = {
 	IGNORE_MEMORY_DEBUG = true,
-	ClassName = "Janitor",
+	ClassName = "Janitor";
 	__index = {
-		CurrentlyCleaning = true,
-		[IndicesReference] = nil,
-	},
+		CurrentlyCleaning = true;
+		[IndicesReference] = nil;
+	};
 }
 
 local TypeDefaults = {
-	["function"] = true,
-	["Promise"] = "cancel",
-	RBXScriptConnection = "Disconnect",
+	["function"] = true;
+	["Promise"] = "cancel";
+	RBXScriptConnection = "Disconnect";
 }
 
 function Janitor.new()
 	return setmetatable({
-		CurrentlyCleaning = false,
-		[IndicesReference] = nil,
+		CurrentlyCleaning = false;
+		[IndicesReference] = nil;
 	}, Janitor)
 end
 
@@ -90,26 +61,18 @@ function Janitor.__index:Add(Object, MethodName, Index)
 	local objectType = typeof(Object)
 	if objectType == "table" and string.match(tostring(Object), "Promise") then
 		objectType = "Promise"
+
 	end
 	MethodName = MethodName or TypeDefaults[objectType] or "Destroy"
 	if type(Object) ~= "function" and not Object[MethodName] then
-		warn(
-			string.format(
-				METHOD_NOT_FOUND_ERROR,
-				tostring(Object),
-				tostring(MethodName),
-				debug.traceback(nil :: any, 2)
-			)
-		)
+		warn(string.format(METHOD_NOT_FOUND_ERROR, tostring(Object), tostring(MethodName), debug.traceback(nil, 2)))
 	end
 
 	local OriginalTraceback = debug.traceback("")
-	self[Object] = { MethodName, OriginalTraceback }
+	self[Object] = {MethodName, OriginalTraceback}
 	return Object
 end
 Janitor.__index.Give = Janitor.__index.Add
-Janitor.__index.add = Janitor.__index.Add
-Janitor.__index.give = Janitor.__index.Add
 
 function Janitor.__index:AddPromise(PromiseObject)
 	local Promise = getPromiseReference()
@@ -119,19 +82,15 @@ function Janitor.__index:AddPromise(PromiseObject)
 		end
 		if PromiseObject:getStatus() == Promise.Status.Started then
 			local Id = newproxy(false)
-			local NewPromise = self:Add(
-				Promise.new(function(Resolve, _, OnCancel)
-					if OnCancel(function()
+			local NewPromise = self:Add(Promise.new(function(Resolve, _, OnCancel)
+				if OnCancel(function()
 						PromiseObject:cancel()
 					end) then
-						return
-					end
+					return
+				end
 
-					Resolve(PromiseObject)
-				end),
-				"cancel",
-				Id
-			)
+				Resolve(PromiseObject)
+			end), "cancel", Id)
 
 			NewPromise:finallyCall(self.Remove, self, Id)
 			return NewPromise
@@ -143,8 +102,6 @@ function Janitor.__index:AddPromise(PromiseObject)
 	end
 end
 Janitor.__index.GivePromise = Janitor.__index.AddPromise
-Janitor.__index.addPromise = Janitor.__index.AddPromise
-Janitor.__index.givePromise = Janitor.__index.AddPromise
 
 function Janitor.__index:AddObject(Object)
 	local Id = newproxy(false)
@@ -163,8 +120,6 @@ function Janitor.__index:AddObject(Object)
 end
 
 Janitor.__index.GiveObject = Janitor.__index.AddObject
-Janitor.__index.addObject = Janitor.__index.AddObject
-Janitor.__index.giveObject = Janitor.__index.AddObject
 
 function Janitor.__index:Remove(Index)
 	local This = self[IndicesReference]
@@ -194,7 +149,6 @@ function Janitor.__index:Remove(Index)
 
 	return self
 end
-Janitor.__index.remove = Janitor.__index.Remove
 
 function Janitor.__index:Get(Index)
 	local This = self[IndicesReference]
@@ -203,12 +157,11 @@ function Janitor.__index:Get(Index)
 	end
 	return nil
 end
-Janitor.__index.get = Janitor.__index.Get
 
 function Janitor.__index:Cleanup()
 	if not self.CurrentlyCleaning then
 		self.CurrentlyCleaning = nil
-		for Object, ObjectDetail in next, self do
+		for Object, ObjectDetail in self do
 			if Object == IndicesReference then
 				continue
 			end
@@ -224,15 +177,7 @@ function Janitor.__index:Cleanup()
 			local function warnUser(warning)
 				local cleanupLine = debug.traceback("", 3)
 				local addedLine = OriginalTraceback
-				warn(
-					"-------- Janitor Error --------"
-						.. "\n"
-						.. tostring(warning)
-						.. "\n"
-						.. cleanupLine
-						.. ""
-						.. addedLine
-				)
+				warn("-------- Janitor Error --------".."\n"..tostring(warning).."\n"..cleanupLine..""..addedLine)
 			end
 			if MethodName == true then
 				local success, warning = pcall(Object)
@@ -255,7 +200,7 @@ function Janitor.__index:Cleanup()
 
 		local This = self[IndicesReference]
 		if This then
-			for Index in next, This do
+			for Index in This do
 				This[Index] = nil
 			end
 
@@ -267,16 +212,15 @@ function Janitor.__index:Cleanup()
 end
 
 Janitor.__index.Clean = Janitor.__index.Cleanup
-Janitor.__index.clean = Janitor.__index.Cleanup
 
 function Janitor.__index:Destroy()
 	self:Cleanup()
+
 end
-Janitor.__index.destroy = Janitor.__index.Destroy
 
 Janitor.__call = Janitor.__index.Cleanup
 
-local Disconnect = { Connected = true }
+local Disconnect = {Connected = true}
 Disconnect.__index = Disconnect
 function Disconnect:Disconnect()
 	if self.Connected then
@@ -334,14 +278,14 @@ end
 
 function Janitor.__index:LinkToInstances(...)
 	local ManualCleanup = Janitor.new()
-	for _, Object in ipairs({ ... }) do
+	for _, Object in {...} do
 		ManualCleanup:Add(self:LinkToInstance(Object, true), "Disconnect")
 	end
 
 	return ManualCleanup
 end
 
-for FunctionName, Function in next, Janitor.__index do
+for FunctionName, Function in table.clone(Janitor.__index) do
 	local NewFunctionName = string.sub(string.lower(FunctionName), 1, 1) .. string.sub(FunctionName, 2)
 	Janitor.__index[NewFunctionName] = Function
 end

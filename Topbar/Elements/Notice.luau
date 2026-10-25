@@ -1,33 +1,5 @@
-local __lt = (function()
-	local globalEnv = (getgenv and getgenv()) or _G or {}
-	local sharedEnv = rawget(_G, "shared")
-	local cacheHost = type(sharedEnv) == "table" and sharedEnv or (type(globalEnv) == "table" and globalEnv or nil)
-	if cacheHost then
-		local cached = rawget(cacheHost, "__lt_service_resolver")
-		if type(cached) == "table" then
-			return cached
-		end
-	end
-	local loader = loadstring or load
-	if type(loader) ~= "function" then
-		error("Service resolver loader unavailable")
-	end
-	local resolver =
-		loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
-	if type(resolver) ~= "function" then
-		error("Service resolver failed to compile")
-	end
-	local loaded = resolver()
-	if type(loaded) ~= "table" then
-		error("Service resolver failed to load")
-	end
-	if cacheHost then
-		cacheHost.__lt_service_resolver = loaded
-	end
-	return loaded
-end)()
-
 return function(icon, Icon)
+
 	local notice = Instance.new("Frame")
 	notice.Name = "Notice"
 	notice.ZIndex = 25
@@ -55,11 +27,10 @@ return function(icon, Icon)
 	noticeLabel.BackgroundTransparency = 1
 	noticeLabel.Position = UDim2.new(0.5, 0, 0.515, 0)
 	noticeLabel.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-	noticeLabel.FontSize = Enum.FontSize.Size14
+	noticeLabel.TextSize = 14
 	noticeLabel.TextColor3 = Color3.fromRGB(0, 0, 0)
 	noticeLabel.Text = "1"
 	noticeLabel.TextWrapped = true
-	noticeLabel.TextWrap = true
 	noticeLabel.Font = Enum.Font.Arial
 	noticeLabel.Parent = notice
 
@@ -68,14 +39,16 @@ return function(icon, Icon)
 	local Janitor = Import(packages.Janitor)
 	local Signal = Import(packages.GoodSignal)
 	local Utility = Import(iconModule.Utility)
-	icon.janitor:add(icon.noticeChanged:Connect(function(totalNotices)
+	icon.noticeChanged:Connect(function(totalNotices)
+
 		if not totalNotices then
 			return
 		end
 		local exceeded99 = totalNotices > 99
-		local noticeDisplay = (exceeded99 and "99+") or totalNotices
+		local customLabel = icon.noticeLabelText
+		local noticeDisplay = customLabel or (exceeded99 and "99+") or totalNotices
 		noticeLabel.Text = noticeDisplay
-		if exceeded99 then
+		if exceeded99 and not customLabel then
 			noticeLabel.TextSize = 11
 		end
 
@@ -91,8 +64,10 @@ return function(icon, Icon)
 			enabled = false
 		end
 		Utility.setVisible(notice, enabled, "NoticeHandler")
-	end))
-	icon.janitor:add(icon.noticeStarted:Connect(function(customClearSignal, noticeId)
+
+	end)
+	icon.noticeStarted:Connect(function(customClearSignal, noticeId)
+
 		if not customClearSignal then
 			customClearSignal = icon.deselected
 		end
@@ -101,9 +76,7 @@ return function(icon, Icon)
 			parentIcon:notify(customClearSignal)
 		end
 
-		noticeId = noticeId or Utility.generateUID()
-		local noticeJanitorId = "Notice-" .. tostring(noticeId)
-		local noticeJanitor = icon.janitor:add(Janitor.new(), "destroy", noticeJanitorId)
+		local noticeJanitor = icon.janitor:add(Janitor.new())
 		local noticeComplete = noticeJanitor:add(Signal.new())
 		noticeJanitor:add(icon.endNotices:Connect(function()
 			noticeComplete:Fire()
@@ -111,6 +84,7 @@ return function(icon, Icon)
 		noticeJanitor:add(customClearSignal:Connect(function()
 			noticeComplete:Fire()
 		end))
+		noticeId = noticeId or Utility.generateUID()
 		icon.notices[noticeId] = {
 			completeSignal = noticeComplete,
 			clearNoticeEvent = customClearSignal,
@@ -122,12 +96,12 @@ return function(icon, Icon)
 		icon.totalNotices += 1
 		updateNotice()
 		noticeComplete:Once(function()
-			icon.janitor:remove(noticeJanitorId)
+			noticeJanitor:destroy()
 			icon.totalNotices -= 1
 			icon.notices[noticeId] = nil
 			updateNotice()
 		end)
-	end))
+	end)
 
 	notice:SetAttribute("ClipToJoinedParent", true)
 	icon:clipOutside(notice)

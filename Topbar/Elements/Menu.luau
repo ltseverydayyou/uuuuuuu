@@ -1,33 +1,5 @@
-local __lt = (function()
-	local globalEnv = (getgenv and getgenv()) or _G or {}
-	local sharedEnv = rawget(_G, "shared")
-	local cacheHost = type(sharedEnv) == "table" and sharedEnv or (type(globalEnv) == "table" and globalEnv or nil)
-	if cacheHost then
-		local cached = rawget(cacheHost, "__lt_service_resolver")
-		if type(cached) == "table" then
-			return cached
-		end
-	end
-	local loader = loadstring or load
-	if type(loader) ~= "function" then
-		error("Service resolver loader unavailable")
-	end
-	local resolver =
-		loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
-	if type(resolver) ~= "function" then
-		error("Service resolver failed to compile")
-	end
-	local loaded = resolver()
-	if type(loaded) ~= "table" then
-		error("Service resolver failed to load")
-	end
-	if cacheHost then
-		cacheHost.__lt_service_resolver = loaded
-	end
-	return loaded
-end)()
-
 return function(icon)
+
 	local menu = Instance.new("ScrollingFrame")
 	menu.Name = "Menu"
 	menu.BackgroundTransparency = 1
@@ -65,6 +37,7 @@ return function(icon)
 	local hasStartedMenu = false
 	local Themes = Import(script.Parent.Parent.Features.Themes)
 	local function totalChildrenChanged()
+
 		local menuJanitor = icon.menuJanitor
 		local totalIcons = #icon.menuIcons
 		if hasStartedMenu then
@@ -83,7 +56,7 @@ return function(icon)
 		end))
 
 		local _, modificationUID = icon:modifyTheme({
-			{ "Menu", "Active", true },
+			{"Menu", "Active", true},
 		})
 		task.defer(function()
 			menuJanitor:add(function()
@@ -110,13 +83,13 @@ return function(icon)
 			local fontLink = "rbxasset://fonts/families/FredokaOne.json"
 			local fontFace = Font.new(fontLink, Enum.FontWeight.Light, Enum.FontStyle.Normal)
 			icon:removeModificationWith("IconLabel", "Text", "Viewing")
-			icon:removeModificationWith("IconLabel", "Image", "Viewing")
+			icon:removeModificationWith("IconImage", "Image", "Viewing")
 			icon:modifyTheme({
-				{ "IconLabel", "FontFace", fontFace, "Selected" },
-				{ "IconLabel", "Text", "X", "Selected" },
-				{ "IconLabel", "TextSize", 20, "Selected" },
-				{ "IconLabel", "TextStrokeTransparency", 0.8, "Selected" },
-				{ "IconImage", "Image", "", "Selected" },
+				{"IconLabel", "FontFace", fontFace, "Selected"},
+				{"IconLabel", "Text", "X", "Selected"},
+				{"IconLabel", "TextSize", 20, "Selected"},
+				{"IconLabel", "TextStrokeTransparency", 0.8, "Selected"},
+				{"IconImage", "Image", "", "Selected"},
 			})
 		end
 
@@ -129,27 +102,27 @@ return function(icon)
 				spotIndex = 99999
 				gapIndex = 99998
 			end
-			icon:modifyTheme({ "IconSpot", "LayoutOrder", spotIndex })
+			icon:modifyTheme({"IconSpot", "LayoutOrder", spotIndex})
 			menuGap.LayoutOrder = gapIndex
 		end
 		menuJanitor:add(icon.alignmentChanged:Connect(updateAlignent))
 		updateAlignent()
 
-		menuJanitor:add(menu:GetAttributeChangedSignal("MenuCanvasWidth"):Connect(function()
+		menu:GetAttributeChangedSignal("MenuCanvasWidth"):Connect(function()
 			local canvasWidth = menu:GetAttribute("MenuCanvasWidth")
 			local canvasY = menu.CanvasSize.Y
 			menu.CanvasSize = UDim2.new(0, canvasWidth, canvasY.Scale, canvasY.Offset)
-		end))
+		end)
 		menuJanitor:add(icon.updateMenu:Connect(function()
 			local maxIcons = menu:GetAttribute("MaxIcons")
 			if not maxIcons then
 				return
 			end
 			local orderedInstances = {}
-			for _, child in pairs(menu:GetChildren()) do
+			for _, child in menu:GetChildren() do
 				local widgetUID = child:GetAttribute("WidgetUID")
 				if widgetUID and child.Visible then
-					table.insert(orderedInstances, { child, child.AbsolutePosition.X })
+					table.insert(orderedInstances, {child, child.AbsolutePosition.X})
 				end
 			end
 			table.sort(orderedInstances, function(groupA, groupB)
@@ -179,23 +152,20 @@ return function(icon)
 		startMenuUpdate()
 	end
 
-	icon.janitor:add(icon.menuChildAdded:Connect(totalChildrenChanged))
-	icon.janitor:add(icon.menuSet:Connect(function(arrayOfIcons)
-		for i, otherIconUID in pairs(icon.menuIcons) do
+	icon.menuChildAdded:Connect(totalChildrenChanged)
+	icon.menuSet:Connect(function(arrayOfIcons)
+
+		for i, otherIconUID in icon.menuIcons do
 			local otherIcon = Icon.getIconByUID(otherIconUID)
-			if otherIcon then
-				otherIcon:destroy()
-			end
+			otherIcon:destroy()
 		end
 
 		if type(arrayOfIcons) == "table" then
-			for i, otherIcon in pairs(arrayOfIcons) do
-				if otherIcon then
-					otherIcon:joinMenu(icon)
-				end
+			for i, otherIcon in arrayOfIcons do
+				otherIcon:joinMenu(icon)
 			end
 		end
-	end))
+	end)
 
 	return menu
 end

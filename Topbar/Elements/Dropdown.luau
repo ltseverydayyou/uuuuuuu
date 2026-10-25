@@ -1,37 +1,10 @@
-local __lt = (function()
-	local globalEnv = (getgenv and getgenv()) or _G or {}
-	local sharedEnv = rawget(_G, "shared")
-	local cacheHost = type(sharedEnv) == "table" and sharedEnv or (type(globalEnv) == "table" and globalEnv or nil)
-	if cacheHost then
-		local cached = rawget(cacheHost, "__lt_service_resolver")
-		if type(cached) == "table" then
-			return cached
-		end
-	end
-	local loader = loadstring or load
-	if type(loader) ~= "function" then
-		error("Service resolver loader unavailable")
-	end
-	local resolver =
-		loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
-	if type(resolver) ~= "function" then
-		error("Service resolver failed to compile")
-	end
-	local loaded = resolver()
-	if type(loaded) ~= "table" then
-		error("Service resolver failed to load")
-	end
-	if cacheHost then
-		cacheHost.__lt_service_resolver = loaded
-	end
-	return loaded
-end)()
-
-local TweenService = __lt.gs("TweenService")
-local RunService = __lt.gs("RunService")
+local TweenService = __lt.cs("TweenService", cloneref)
+local RunService = __lt.cs("RunService", cloneref)
 local Themes = Import(script.Parent.Parent.Features.Themes)
+local Utility = Import(script.Parent.Parent.Utility)
 local PADDING = 0
 return function(icon)
+
 	local dropdown = Instance.new("Frame")
 	dropdown.Name = "Dropdown"
 	dropdown.AutomaticSize = Enum.AutomaticSize.X
@@ -43,7 +16,7 @@ return function(icon)
 	dropdown.ClipsDescendants = true
 	dropdown.Parent = icon.widget
 
-	local GuiService = __lt.gs("GuiService")
+	local GuiService = __lt.cs("GuiService", cloneref)
 	icon:setBehaviour("Dropdown", "BackgroundTransparency", function(value)
 		local preference = GuiService.PreferredTransparency
 		local newValue = value * preference
@@ -58,7 +31,7 @@ return function(icon)
 
 	local UICorner = Instance.new("UICorner")
 	UICorner.Name = "DropdownCorner"
-	UICorner.CornerRadius = UDim.new(0, 10)
+	UICorner.CornerRadius = UDim.new(0, 8)
 	UICorner.Parent = dropdown
 
 	local dropdownScroller = Instance.new("ScrollingFrame")
@@ -105,71 +78,73 @@ return function(icon)
 
 	local dropdownJanitor = icon.dropdownJanitor
 	local Icon = Import(icon.iconModule)
-	dropdownJanitor:add(icon.dropdownChildAdded:Connect(function(childIcon)
-		local _, modificationUID = childIcon:modifyTheme({
-			{ "Widget", "BorderSize", 0 },
-			{ "IconCorners", "CornerRadius", UDim.new(0, 10) },
-			{ "Widget", "MinimumWidth", 190 },
-			{ "Widget", "MinimumHeight", 58 },
-			{ "IconLabel", "TextSize", 20 },
-			{ "IconOverlay", "Size", UDim2.new(1, 0, 1, 0) },
-			{ "PaddingLeft", "Size", UDim2.fromOffset(25, 0) },
-			{ "Notice", "Position", UDim2.new(1, -24, 0, 5) },
-			{ "ContentsList", "HorizontalAlignment", Enum.HorizontalAlignment.Left },
-			{ "Selection", "Size", UDim2.new(1, -PADDING, 1, -PADDING) },
-			{ "Selection", "Position", UDim2.new(0, PADDING / 2, 0, PADDING / 2) },
-		})
+	icon.dropdownChildAdded:Connect(function(childIcon)
+		local modifications = {
+			{"Widget", "BorderSize", 0},
+			{"IconCorners", "CornerRadius", UDim.new(0, 8)},
+			{"Widget", "MinimumWidth", 192},
+			{"Widget", "MinimumHeight", 56},
+			{"IconLabel", "TextSize", 20},
+			{"IconOverlay", "Size", UDim2.new(1, 0, 1, 0)},
+			{"PaddingLeft", "Size", UDim2.fromOffset(15, 0)},
+			{"PaddingCenter", "Size", UDim2.fromOffset(12, 0)},
+			{"Notice", "Position", UDim2.new(1, -24, 0, 5)},
+			{"ContentsList", "HorizontalAlignment", Enum.HorizontalAlignment.Left},
+			{"Selection", "Size", UDim2.new(1, -PADDING, 1, -PADDING)},
+			{"Selection", "Position", UDim2.new(0, PADDING/2, 0, PADDING/2)},
+		}
+
+		local imageScale = Themes.getThemeValue(childIcon:getStateGroup("Deselected"), "IconImageScale", "Value")
+		if imageScale == nil or imageScale == 0.5 then
+			table.insert(modifications, {"IconImageScale", "Value", 0.45})
+		end
+		local _, modificationUID = childIcon:modifyTheme(modifications)
 		task.defer(function()
 			childIcon.joinJanitor:add(function()
 				childIcon:removeModification(modificationUID)
 			end)
 		end)
-	end))
-	dropdownJanitor:add(icon.dropdownSet:Connect(function(arrayOfIcons)
-		for i, otherIconUID in pairs(icon.dropdownIcons) do
+	end)
+	icon.dropdownSet:Connect(function(arrayOfIcons)
+		for i, otherIconUID in icon.dropdownIcons do
 			local otherIcon = Icon.getIconByUID(otherIconUID)
-			if otherIcon then
-				otherIcon:destroy()
-			end
+			otherIcon:destroy()
 		end
 		if type(arrayOfIcons) == "table" then
-			for i, otherIcon in pairs(arrayOfIcons) do
-				if otherIcon then
-					otherIcon:joinDropdown(icon)
-				end
+			for i, otherIcon in arrayOfIcons do
+				otherIcon:joinDropdown(icon)
 			end
 		end
-	end))
+	end)
 
 	local function updateMaxIcons()
+
 		local maxIcons = dropdown:GetAttribute("MaxIcons")
-		if not maxIcons then
-			return 0
-		end
+		if not maxIcons then return 0 end
 		local children = {}
-		for _, child in pairs(dropdownScroller:GetChildren()) do
+		for _, child in dropdownScroller:GetChildren() do
 			if child:IsA("GuiObject") and child.Visible then
 				table.insert(children, child)
 			end
 		end
 
-		table.sort(children, function(a, b)
-			return a.AbsolutePosition.Y < b.AbsolutePosition.Y
-		end)
+		table.sort(children, function(a, b) return a.AbsolutePosition.Y < b.AbsolutePosition.Y end)
 		local totalHeight = 0
+		local countedRows = 0
 		local maxIconsRoundedUp = math.ceil(maxIcons)
 		for i = 1, maxIconsRoundedUp do
 			local child = children[i]
-			if not child then
-				break
-			end
+			if not child then break end
 			local height = child.AbsoluteSize.Y
 			local isReduced = i == maxIconsRoundedUp and maxIconsRoundedUp ~= maxIcons
 			if isReduced then
 				height *= (maxIcons - maxIconsRoundedUp + 1)
 			end
 			totalHeight += height
+			countedRows += 1
 		end
+
+		totalHeight += dropdownList.Padding.Offset * math.max(countedRows - 1, 0)
 		totalHeight += dropdownPadding.PaddingTop.Offset + dropdownPadding.PaddingBottom.Offset
 		return totalHeight
 	end
@@ -183,13 +158,17 @@ return function(icon)
 		if currentSpeedMultiplier and currentSpeedMultiplier == speedMultiplier and currentTweenInfo then
 			return currentTweenInfo
 		end
-		local newTweenInfo =
-			TweenInfo.new(TweenDuration.Value * speedMultiplier, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out)
+		local newTweenInfo = TweenInfo.new(
+			TweenDuration.Value * speedMultiplier,
+			Enum.EasingStyle.Exponential,
+			Enum.EasingDirection.Out
+		)
 		currentTweenInfo = newTweenInfo
 		currentSpeedMultiplier = speedMultiplier
 		return newTweenInfo
 	end
 	local function updateVisibility()
+
 		local tweenInfo = getTweenInfo()
 
 		if openTween then
@@ -207,18 +186,16 @@ return function(icon)
 			dropdown.BackgroundTransparency = 0
 			dropdown.Size = UDim2.new(0, dropdown.Size.X.Offset, 0, 0)
 
-			openTween =
-				TweenService:Create(dropdown, tweenInfo, { Size = UDim2.new(0, dropdown.Size.X.Offset, 0, height) })
+			openTween = TweenService:Create(dropdown, Utility.getTweenInfo(tweenInfo), {Size = UDim2.new(0, dropdown.Size.X.Offset, 0, height)})
 			openTween:Play()
-			openTween.Completed:Once(function()
+			openTween.Completed:Connect(function()
 				openTween = nil
 			end)
 		else
 			local closeTweenInfo = TweenInfo.new(0)
-			closeTween =
-				TweenService:Create(dropdown, closeTweenInfo, { Size = UDim2.new(0, dropdown.Size.X.Offset, 0, 0) })
+			closeTween = TweenService:Create(dropdown, closeTweenInfo, {Size = UDim2.new(0, dropdown.Size.X.Offset, 0, 0)})
 			closeTween:Play()
-			closeTween.Completed:Once(function()
+			closeTween.Completed:Connect(function()
 				closeTween = nil
 			end)
 		end
@@ -229,9 +206,7 @@ return function(icon)
 
 	local function updateChildSize()
 		local tweenInfo = getTweenInfo()
-		if not icon.isSelected then
-			return
-		end
+		if not icon.isSelected then return end
 		if openTween then
 			openTween:Cancel()
 			openTween = nil
@@ -245,21 +220,21 @@ return function(icon)
 
 		local height = updateMaxIcons()
 
-		openTween = TweenService:Create(dropdown, tweenInfo, { Size = UDim2.new(0, dropdown.Size.X.Offset, 0, height) })
+		openTween = TweenService:Create(dropdown, Utility.getTweenInfo(tweenInfo), {Size = UDim2.new(0, dropdown.Size.X.Offset, 0, height)})
 		openTween:Play()
-		openTween.Completed:Once(function()
+		openTween.Completed:Connect(function()
 			openTween = nil
 		end)
 	end
+
+	dropdownJanitor:add(icon.toggled:Connect(updateVisibility))
 
 	local updateCount = 0
 	local isUpdating = false
 
 	local function updateMaxIconsListener()
 		updateCount += 1
-		if isUpdating then
-			return
-		end
+		if isUpdating then return end
 		local myUpdateCount = updateCount
 		isUpdating = true
 		task.defer(function()
@@ -269,28 +244,23 @@ return function(icon)
 			end
 		end)
 		local maxIcons = dropdown:GetAttribute("MaxIcons")
-		if not maxIcons then
-			return
-		end
+		if not maxIcons then return end
 
 		local orderedInstances = {}
-		for _, child in pairs(dropdownScroller:GetChildren()) do
+		for _, child in dropdownScroller:GetChildren() do
 			if child:IsA("GuiObject") and child.Visible then
-				table.insert(orderedInstances, { child, child.AbsolutePosition.Y })
+				table.insert(orderedInstances, {child, child.AbsolutePosition.Y})
 			end
 		end
-		table.sort(orderedInstances, function(a, b)
-			return a[2] < b[2]
-		end)
+		table.sort(orderedInstances, function(a, b) return a[2] < b[2] end)
 
 		local totalHeight = 0
+		local countedRows = 0
 		local hasSetNextSelection = false
 		local maxIconsRoundedUp = math.ceil(maxIcons)
 		for i = 1, maxIconsRoundedUp do
 			local group = orderedInstances[i]
-			if not group then
-				break
-			end
+			if not group then break end
 			local child = group[1]
 			local height = child.AbsoluteSize.Y
 			local isReduced = i == maxIconsRoundedUp and maxIconsRoundedUp ~= maxIcons
@@ -298,6 +268,7 @@ return function(icon)
 				height = height * (maxIcons - maxIconsRoundedUp + 1)
 			end
 			totalHeight += height
+			countedRows += 1
 			if isReduced then
 				continue
 			end
@@ -312,61 +283,38 @@ return function(icon)
 				childIcon:getInstance("ClickRegion").NextSelectionUp = nextSelection
 			end
 		end
+		totalHeight += dropdownList.Padding.Offset * math.max(countedRows - 1, 0)
 		totalHeight += dropdownPadding.PaddingTop.Offset + dropdownPadding.PaddingBottom.Offset
 
 		dropdownScroller.Size = UDim2.fromOffset(0, totalHeight)
+
 	end
 
 	dropdownJanitor:add(dropdownScroller:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(updateMaxIconsListener))
 	dropdownJanitor:add(dropdownScroller.ChildAdded:Connect(updateMaxIconsListener))
+	dropdownJanitor:add(dropdownScroller.ChildRemoved:Connect(updateChildSize))
+	dropdownJanitor:add(dropdownScroller.ChildRemoved:Connect(updateMaxIconsListener))
 	dropdownJanitor:add(dropdown:GetAttributeChangedSignal("MaxIcons"):Connect(updateMaxIconsListener))
 	dropdownJanitor:add(dropdown:GetAttributeChangedSignal("MaxIcons"):Connect(updateChildSize))
 	dropdownJanitor:add(icon.childThemeModified:Connect(updateMaxIconsListener))
 	updateMaxIconsListener()
 
-	local childConnections = {}
-	local function disconnectVisibilityListeners(child)
-		local connections = childConnections[child]
-		if not connections then
-			return
-		end
-		for _, connection in pairs(connections) do
-			connection:Disconnect()
-		end
-		childConnections[child] = nil
-	end
-
 	local function connectVisibilityListeners(child)
-		if child:IsA("GuiObject") and not childConnections[child] then
-			childConnections[child] = {
-				child:GetPropertyChangedSignal("Visible"):Connect(updateChildSize),
-				child:GetPropertyChangedSignal("Size"):Connect(updateChildSize),
-			}
+		if child:IsA("GuiObject") then
+			child:GetPropertyChangedSignal("Visible"):Connect(updateChildSize)
+			child:GetPropertyChangedSignal("Size"):Connect(updateChildSize)
 		end
 	end
-	dropdownJanitor:add(function()
-		for _, connections in pairs(childConnections) do
-			for _, connection in pairs(connections) do
-				connection:Disconnect()
-			end
-		end
-		table.clear(childConnections)
-	end)
 
-	for _, child in pairs(dropdownScroller:GetChildren()) do
+	for _, child in dropdownScroller:GetChildren() do
 		connectVisibilityListeners(child)
 	end
 
-	dropdownJanitor:add(dropdownScroller.ChildRemoved:Connect(function(child)
-		disconnectVisibilityListeners(child)
-		updateChildSize()
-		updateMaxIconsListener()
-	end))
-	dropdownJanitor:add(dropdownScroller.ChildAdded:Connect(function(child)
+	dropdownScroller.ChildAdded:Connect(function(child)
 		RunService.Heartbeat:Wait()
 		connectVisibilityListeners(child)
 		updateChildSize()
-	end))
+	end)
 
 	dropdown.Visible = false
 

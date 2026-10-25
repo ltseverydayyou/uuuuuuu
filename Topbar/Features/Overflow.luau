@@ -1,54 +1,30 @@
-local __lt = (function()
-	local globalEnv = (getgenv and getgenv()) or _G or {}
-	local sharedEnv = rawget(_G, "shared")
-	local cacheHost = type(sharedEnv) == "table" and sharedEnv or (type(globalEnv) == "table" and globalEnv or nil)
-	if cacheHost then
-		local cached = rawget(cacheHost, "__lt_service_resolver")
-		if type(cached) == "table" then
-			return cached
-		end
-	end
-	local loader = loadstring or load
-	if type(loader) ~= "function" then
-		error("Service resolver loader unavailable")
-	end
-	local resolver =
-		loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
-	if type(resolver) ~= "function" then
-		error("Service resolver failed to compile")
-	end
-	local loaded = resolver()
-	if type(loaded) ~= "table" then
-		error("Service resolver failed to load")
-	end
-	if cacheHost then
-		cacheHost.__lt_service_resolver = loaded
-	end
-	return loaded
-end)()
-
 local Overflow = {}
 local holders = {}
 local orderedAvailableIcons = {}
 local iconsDict
-local currentCamera = workspace.CurrentCamera
+local world = __lt.cs("Workspace", cloneref)
 local overflowIcons = {}
 local overflowIconUIDs = {}
 local Utility = Import(script.Parent.Parent.Utility)
-local Janitor = Import(script.Parent.Parent.Packages.Janitor)
 local beginCheckingCenterIcons = false
 local beganSecondaryCenterCheck = false
-local startJanitor = nil
-local startToken = 0
 local Icon
+local runId = 0
+local startJan
+local Janitor = Import(script.Parent.Parent.Packages.Janitor)
+
+function Overflow.stop()
+	runId += 1
+	if startJan then
+		startJan:Destroy()
+		startJan = nil
+	end
+end
 
 function Overflow.start(incomingIcon)
-	startToken += 1
-	local token = startToken
-	if startJanitor then
-		startJanitor:Destroy()
-	end
-	startJanitor = Janitor.new()
+	Overflow.stop()
+	startJan = Janitor.new()
+	local token = runId
 	holders = {}
 	orderedAvailableIcons = {}
 	overflowIcons = {}
@@ -58,11 +34,11 @@ function Overflow.start(incomingIcon)
 	Icon = incomingIcon
 	iconsDict = Icon.iconsDictionary
 	local primaryScreenGui
-	for _, screenGui in pairs(Icon.container) do
-		if primaryScreenGui == nil and screenGui.Name == "TopbarStandard" then
+	for _, screenGui in Icon.container do
+		if primaryScreenGui == nil and screenGui.ScreenInsets == Enum.ScreenInsets.TopbarSafeInsets then
 			primaryScreenGui = screenGui
 		end
-		for _, holder in pairs(screenGui.Holders:GetChildren()) do
+		for _, holder in screenGui.Holders:GetChildren() do
 			if holder:GetAttribute("IsAHolder") then
 				holders[holder.Name] = holder
 			end
@@ -71,7 +47,7 @@ function Overflow.start(incomingIcon)
 
 	local beginOverflow = false
 	local updateBoundaries = Utility.createStagger(0.1, function(ignoreAvailable)
-		if not beginOverflow then
+		if token ~= runId or Icon._dead or not beginOverflow then
 			return
 		end
 		if not ignoreAvailable then
@@ -81,34 +57,45 @@ function Overflow.start(incomingIcon)
 		Overflow.updateBoundary("Right")
 	end)
 	task.delay(0.5, function()
-		if token ~= startToken then
-			return
-		end
+		if token ~= runId or Icon._dead then return end
 		beginOverflow = true
 		updateBoundaries()
 	end)
 	task.delay(2, function()
-		if token ~= startToken then
-			return
-		end
+		if token ~= runId or Icon._dead then return end
+
 		beginCheckingCenterIcons = true
 		updateBoundaries()
 	end)
-	startJanitor:add(Icon.iconAdded:Connect(updateBoundaries))
-	startJanitor:add(Icon.iconRemoved:Connect(updateBoundaries))
-	startJanitor:add(Icon.iconChanged:Connect(updateBoundaries))
-	startJanitor:add(currentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+	startJan:add(Icon.iconAdded:Connect(updateBoundaries))
+	startJan:add(Icon.iconRemoved:Connect(updateBoundaries))
+	startJan:add(Icon.iconChanged:Connect(updateBoundaries))
+	local camJan = startJan:add(Janitor.new())
+	local function bindCam()
+		camJan:clean()
+		local camera = world.CurrentCamera
+		if camera then
+			camJan:add(camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+				updateBoundaries(true)
+			end))
+		end
 		updateBoundaries(true)
-	end))
+	end
+	startJan:add(world:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCam))
+	bindCam()
+	primaryScreenGui = primaryScreenGui or Icon.container.TopbarStandard
 	if primaryScreenGui then
-		startJanitor:add(primaryScreenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		startJan:add(primaryScreenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 			updateBoundaries(true)
 		end))
-		startJanitor:add(primaryScreenGui.Destroying:Once(function()
-			if token == startToken and startJanitor then
-				startJanitor:Destroy()
-				startJanitor = nil
-			end
+	end
+
+	for _, holder in holders do
+		startJan:add(holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			updateBoundaries(true)
+		end))
+		startJan:add(holder:GetPropertyChangedSignal("AbsolutePosition"):Connect(function()
+			updateBoundaries(true)
 		end))
 	end
 end
@@ -127,9 +114,10 @@ function Overflow.getAvailableIcons(alignment)
 end
 
 function Overflow.updateAvailableIcons(alignment)
+
 	local ourTotal = 0
 	local ourOrderedIcons = {}
-	for _, icon in pairs(iconsDict) do
+	for _, icon in iconsDict do
 		local parentUID = icon.parentIconUID
 		local isDirectlyOnTopbar = not parentUID or overflowIconUIDs[parentUID]
 		local isOverflow = overflowIconUIDs[icon.UID]
@@ -166,9 +154,11 @@ function Overflow.updateAvailableIcons(alignment)
 
 	orderedAvailableIcons[alignment] = ourOrderedIcons
 	return ourOrderedIcons
+
 end
 
 function Overflow.getRealXPositions(alignment, orderedIcons)
+
 	local isLeft = alignment == "Left"
 	local holder = holders[alignment]
 	local holderXPos = holder.AbsolutePosition.X
@@ -196,6 +186,8 @@ function Overflow.getRealXPositions(alignment, orderedIcons)
 end
 
 function Overflow.updateBoundary(alignment)
+	if not Icon or Icon._dead or not startJan then return end
+
 	local holder = holders[alignment]
 	local holderUIList = holder.UIListLayout
 	local holderXPos = holder.AbsolutePosition.X
@@ -206,7 +198,7 @@ function Overflow.updateBoundary(alignment)
 	local ourOrderedIcons = Overflow.updateAvailableIcons(alignment)
 	local boundWidth = 0
 	local ourTotal = 0
-	for _, icon in pairs(ourOrderedIcons) do
+	for _, icon in ourOrderedIcons do
 		boundWidth += Overflow.getWidth(icon) + topbarPadding
 		ourTotal += 1
 	end
@@ -222,7 +214,7 @@ function Overflow.updateBoundary(alignment)
 		local order = (isLeft and -9999999) or 9999999
 		overflowIcon = Icon.new()
 		overflowIcon:setImage(6069276526, "Deselected")
-		overflowIcon:setName("Overflow" .. alignment)
+		overflowIcon:setName("Overflow"..alignment)
 		overflowIcon:setOrder(order)
 		overflowIcon:setAlignment(alignment)
 		overflowIcon:autoDeselect(false)
@@ -240,8 +232,7 @@ function Overflow.updateBoundary(alignment)
 
 	local oppositeAlignment = (alignment == "Left" and "Right") or "Left"
 	local oppositeOrderedIcons = Overflow.updateAvailableIcons(oppositeAlignment)
-	local nearestOppositeIcon = (isLeft and oppositeOrderedIcons[1])
-		or (isRight and oppositeOrderedIcons[#oppositeOrderedIcons])
+	local nearestOppositeIcon = (isLeft and oppositeOrderedIcons[1]) or (isRight and oppositeOrderedIcons[#oppositeOrderedIcons])
 	local oppositeOverflowIcon = overflowIcons[oppositeAlignment]
 	local boundary = (isLeft and holderXPos + holderXSize) or holderXPos
 	if nearestOppositeIcon then
@@ -268,8 +259,7 @@ function Overflow.updateBoundary(alignment)
 			local centralNearestXPos = nearestCenterIcon.widget.AbsolutePosition.X
 			local ourNearestXPos = ourNearestIcon.widget.AbsolutePosition.X
 			local ourNearestXSize = Overflow.getWidth(ourNearestIcon)
-			local centerBoundary = (isLeft and centralNearestXPos - BOUNDARY_GAP)
-				or centralNearestXPos + Overflow.getWidth(nearestCenterIcon) + BOUNDARY_GAP
+			local centerBoundary = (isLeft and centralNearestXPos-BOUNDARY_GAP) or centralNearestXPos + Overflow.getWidth(nearestCenterIcon) + BOUNDARY_GAP
 			local removeBoundary = (isLeft and ourNearestXPos + ourNearestXSize) or ourNearestXPos
 			local hasShifted = false
 			if isLeft then
@@ -313,13 +303,12 @@ function Overflow.updateBoundary(alignment)
 			local oppositeWidget = oppositeOverflowIcon.widget
 			local oppositeXPos = oppositeWidget.AbsolutePosition.X
 			local oppositeXSize = Overflow.getWidth(oppositeOverflowIcon)
-			local oppositeBoundary = (isLeft and oppositeXPos - BOUNDARY_GAP)
-				or oppositeXPos + oppositeXSize + BOUNDARY_GAP
+			local oppositeBoundary = (isLeft and oppositeXPos - BOUNDARY_GAP) or oppositeXPos + oppositeXSize + BOUNDARY_GAP
 			local oppositeMenu = oppositeOverflowIcon:getInstance("Menu")
 			local isDominant = menu.AbsoluteCanvasSize.X >= oppositeMenu.AbsoluteCanvasSize.X
 			if not usingNearestCenter then
-				local halfwayXPos = holderXPos + holderXSize / 2
-				local halfwayBoundary = (isLeft and halfwayXPos - BOUNDARY_GAP / 2) or halfwayXPos + BOUNDARY_GAP / 2
+				local halfwayXPos = holderXPos + holderXSize/2
+				local halfwayBoundary = (isLeft and halfwayXPos - BOUNDARY_GAP/2) or halfwayXPos + BOUNDARY_GAP/2
 				menuBoundary = halfwayBoundary
 				if isDominant then
 					menuBoundary = oppositeBoundary
@@ -364,6 +353,7 @@ function Overflow.updateBoundary(alignment)
 		overflowIcon.overflowAlreadyOpened = true
 		overflowIcon:select()
 	end
+
 end
 
 return Overflow

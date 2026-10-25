@@ -1,33 +1,5 @@
-local __lt = (function()
-	local globalEnv = (getgenv and getgenv()) or _G or {}
-	local sharedEnv = rawget(_G, "shared")
-	local cacheHost = type(sharedEnv) == "table" and sharedEnv or (type(globalEnv) == "table" and globalEnv or nil)
-	if cacheHost then
-		local cached = rawget(cacheHost, "__lt_service_resolver")
-		if type(cached) == "table" then
-			return cached
-		end
-	end
-	local loader = loadstring or load
-	if type(loader) ~= "function" then
-		error("Service resolver loader unavailable")
-	end
-	local resolver =
-		loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
-	if type(resolver) ~= "function" then
-		error("Service resolver failed to compile")
-	end
-	local loaded = resolver()
-	if type(loaded) ~= "table" then
-		error("Service resolver failed to load")
-	end
-	if cacheHost then
-		cacheHost.__lt_service_resolver = loaded
-	end
-	return loaded
-end)()
-
 return function(icon, Icon)
+
 	local widget = icon.widget
 	local contents = icon:getInstance("Contents")
 	local indicator = Instance.new("Frame")
@@ -50,8 +22,8 @@ return function(icon, Icon)
 	indicatorButton.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 	indicatorButton.Parent = indicator
 
-	local GuiService = __lt.gs("GuiService")
-	local GamepadService = __lt.gs("GamepadService")
+	local GuiService = __lt.cs("GuiService", cloneref)
+	local GamepadService = __lt.cs("GamepadService", cloneref)
 	local ourClickRegion = icon:getInstance("ClickRegion")
 	local function selectionChanged()
 		local selectedClickRegion = GuiService.SelectedObject
@@ -82,7 +54,7 @@ return function(icon, Icon)
 	UICorner.CornerRadius = UDim.new(1, 0)
 	UICorner.Parent = indicatorButton
 
-	local UserInputService = __lt.gs("UserInputService")
+	local UserInputService = __lt.cs("UserInputService", cloneref)
 	local function setIndicatorVisible(visibility)
 		if visibility == nil then
 			visibility = indicator.Visible
@@ -91,28 +63,28 @@ return function(icon, Icon)
 			visibility = false
 		end
 		if visibility then
-			icon:modifyTheme({ "PaddingRight", "Size", UDim2.new(0, 0, 1, 0) }, "IndicatorPadding")
+			icon:modifyTheme({"PaddingRight", "Size", UDim2.new(0, 0, 1, 0)}, "IndicatorPadding")
 		elseif indicator.Visible then
 			icon:removeModification("IndicatorPadding")
 		end
-		icon:modifyTheme({ "Indicator", "Visible", visibility })
+		icon:modifyTheme({"Indicator", "Visible", visibility})
 		icon.updateSize:Fire()
 	end
 	icon.janitor:add(GamepadService:GetPropertyChangedSignal("GamepadCursorEnabled"):Connect(setIndicatorVisible))
-	icon.janitor:add(icon.indicatorSet:Connect(function(keyCode)
+	icon.indicatorSet:Connect(function(keyCode)
 		local visibility = false
 		if keyCode then
 			imageLabel.Image = UserInputService:GetImageForKeyCode(keyCode)
 			visibility = true
 		end
 		setIndicatorVisible(visibility)
-	end))
+	end)
 
 	local function updateSize()
-		local ySize = widget.AbsoluteSize.Y * 0.96
+		local ySize = widget.AbsoluteSize.Y*0.96
 		indicator.Size = UDim2.new(0, ySize, 0, ySize)
 	end
-	icon.janitor:add(widget:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateSize))
+	widget:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateSize)
 	updateSize()
 
 	return indicator

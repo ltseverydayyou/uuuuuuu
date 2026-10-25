@@ -1,33 +1,6 @@
-local __lt = (function()
-	local globalEnv = (getgenv and getgenv()) or _G or {}
-	local sharedEnv = rawget(_G, "shared")
-	local cacheHost = type(sharedEnv) == "table" and sharedEnv or (type(globalEnv) == "table" and globalEnv or nil)
-	if cacheHost then
-		local cached = rawget(cacheHost, "__lt_service_resolver")
-		if type(cached) == "table" then
-			return cached
-		end
-	end
-	local loader = loadstring or load
-	if type(loader) ~= "function" then
-		error("Service resolver loader unavailable")
-	end
-	local resolver =
-		loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
-	if type(resolver) ~= "function" then
-		error("Service resolver failed to compile")
-	end
-	local loaded = resolver()
-	if type(loaded) ~= "table" then
-		error("Service resolver failed to load")
-	end
-	if cacheHost then
-		cacheHost.__lt_service_resolver = loaded
-	end
-	return loaded
-end)()
-
+local Utility = Import(script.Parent.Parent.Utility)
 return function(Icon)
+
 	local selectionContainer = Instance.new("Frame")
 	selectionContainer.Name = "SelectionContainer"
 	selectionContainer.Visible = false
@@ -57,22 +30,22 @@ return function(Icon)
 	UICorner.CornerRadius = UDim.new(1, 0)
 	UICorner.Parent = selection
 
-	local RunService = __lt.gs("RunService")
-	local GuiService = __lt.gs("GuiService")
+	local RunService = __lt.cs("RunService", cloneref)
+	local GuiService = __lt.cs("GuiService", cloneref)
 	local rotationSpeed = 1
-	local rotationSpeedConnection = selection:GetAttributeChangedSignal("RotationSpeed"):Connect(function()
+	selection:GetAttributeChangedSignal("RotationSpeed"):Connect(function()
 		rotationSpeed = selection:GetAttribute("RotationSpeed")
 	end)
-	local heartbeatConnection = RunService.Heartbeat:Connect(function()
-		if not GuiService.SelectedObject then
+	local rotConn = RunService.Heartbeat:Connect(function()
+		if not GuiService.SelectedObject or Utility.isReducedMotion() then
 			return
 		end
 		selectionGradient.Rotation = (os.clock() * rotationSpeed * 100) % 360
 	end)
-	selectionContainer.Destroying:Once(function()
-		rotationSpeedConnection:Disconnect()
-		heartbeatConnection:Disconnect()
-	end)
 
+	selectionContainer.Destroying:Once(function()
+		rotConn:Disconnect()
+	end)
 	return selectionContainer
+
 end

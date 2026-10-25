@@ -1,70 +1,27 @@
-local __lt = (function()
-	local globalEnv = (getgenv and getgenv()) or _G or {}
-	local sharedEnv = rawget(_G, "shared")
-	local cacheHost = type(sharedEnv) == "table" and sharedEnv or (type(globalEnv) == "table" and globalEnv or nil)
-	if cacheHost then
-		local cached = rawget(cacheHost, "__lt_service_resolver")
-		if type(cached) == "table" then
-			return cached
-		end
-	end
-	local loader = loadstring or load
-	if type(loader) ~= "function" then
-		error("Service resolver loader unavailable")
-	end
-	local resolver =
-		loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
-	if type(resolver) ~= "function" then
-		error("Service resolver failed to compile")
-	end
-	local loaded = resolver()
-	if type(loaded) ~= "table" then
-		error("Service resolver failed to load")
-	end
-	if cacheHost then
-		cacheHost.__lt_service_resolver = loaded
-	end
-	return loaded
-end)()
-
 local hasBecomeOldTheme = false
 local previousInsetHeight = 0
 return function(Icon)
-	local GuiService = __lt.gs("GuiService")
-	local Players = __lt.gs("Players")
-	local UserInputService = __lt.gs("UserInputService")
+
+	local GuiService = __lt.cs("GuiService", cloneref)
+	local Players =  __lt.cs("Players", cloneref)
+	local UserInputService = __lt.cs("UserInputService", cloneref)
 	local container = {}
 	local Signal = Import(script.Parent.Parent.Packages.GoodSignal)
-	local insetChanged = Signal.new()
-	local cleanupTasks = {}
-	local didCleanup = false
+	local insetChanged = Icon._janitor:add(Signal.new())
+	local Janitor = Import(script.Parent.Parent.Packages.Janitor)
+	local humJan = Icon._janitor:add(Janitor.new())
+	local function track(conn)
+		return Icon._janitor:add(conn)
+	end
 	local guiInset = GuiService:GetGuiInset()
 	local startInset = 0
-	local iconPadding = 0
 	local yDownOffset = 0
 	local ySizeOffset = 0
 	local checkCount = 0
 	local isConsoleScreen = false
 	local isUsingVR = false
-	local function track(connection)
-		cleanupTasks[#cleanupTasks + 1] = connection
-		return connection
-	end
-	local function cleanup()
-		if didCleanup then
-			return
-		end
-		didCleanup = true
-		for _, connection in cleanupTasks do
-			if connection and type(connection.Disconnect) == "function" then
-				connection:Disconnect()
-			end
-		end
-		table.clear(cleanupTasks)
-		insetChanged:DisconnectAll()
-	end
-	local function checkInset(status)
-		if didCleanup then
+	local function checkInset()
+		if Icon._dead then
 			return
 		end
 		local currentHeight = GuiService.TopbarInset.Height
@@ -74,33 +31,23 @@ return function(Icon)
 		isUsingVR = UserInputService.VREnabled
 		Icon.isOldTopbar = isOldTopbar
 		checkCount += 1
-		if currentHeight == 0 and status == nil then
-			task.defer(function()
-				task.wait(8)
-				checkInset("ForceConvertToOld")
-			end)
-		elseif checkCount == 1 then
+		if checkCount == 1 then
 			task.delay(5, function()
 				local localPlayer = Players.LocalPlayer
+				if Icon._dead or not localPlayer then
+					return
+				end
 				localPlayer:WaitForChild("PlayerGui")
-				if checkCount == 1 then
+				if checkCount == 1 and not Icon._dead then
 					checkInset()
 				end
 			end)
 		end
 
-		if
-			Icon.isOldTopbar
-			and not isConsoleScreen
-			and not isUsingVR
-			and hasBecomeOldTheme == false
-			and (currentHeight ~= 0 or status == "ForceConvertToOld")
-		then
+		if Icon.isOldTopbar and currentHeight ~= 0 and not isConsoleScreen and not isUsingVR and hasBecomeOldTheme == false then
 			hasBecomeOldTheme = true
 			task.defer(function()
-				if didCleanup then
-					return
-				end
+				if Icon._dead then return end
 				local themes = script.Parent.Parent.Features.Themes
 				local Classic = Import(themes.Classic)
 				Icon.modifyBaseTheme(Classic)
@@ -112,22 +59,15 @@ return function(Icon)
 						Icon.setTopbarEnabled()
 					end
 				end
-				track(GuiService:GetPropertyChangedSignal("MenuIsOpen"):Connect(decideToHideTopbar))
+				Icon._janitor:add(GuiService:GetPropertyChangedSignal("MenuIsOpen"):Connect(decideToHideTopbar))
 				decideToHideTopbar()
 			end)
 		end
 
 		guiInset = GuiService:GetGuiInset()
-		local topbarInset = GuiService.TopbarInset
-		iconPadding = if isOldTopbar then 12 else math.max(guiInset.Y - 50, 0)
-		startInset = if isOldTopbar then 12 else topbarInset.Min.X
+		startInset = if isOldTopbar then 12 else guiInset.Y - 50
 		yDownOffset = if isOldTopbar then 2 else 0
 		ySizeOffset = -2
-		if isConsoleScreen then
-			startInset = 10
-			iconPadding = 10
-			yDownOffset = 0
-		end
 		if GuiService.TopbarInset.Height == 0 and not hasBecomeOldTheme then
 			yDownOffset += 13
 			ySizeOffset = 50
@@ -138,19 +78,18 @@ return function(Icon)
 		if insetHeight ~= previousInsetHeight then
 			previousInsetHeight = insetHeight
 			task.defer(function()
-				if didCleanup then
-					return
+				if not Icon._dead then
+					Icon.insetHeightChanged:Fire(insetHeight)
 				end
-				Icon.insetHeightChanged:Fire(insetHeight)
 			end)
 		end
+
 	end
-	track(GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(checkInset))
-	checkInset("FirstTime")
+	Icon._janitor:add(GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(checkInset))
+	checkInset()
 
 	local screenGui = Instance.new("ScreenGui")
-	screenGui.Destroying:Once(cleanup)
-	track(insetChanged:Connect(function()
+	Icon._janitor:add(insetChanged:Connect(function()
 		screenGui:SetAttribute("StartInset", startInset)
 	end))
 	screenGui.Name = "TopbarStandard"
@@ -159,19 +98,20 @@ return function(Icon)
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.IgnoreGuiInset = true
 	screenGui.ResetOnSpawn = false
-	screenGui.ScreenInsets = Enum.ScreenInsets.None
+	screenGui.ScreenInsets = Enum.ScreenInsets.TopbarSafeInsets
 	container[screenGui.Name] = screenGui
-	track(Icon.baseDisplayOrderChanged:Connect(function()
+	Icon._janitor:add(Icon.baseDisplayOrderChanged:Connect(function()
 		screenGui.DisplayOrder = Icon.baseDisplayOrder
 	end))
 
 	local holders = Instance.new("Frame")
 	holders.Name = "Holders"
 	holders.BackgroundTransparency = 1
-	track(insetChanged:Connect(function()
-		local holderY = if isUsingVR then 36 else math.max(GuiService.TopbarInset.Height + ySizeOffset, 50)
+	Icon._janitor:add(insetChanged:Connect(function()
+
+		local holderSize = if isConsoleScreen and isUsingVR then UDim2.new(1, 0, 0, 36) else UDim2.new(1, 0, 1, ySizeOffset)
 		holders.Position = UDim2.new(0, 0, 0, yDownOffset)
-		holders.Size = UDim2.new(1, 0, 0, holderY)
+		holders.Size = holderSize
 	end))
 	holders.Visible = true
 	holders.ZIndex = 1
@@ -180,31 +120,31 @@ return function(Icon)
 	local screenGuiCenter = screenGui:Clone()
 	local holdersCenter = screenGuiCenter.Holders
 	local function updateCenteredHoldersHeight()
-		holdersCenter.Size = UDim2.new(1, 0, 0, GuiService.TopbarInset.Height + ySizeOffset)
+		holdersCenter.Size = UDim2.new(1, 0, 0, GuiService.TopbarInset.Height+ySizeOffset)
 	end
 	screenGuiCenter.Name = "TopbarCentered"
 	screenGuiCenter.DisplayOrder = Icon.baseDisplayOrder
 	screenGuiCenter.ScreenInsets = Enum.ScreenInsets.None
-	track(Icon.baseDisplayOrderChanged:Connect(function()
+	Icon._janitor:add(Icon.baseDisplayOrderChanged:Connect(function()
 		screenGuiCenter.DisplayOrder = Icon.baseDisplayOrder
 	end))
 	container[screenGuiCenter.Name] = screenGuiCenter
 
-	track(insetChanged:Connect(updateCenteredHoldersHeight))
+	Icon._janitor:add(insetChanged:Connect(updateCenteredHoldersHeight))
 	updateCenteredHoldersHeight()
 
 	local screenGuiClipped = screenGui:Clone()
-	screenGuiClipped.Name = screenGuiClipped.Name .. "Clipped"
+	screenGuiClipped.Name = screenGuiClipped.Name.."Clipped"
 	screenGuiClipped.DisplayOrder = (Icon.baseDisplayOrder + 1)
-	track(Icon.baseDisplayOrderChanged:Connect(function()
+	Icon._janitor:add(Icon.baseDisplayOrderChanged:Connect(function()
 		screenGuiClipped.DisplayOrder = (Icon.baseDisplayOrder + 1)
 	end))
 	container[screenGuiClipped.Name] = screenGuiClipped
 
 	local screenGuiCenterClipped = screenGuiCenter:Clone()
-	screenGuiCenterClipped.Name = screenGuiCenterClipped.Name .. "Clipped"
+	screenGuiCenterClipped.Name = screenGuiCenterClipped.Name.."Clipped"
 	screenGuiCenterClipped.DisplayOrder = (Icon.baseDisplayOrder + 1)
-	track(Icon.baseDisplayOrderChanged:Connect(function()
+	Icon._janitor:add(Icon.baseDisplayOrderChanged:Connect(function()
 		screenGuiCenterClipped.DisplayOrder = (Icon.baseDisplayOrder + 1)
 	end))
 	container[screenGuiCenterClipped.Name] = screenGuiCenterClipped
@@ -213,9 +153,8 @@ return function(Icon)
 	local left = Instance.new("ScrollingFrame")
 	left:SetAttribute("IsAHolder", true)
 	left.Name = "Left"
-	track(insetChanged:Connect(function()
+	Icon._janitor:add(insetChanged:Connect(function()
 		left.Position = UDim2.fromOffset(startInset, 0)
-		left.Size = UDim2.new(1, holderReduction - startInset, 1, 0)
 	end))
 	left.Size = UDim2.new(1, holderReduction, 1, 0)
 	left.BackgroundTransparency = 1
@@ -235,8 +174,8 @@ return function(Icon)
 	left.Parent = holders
 
 	local UIListLayout = Instance.new("UIListLayout")
-	track(insetChanged:Connect(function()
-		UIListLayout.Padding = UDim.new(0, iconPadding)
+	Icon._janitor:add(insetChanged:Connect(function()
+		UIListLayout.Padding = UDim.new(0, startInset)
 	end))
 	UIListLayout.FillDirection = Enum.FillDirection.Horizontal
 	UIListLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -245,8 +184,8 @@ return function(Icon)
 	UIListLayout.Parent = left
 
 	local center = left:Clone()
-	track(insetChanged:Connect(function()
-		center.UIListLayout.Padding = UDim.new(0, iconPadding)
+	Icon._janitor:add(insetChanged:Connect(function()
+		center.UIListLayout.Padding = UDim.new(0, startInset)
 	end))
 	center.ScrollingEnabled = false
 	center.UIListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
@@ -254,14 +193,63 @@ return function(Icon)
 	center.Parent = holdersCenter
 
 	local right = left:Clone()
-	track(insetChanged:Connect(function()
-		right.UIListLayout.Padding = UDim.new(0, iconPadding)
+	Icon._janitor:add(insetChanged:Connect(function()
+		right.UIListLayout.Padding = UDim.new(0, startInset)
 	end))
 	right.UIListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
 	right.Name = "Right"
 	right.AnchorPoint = Vector2.new(1, 0)
-	right.Position = UDim2.new(1, -12, 0, 0)
+
+	local EDGE_MARGIN = 16
+	right.Position = UDim2.new(1, -EDGE_MARGIN, 0, 0)
 	right.Parent = holders
+
+	local StarterGui = __lt.cs("StarterGui", cloneref)
+	local HEALTH_BAR_WIDTH = 136
+	local charSeq = 0
+	local function updateRightOffset()
+		if Icon._dead then return end
+		local isHealthBarShowing = false
+		local character = Players.LocalPlayer and Players.LocalPlayer.Character
+		local humanoid = character and character:FindFirstChildWhichIsA("Humanoid")
+		if humanoid and not Icon.isOldTopbar and not isConsoleScreen and not isUsingVR then
+			local success, isHealthEnabled = pcall(StarterGui.GetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.Health)
+			local displayType = humanoid.HealthDisplayType
+			if success and isHealthEnabled and displayType ~= Enum.HumanoidHealthDisplayType.AlwaysOff then
+				isHealthBarShowing = displayType == Enum.HumanoidHealthDisplayType.AlwaysOn or humanoid.Health < humanoid.MaxHealth
+			end
+		end
+		local healthOffset = if isHealthBarShowing then HEALTH_BAR_WIDTH else 0
+		right.Position = UDim2.new(1, -EDGE_MARGIN - healthOffset, 0, 0)
+		right.Size = UDim2.new(1, holderReduction - healthOffset, 1, 0)
+	end
+	local function trackCharacter(character)
+		charSeq += 1
+		local seq = charSeq
+		humJan:clean()
+		local humanoid = character:WaitForChild("Humanoid", 10)
+		if Icon._dead or seq ~= charSeq then return end
+		if humanoid then
+			humJan:add(humanoid.HealthChanged:Connect(updateRightOffset))
+			humJan:add(humanoid:GetPropertyChangedSignal("MaxHealth"):Connect(updateRightOffset))
+			humJan:add(humanoid:GetPropertyChangedSignal("HealthDisplayType"):Connect(updateRightOffset))
+		end
+		updateRightOffset()
+	end
+	Icon._janitor:add(insetChanged:Connect(updateRightOffset))
+	track(StarterGui.CoreGuiChangedSignal:Connect(function(kind)
+		if kind == Enum.CoreGuiType.Health or kind == Enum.CoreGuiType.All then
+			updateRightOffset()
+		end
+	end))
+	task.defer(function()
+		local localPlayer = Players.LocalPlayer
+		if Icon._dead or not localPlayer then return end
+		Icon._janitor:add(localPlayer.CharacterAdded:Connect(trackCharacter))
+		if localPlayer.Character then
+			trackCharacter(localPlayer.Character)
+		end
+	end)
 
 	insetChanged:Fire(guiInset)
 

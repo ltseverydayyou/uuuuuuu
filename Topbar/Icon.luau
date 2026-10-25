@@ -1,98 +1,9 @@
-local __lt = (function()
-	local globalEnv = (getgenv and getgenv()) or _G or {}
-	local sharedEnv = rawget(_G, "shared")
-	local cacheHost = type(sharedEnv) == "table" and sharedEnv or (type(globalEnv) == "table" and globalEnv or nil)
-	if cacheHost then
-		local cached = rawget(cacheHost, "__lt_service_resolver")
-		if type(cached) == "table" then
-			return cached
-		end
-	end
-	local loader = loadstring or load
-	if type(loader) ~= "function" then
-		error("Service resolver loader unavailable")
-	end
-	local resolver =
-		loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
-	if type(resolver) ~= "function" then
-		error("Service resolver failed to compile")
-	end
-	local loaded = resolver()
-	if type(loaded) ~= "table" then
-		error("Service resolver failed to load")
-	end
-	if cacheHost then
-		cacheHost.__lt_service_resolver = loaded
-	end
-	return loaded
-end)()
+--!nonstrict
 
-local __NAUIProtector = (function()
-	local globalEnv = (getgenv and getgenv()) or _G or {}
-	local sharedEnv = rawget(_G, "shared")
-	local cacheHost = type(sharedEnv) == "table" and sharedEnv or (type(globalEnv) == "table" and globalEnv or nil)
-	if cacheHost then
-		local cached = rawget(cacheHost, "__lt_ui_protector")
-		if type(cached) == "table" then
-			return cached
-		end
-	end
-	local loader = loadstring or load
-	if type(loader) ~= "function" then
-		return nil
-	end
-	local okSource, source = pcall(function()
-		return game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/UIprotector.luau")
-	end)
-	if not okSource or type(source) ~= "string" or source == "" then
-		return nil
-	end
-	local chunk = loader(source, "@UIprotector.luau")
-	if type(chunk) ~= "function" then
-		return nil
-	end
-	local okLoaded, loaded = pcall(chunk)
-	if okLoaded and type(loaded) == "table" then
-		if cacheHost then
-			cacheHost.__lt_ui_protector = loaded
-		end
-		return loaded
-	end
-	return nil
-end)()
-local __NAOriginalGetHui = gethui
-local gethui = function()
-	if __NAUIProtector and type(__NAUIProtector.huiGrabber) == "function" then
-		local ok, ui = pcall(__NAUIProtector.huiGrabber)
-		if ok and typeof(ui) == "Instance" then
-			return ui
-		end
-	end
-	if type(__NAOriginalGetHui) == "function" then
-		local ok, ui = pcall(__NAOriginalGetHui)
-		if ok then
-			return ui
-		end
-	end
-	return nil
-end
-local function __NAProtectUI(gui, options)
-	if __NAUIProtector and type(__NAUIProtector.protectUI) == "function" then
-		local ok, protected = pcall(__NAUIProtector.protectUI, gui, options)
-		if ok and protected then
-			return protected
-		end
-	end
-	return nil
-end
-
-local UserInputService = __lt.gs("UserInputService")
-local ContentProvider = __lt.gs("ContentProvider")
-local StarterGui = __lt.gs("StarterGui")
-local Players = __lt.gs("Players")
-local CoreGui = __lt.gs("CoreGui")
-local GuiService = __lt.gs("GuiService")
-local RunService = __lt.gs("RunService")
+local UserInputService = __lt.cs("UserInputService", cloneref)
+local ContentProvider = __lt.cs("ContentProvider", cloneref)
+local StarterGui = __lt.cs("StarterGui", cloneref)
+local Players = __lt.cs("Players", cloneref)
 local Types = Import(script.Types)
 
 export type Icon = Types.Icon
@@ -102,11 +13,7 @@ local Reference = Import(iconModule.Reference)
 local referenceObject = Reference.getObject()
 local leadPackage = referenceObject and referenceObject.Value
 if leadPackage and leadPackage ~= iconModule then
-	if type(leadPackage) == "table" and rawget(leadPackage, "__path") then
-		return Import(leadPackage) :: Types.StaticIcon
-	elseif type(leadPackage) == "string" then
-		return Import(leadPackage) :: Types.StaticIcon
-	end
+	return Import(leadPackage) :: Types.StaticIcon
 end
 if not referenceObject then
 	Reference.addToReplicatedStorage()
@@ -120,33 +27,35 @@ local Gamepad = Import(iconModule.Features.Gamepad)
 local Overflow = Import(iconModule.Features.Overflow)
 local Icon = {}
 Icon.__index = Icon
+local rootJan = Janitor.new()
+Icon._janitor = rootJan
 
 local localPlayer = Players.LocalPlayer
 local themes = iconModule.Features.Themes
 local iconsDict = {}
-local anyIconSelected = Signal.new()
+local anyIconSelected = rootJan:add(Signal.new())
 local elements = iconModule.Elements
 local totalCreatedIcons = 0
 local preferredInput = {
 	mobile = Enum.PreferredInput.Touch,
 	desktop = Enum.PreferredInput.KeyboardAndMouse,
-	console = Enum.PreferredInput.Gamepad,
+	console = Enum.PreferredInput.Gamepad
 }
 
-Icon.baseDisplayOrderChanged = Signal.new()
+Icon.baseDisplayOrderChanged = rootJan:add(Signal.new())
 Icon.baseDisplayOrder = 10
 Icon.baseTheme = Import(themes.Default)
 Icon.isOldTopbar = false
 Icon.iconsDictionary = iconsDict
-Icon.insetHeightChanged = Signal.new()
-Icon.container = Import(elements.Container)(Icon)
+Icon.insetHeightChanged = rootJan:add(Signal.new())
 Icon.Features = iconModule.Features
 Icon.Themes = themes
-Icon.closeableOverflowMenus = true
+Icon.closeableOverflowMenus = false
+Icon.container = Import(elements.Container)(Icon)
 Icon.topbarEnabled = true
-Icon.iconAdded = Signal.new()
-Icon.iconRemoved = Signal.new()
-Icon.iconChanged = Signal.new()
+Icon.iconAdded = rootJan:add(Signal.new())
+Icon.iconRemoved = rootJan:add(Signal.new())
+Icon.iconChanged = rootJan:add(Signal.new())
 
 function Icon.getIcons()
 	return Icon.iconsDictionary
@@ -165,7 +74,7 @@ function Icon.getIcon(nameOrUID)
 	if match then
 		return match
 	end
-	for _, icon in pairs(iconsDict) do
+	for _, icon in iconsDict do
 		if icon.name == nameOrUID then
 			return icon
 		end
@@ -180,19 +89,20 @@ function Icon.setTopbarEnabled(bool, isInternal)
 	if not isInternal then
 		Icon.topbarEnabled = bool
 	end
-	for _, screenGui in pairs(Icon.container) do
+	for _, screenGui in Icon.container do
 		screenGui.Enabled = bool
 	end
 end
 
 function Icon.modifyBaseTheme(modifications)
+	Themes.checkModifications(modifications)
 	modifications = Themes.getModifications(modifications)
-	for _, modification in pairs(modifications) do
-		for _, detail in pairs(Icon.baseTheme) do
+	for _, modification in modifications do
+		for _, detail in Icon.baseTheme do
 			Themes.merge(detail, modification)
 		end
 	end
-	for _, icon in pairs(iconsDict) do
+	for _, icon in iconsDict do
 		icon:setTheme(Icon.baseTheme)
 	end
 end
@@ -202,61 +112,30 @@ function Icon.setDisplayOrder(int)
 	Icon.baseDisplayOrderChanged:Fire(int)
 end
 
-task.defer(Gamepad.start, Icon)
-task.defer(Overflow.start, Icon)
-task.defer(function()
-	local function protectGui(g)
-		local protected = __NAProtectUI(g)
-		if protected then
-			return protected
-		end
-		if g:IsA("ScreenGui") then
-			g.ZIndexBehavior = Enum.ZIndexBehavior.Global
-			g.ResetOnSpawn = false
-			g.IgnoreGuiInset = true
-		end
-		local coreGui = __lt.gs("CoreGui")
-		local lp = Players.LocalPlayer
-		local function nap(obj, prop)
-			if obj then
-				if prop then
-					obj[prop] = "\0"
-				else
-					obj.Name = "\0"
-				end
-				obj.Archivable = false
+rootJan:add(UserInputService.InputBegan:Connect(function(input)
+	local inputType = input.UserInputType
+	if inputType ~= Enum.UserInputType.MouseButton1 and inputType ~= Enum.UserInputType.Touch then
+		return
+	end
+	local point = Vector2.new(input.Position.X, input.Position.Y)
+	local function isInside(guiObject)
+		local position = guiObject.AbsolutePosition
+		local size = guiObject.AbsoluteSize
+		return point.X >= position.X and point.X <= position.X + size.X and point.Y >= position.Y and point.Y <= position.Y + size.Y
+	end
+	for _, icon in iconsDict do
+		local dropdown = icon.dropdown
+		local hasOpenDropdown = icon.isSelected and dropdown and #icon.dropdownIcons > 0
+		if hasOpenDropdown and icon.closeOnOutsideClick and not icon.locked then
+			if not isInside(icon.widget) and not isInside(dropdown) then
+				icon:deselect("OutsideClick", icon)
 			end
 		end
-		if typeof(gethui) == "function" then
-			nap(g)
-			g.Parent = gethui()
-			return g
-		end
-		if coreGui then
-			nap(g)
-			local robloxGui = coreGui:FindFirstChild("RobloxGui")
-			if robloxGui then
-				g.Parent = robloxGui
-			else
-				g.Parent = coreGui
-			end
-			return g
-		end
-		local playerGui = lp and lp:FindFirstChildWhichIsA("PlayerGui")
-		if playerGui then
-			nap(g)
-			g.Parent = playerGui
-			g.ResetOnSpawn = false
-			return g
-		end
-		return nil
 	end
-	for _, screenGui in Icon.container do
-		protectGui(screenGui)
-	end
-end)
+end))
 
 function Icon.new()
+	assert(not Icon._dead, "Topbar has been destroyed; load Icon.luau again")
 	local self = {}
 	setmetatable(self, Icon)
 
@@ -309,6 +188,8 @@ function Icon.new()
 	self.joinedFrame = false
 	self.parentIconUID = false
 	self.deselectWhenOtherIconSelected = true
+	self.closeOnOutsideClick = true
+	self.destroyOnRespawn = true
 	self.totalNotices = 0
 	self.activeState = "Deselected"
 	self.alignment = ""
@@ -333,7 +214,7 @@ function Icon.new()
 	self:setAlignment()
 
 	totalCreatedIcons += 1
-	local ourOrder = 1 + (totalCreatedIcons * 0.01)
+	local ourOrder = 1+(totalCreatedIcons*0.01)
 	self:setOrder(ourOrder, "deselected")
 	self:setOrder(ourOrder, "selected")
 
@@ -362,16 +243,17 @@ function Icon.new()
 		end
 	end
 
-	janitor:add(clickRegion.MouseButton1Click:Connect(function()
+	clickRegion.MouseButton1Click:Connect(function()
 		hasUsedMouseButton1Click = true
 		handleToggle()
-	end))
+	end)
 
-	janitor:add(clickRegion.TouchTap:Connect(function()
+	clickRegion.TouchTap:Connect(function()
+
 		if not hasUsedMouseButton1Click then
 			handleToggle()
 		end
-	end))
+	end)
 
 	janitor:add(UserInputService.InputBegan:Connect(function(input, touchingAnObject)
 		if self.locked then
@@ -382,178 +264,78 @@ function Icon.new()
 		end
 	end))
 
-	local isHovering = false
-	local activeTouchInputs = {}
-	local hoverCheckConnection
-	local function stopHoverCheck()
-		if hoverCheckConnection then
-			hoverCheckConnection:Disconnect()
-			hoverCheckConnection = nil
-		end
-	end
-	local function isClickRegionObject(guiObject)
-		local current = guiObject
-		while current and current ~= clickRegion do
-			if current:GetAttribute("IsAClippedClone") or current.Name == "Caption" then
-				return false
-			end
-			current = current.Parent
-		end
-		return current == clickRegion
-	end
-	local function queryGuiObjects(container, position)
-		if not container or type(container.GetGuiObjectsAtPosition) ~= "function" then
-			return nil
-		end
-		local ok, objects = pcall(function()
-			return container:GetGuiObjectsAtPosition(position.X, position.Y)
-		end)
-		if ok and type(objects) == "table" then
-			return objects
-		end
-		return nil
-	end
-	local function hasClickRegionAtPosition(position)
-		local containers = {
-			localPlayer and localPlayer:FindFirstChildOfClass("PlayerGui"),
-			CoreGui,
-		}
-		for _, screenGui in pairs(Icon.container) do
-			table.insert(containers, screenGui)
-		end
-		for _, container in pairs(containers) do
-			local objects = queryGuiObjects(container, position)
-			if objects then
-				for _, object in ipairs(objects) do
-					if isClickRegionObject(object) then
-						return true
-					end
-				end
-			end
-		end
-		local absolutePosition = clickRegion.AbsolutePosition
-		local absoluteSize = clickRegion.AbsoluteSize
-		return position.X >= absolutePosition.X
-			and position.X <= absolutePosition.X + absoluteSize.X
-			and position.Y >= absolutePosition.Y
-			and position.Y <= absolutePosition.Y + absoluteSize.Y
-	end
-	local function isPointerOverClickRegion()
-		local position = UserInputService:GetMouseLocation()
-		if hasClickRegionAtPosition(position) then
-			return true
-		end
-		local ok, inset = pcall(function()
-			return GuiService and GuiService:GetGuiInset()
-		end)
-		if ok and typeof(inset) == "Vector2" and inset ~= Vector2.zero then
-			return hasClickRegionAtPosition(position - inset)
-		end
-		return false
-	end
-	local viewingEnded
 	local function viewingStarted(dontSetState)
 		if self.locked then
 			return
 		end
-		isHovering = true
 		self.isViewing = true
 		self.viewingStarted:Fire(true)
 		if not dontSetState then
 			self:setState("Viewing", "User", self)
 		end
-		if RunService and UserInputService.MouseEnabled and UserInputService.PreferredInput == preferredInput.desktop then
-			stopHoverCheck()
-			hoverCheckConnection = RunService.Heartbeat:Connect(function()
-				if not isHovering then
-					stopHoverCheck()
-					return
-				end
-				if not isPointerOverClickRegion() then
-					viewingEnded()
-				end
-			end)
-		end
 	end
-	function viewingEnded()
+	local function viewingEnded()
 		if self.locked then
 			return
 		end
-		stopHoverCheck()
-		isHovering = false
-		table.clear(activeTouchInputs)
 		self.isViewing = false
 		self.viewingEnded:Fire(true)
 		self:setState(nil, "User", self)
 	end
-	janitor:add(stopHoverCheck)
-	janitor:add(self.joinedParent:Connect(function()
+	self.joinedParent:Connect(function()
 		if self.isViewing then
 			viewingEnded()
 		end
-	end))
-	janitor:add(clickRegion.MouseEnter:Connect(function()
+	end)
+	clickRegion.MouseEnter:Connect(function()
 		local dontSetState = UserInputService.PreferredInput ~= preferredInput.desktop
 		viewingStarted(dontSetState)
-	end))
-	janitor:add(UserInputService.TouchEnded:Connect(function(input)
-		if activeTouchInputs[input] then
-			activeTouchInputs[input] = nil
-			if next(activeTouchInputs) == nil then
-				viewingEnded()
-			end
+	end)
+	local touchCount = 0
+	janitor:add(UserInputService.TouchEnded:Connect(viewingEnded))
+	clickRegion.MouseLeave:Connect(viewingEnded)
+	clickRegion.SelectionGained:Connect(viewingStarted)
+	clickRegion.SelectionLost:Connect(viewingEnded)
+	clickRegion.MouseButton1Down:Connect(function()
+		if not self.locked and UserInputService.PreferredInput == preferredInput.mobile then
+			touchCount += 1
+			local myTouchCount = touchCount
+			task.delay(0.2, function()
+				if not self.isDestroyed and myTouchCount == touchCount then
+					viewingStarted()
+				end
+			end)
 		end
-	end))
-	janitor:add(clickRegion.MouseLeave:Connect(viewingEnded))
-	janitor:add(clickRegion.InputBegan:Connect(function(input)
-		local inputType = input.UserInputType
-		if inputType == Enum.UserInputType.MouseMovement then
-			if not isHovering then
-				local dontSetState = UserInputService.PreferredInput ~= preferredInput.desktop
-				viewingStarted(dontSetState)
-			end
-		elseif inputType == Enum.UserInputType.Touch then
-			activeTouchInputs[input] = true
-			viewingStarted()
-		end
-	end))
-	janitor:add(clickRegion.InputEnded:Connect(function(input)
-		local inputType = input.UserInputType
-		if inputType == Enum.UserInputType.MouseMovement then
-			viewingEnded()
-		elseif inputType == Enum.UserInputType.Touch then
-			activeTouchInputs[input] = nil
-			if next(activeTouchInputs) == nil then
-				viewingEnded()
-			end
-		end
-	end))
-	janitor:add(clickRegion.SelectionGained:Connect(viewingStarted))
-	janitor:add(clickRegion.SelectionLost:Connect(viewingEnded))
+	end)
+	clickRegion.MouseButton1Up:Connect(function()
+		touchCount += 1
+	end)
 
 	local iconOverlay = self:getInstance("IconOverlay")
-	janitor:add(self.viewingStarted:Connect(function()
+	self.viewingStarted:Connect(function()
 		iconOverlay.Visible = not self.overlayDisabled
-	end))
-	janitor:add(self.viewingEnded:Connect(function()
+	end)
+	self.viewingEnded:Connect(function()
 		iconOverlay.Visible = false
-	end))
+	end)
 
 	janitor:add(anyIconSelected:Connect(function(incomingIcon)
-		if
-			incomingIcon ~= self
-			and self.deselectWhenOtherIconSelected
-			and incomingIcon.deselectWhenOtherIconSelected
-		then
+		if incomingIcon ~= self and self.deselectWhenOtherIconSelected and incomingIcon.deselectWhenOtherIconSelected then
 			self:deselect("AutoDeselect", incomingIcon)
 		end
 	end))
 
-	local source = debug.info(2, "s")
+	local source = ""
+	if type(debug) == "table" and type(debug.info) == "function" then
+		local ok, path = pcall(debug.info, 2, "s")
+		if ok and type(path) == "string" then
+			source = path
+		end
+	end
 	local sourcePath = string.split(source, ".")
 	local origin = game
 	local originsScreenGui
-	for i, sourceName in pairs(sourcePath) do
+	for i, sourceName in sourcePath do
 		origin = origin:FindFirstChild(sourceName)
 		if not origin then
 			break
@@ -565,54 +347,53 @@ function Icon.new()
 	if origin and originsScreenGui and originsScreenGui.ResetOnSpawn == true then
 		self.originsScreenGui = originsScreenGui
 		janitor:add(Utility.localPlayerRespawned(function()
-			self:destroy()
+			if self.destroyOnRespawn then
+				self:destroy()
+			end
 		end))
 	end
 
-	janitor:add(self.toggled:Connect(function(isSelected)
+	self.toggled:Connect(function(isSelected)
 		self.noticeChanged:Fire(self.totalNotices)
-		for childIconUID, _ in pairs(self.childIconsDict) do
+		for childIconUID, _ in self.childIconsDict do
 			local childIcon = Icon.getIconByUID(childIconUID)
-			if childIcon then
-				childIcon.noticeChanged:Fire(childIcon.totalNotices)
-				if not isSelected and childIcon.isSelected then
-					for _, _ in pairs(childIcon.childIconsDict) do
-						childIcon:deselect("HideParentFeature", self)
-					end
+			childIcon.noticeChanged:Fire(childIcon.totalNotices)
+			if not isSelected and childIcon.isSelected then
+
+				for _, _ in childIcon.childIconsDict do
+					childIcon:deselect("HideParentFeature", self)
 				end
 			end
 		end
-	end))
+	end)
 
-	janitor:add(self.selected:Connect(function()
+	self.selected:Connect(function()
 		local isDropdown = #self.dropdownIcons > 0
 		if isDropdown then
-			if StarterGui:GetCore("ChatActive") and self.alignment ~= "Right" then
+			local ok, active = pcall(StarterGui.GetCore, StarterGui, "ChatActive")
+			if ok and active and self.alignment ~= "Right" then
 				self.chatWasPreviouslyActive = true
-				StarterGui:SetCore("ChatActive", false)
+				pcall(StarterGui.SetCore, StarterGui, "ChatActive", false)
 			end
 			if StarterGui:GetCoreGuiEnabled("PlayerList") and self.alignment ~= "Left" then
 				self.playerlistWasPreviouslyActive = true
 				StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
 			end
 		end
-	end))
-	janitor:add(self.deselected:Connect(function()
+	end)
+	self.deselected:Connect(function()
 		if self.chatWasPreviouslyActive then
 			self.chatWasPreviouslyActive = nil
-			StarterGui:SetCore("ChatActive", true)
+			pcall(StarterGui.SetCore, StarterGui, "ChatActive", true)
 		end
 		if self.playerlistWasPreviouslyActive then
 			self.playerlistWasPreviouslyActive = nil
 			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, true)
 		end
-	end))
+	end)
 
 	task.delay(0.1, function()
-		if self.isDestroyed then
-			return
-		end
-		if self.activeState == "Deselected" then
+		if not self.isDestroyed and self.activeState == "Deselected" then
 			self.stateChanged:Fire("Deselected")
 			self:refresh()
 		end
@@ -630,6 +411,7 @@ function Icon:setName(name)
 end
 
 function Icon:setState(incomingStateName, fromSource, sourceIcon)
+
 	if not incomingStateName then
 		incomingStateName = (self.isSelected and "Selected") or "Deselected"
 	end
@@ -660,6 +442,7 @@ function Icon:setState(incomingStateName, fromSource, sourceIcon)
 end
 
 function Icon:getInstance(name)
+
 	local instance = self.cachedNamesToInstances[name]
 	if instance then
 		return instance
@@ -688,9 +471,10 @@ function Icon:getInstance(name)
 
 	local returnChild
 	local function scanChildren(parentInstance)
-		for _, child in pairs(parentInstance:GetChildren()) do
+		for _, child in parentInstance:GetChildren() do
 			local widgetUID = child:GetAttribute("WidgetUID")
 			if widgetUID and widgetUID ~= self.UID then
+
 				continue
 			end
 
@@ -714,12 +498,13 @@ function Icon:getInstance(name)
 end
 
 function Icon:getCollective(name)
+
 	local collective = self.cachedCollectives[name]
 	if collective then
 		return collective
 	end
 	collective = {}
-	for instance, _ in pairs(self.cachedInstances) do
+	for instance, _ in self.cachedInstances do
 		if instance:GetAttribute("Collective") == name then
 			table.insert(collective, instance)
 		end
@@ -729,6 +514,7 @@ function Icon:getCollective(name)
 end
 
 function Icon:getInstanceOrCollective(collectiveOrInstanceName)
+
 	local instances = {}
 	local instance = self:getInstance(collectiveOrInstanceName)
 	if instance then
@@ -741,10 +527,7 @@ function Icon:getInstanceOrCollective(collectiveOrInstanceName)
 end
 
 function Icon:getStateGroup(iconState)
-	local chosenState = iconState or self.activeState or "Deselected"
-	if type(self.appearance) ~= "table" then
-		self.appearance = {}
-	end
+	local chosenState = iconState or self.activeState
 	local stateGroup = self.appearance[chosenState]
 	if not stateGroup then
 		stateGroup = {}
@@ -772,11 +555,12 @@ function Icon:updateParent()
 end
 
 function Icon:setBehaviour(collectiveOrInstanceName, property, callback, refreshAppearance)
-	local key = collectiveOrInstanceName .. "-" .. property
+
+	local key = collectiveOrInstanceName.."-"..property
 	self.customBehaviours[key] = callback
 	if refreshAppearance then
 		local instances = self:getInstanceOrCollective(collectiveOrInstanceName)
-		for _, instance in pairs(instances) do
+		for _, instance in instances do
 			self:refreshAppearance(instance, property)
 		end
 	end
@@ -788,13 +572,12 @@ function Icon:modifyTheme(modifications, customModificationUID)
 end
 
 function Icon:modifyChildTheme(modifications, modificationUID)
+
 	self.childModifications = modifications
 	self.childModificationsUID = modificationUID
-	for childIconUID, _ in pairs(self.childIconsDict) do
+	for childIconUID, _ in self.childIconsDict do
 		local childIcon = Icon.getIconByUID(childIconUID)
-		if childIcon then
-			childIcon:modifyTheme(modifications, modificationUID)
-		end
+		childIcon:modifyTheme(modifications, modificationUID)
 	end
 	self.childThemeModified:Fire()
 	return self
@@ -810,17 +593,9 @@ function Icon:removeModificationWith(instanceName, property, state)
 	return self
 end
 
-function Icon.setTheme(selfOrTheme, theme)
-	if selfOrTheme == Icon or type(selfOrTheme) ~= "table" or not rawget(selfOrTheme, "UID") then
-		local baseTheme = if selfOrTheme == Icon then theme else selfOrTheme
-		Icon.baseTheme = Themes.getModifications(baseTheme)
-		for _, icon in pairs(iconsDict) do
-			icon:setTheme(Icon.baseTheme)
-		end
-		return Icon
-	end
-	Themes.set(selfOrTheme, theme)
-	return selfOrTheme
+function Icon:setTheme(theme)
+	Themes.set(self, theme)
+	return self
 end
 
 function Icon:setEnabled(bool)
@@ -842,6 +617,11 @@ function Icon:deselect(fromSource, sourceIcon)
 end
 
 function Icon:notify(customClearSignal, noticeId)
+
+	if self.isDestroyed then
+		warn("TopbarPlus: notify was called on an icon that has already been destroyed")
+		return self
+	end
 	local notice = self.notice
 	if not notice then
 		notice = Import(elements.Notice)(self, Icon)
@@ -863,10 +643,13 @@ end
 Icon.disableStateOverlay = Icon.disableOverlay
 
 function Icon:setImage(imageId, iconState)
-	self:modifyTheme({ "IconImage", "Image", imageId, iconState })
+	self:modifyTheme({"IconImage", "Image", imageId, iconState})
 
 	task.spawn(function()
-		local newIdContent = if tonumber(imageId) then `rbxassetid://{imageId}` else imageId
+		local newIdContent = if typeof(imageId) == "Content" then imageId.Uri elseif tonumber(imageId) then `rbxassetid://{imageId}` else imageId
+		if typeof(newIdContent) ~= "string" or newIdContent == "" then
+			return
+		end
 		local initialAssetFetchStatus = ContentProvider:GetAssetFetchStatus(newIdContent)
 
 		if initialAssetFetchStatus ~= Enum.AssetFetchStatus.Success then
@@ -878,23 +661,25 @@ function Icon:setImage(imageId, iconState)
 end
 
 function Icon:setLabel(text, iconState)
-	self:modifyTheme({ "IconLabel", "Text", text, iconState })
+	self:modifyTheme({"IconLabel", "Text", text, iconState})
 	return self
 end
 
 function Icon:setOrder(int, iconState)
-	local newInt = int * 100
-	self:modifyTheme({ "IconSpot", "LayoutOrder", newInt, iconState })
-	self:modifyTheme({ "Widget", "LayoutOrder", newInt, iconState })
+
+	local newInt = int*100
+	self:modifyTheme({"IconSpot", "LayoutOrder", newInt, iconState})
+	self:modifyTheme({"Widget", "LayoutOrder", newInt, iconState})
 	return self
 end
 
 function Icon:setCornerRadius(udim, iconState)
-	self:modifyTheme({ "IconCorners", "CornerRadius", udim, iconState })
+	self:modifyTheme({"IconCorners", "CornerRadius", udim, iconState})
 	return self
 end
 
 function Icon:align(leftCenterOrRight, isFromParentIcon)
+
 	local direction = tostring(leftCenterOrRight):lower()
 	if direction == "mid" or direction == "centre" then
 		direction = "center"
@@ -904,7 +689,7 @@ function Icon:align(leftCenterOrRight, isFromParentIcon)
 	end
 	local screenGui = (direction == "center" and Icon.container.TopbarCentered) or Icon.container.TopbarStandard
 	local holders = screenGui.Holders
-	local finalDirection = string.upper(string.sub(direction, 1, 1)) .. string.sub(direction, 2)
+	local finalDirection = string.upper(string.sub(direction, 1, 1))..string.sub(direction, 2)
 	if not isFromParentIcon then
 		self.originalAlignment = finalDirection
 	end
@@ -938,22 +723,23 @@ function Icon:setRight()
 end
 
 function Icon:setWidth(offsetMinimum, iconState)
-	self:modifyTheme({ "Widget", "DesiredWidth", offsetMinimum, iconState })
+
+	self:modifyTheme({"Widget", "DesiredWidth", offsetMinimum, iconState})
 	return self
 end
 
 function Icon:setImageScale(number, iconState)
-	self:modifyTheme({ "IconImageScale", "Value", number, iconState })
+	self:modifyTheme({"IconImageScale", "Value", number, iconState})
 	return self
 end
 
 function Icon:setImageRatio(number, iconState)
-	self:modifyTheme({ "IconImageRatio", "AspectRatio", number, iconState })
+	self:modifyTheme({"IconImageRatio", "AspectRatio", number, iconState})
 	return self
 end
 
 function Icon:setTextSize(number, iconState)
-	self:modifyTheme({ "IconLabel", "TextSize", number, iconState })
+	self:modifyTheme({"IconLabel", "TextSize", number, iconState})
 	return self
 end
 
@@ -974,7 +760,7 @@ function Icon:setTextFont(font, fontWeight, fontStyle, iconState)
 	if not fontFace then
 		fontFace = Font.new(font, fontWeight, fontStyle)
 	end
-	self:modifyTheme({ "IconLabel", "FontFace", fontFace, iconState })
+	self:modifyTheme({"IconLabel", "FontFace", fontFace, iconState})
 	return self
 end
 
@@ -986,7 +772,7 @@ function Icon:setTextColor(Color, iconState)
 		Color = Color3.fromRGB(255, 255, 255)
 	end
 
-	self:modifyTheme({ "IconLabel", "TextColor3", Color, iconState })
+	self:modifyTheme({"IconLabel", "TextColor3", Color, iconState})
 	return self
 end
 
@@ -1006,9 +792,10 @@ function Icon:unbindToggleItem(guiObjectOrLayerCollector)
 end
 
 function Icon:_updateSelectionInstances()
-	for guiObjectOrLayerCollector, _ in pairs(self.toggleItems) do
+
+	for guiObjectOrLayerCollector, _ in self.toggleItems do
 		local buttonInstancesArray = {}
-		for _, instance in pairs(guiObjectOrLayerCollector:QueryDescendants("Instance")) do
+		for _, instance in guiObjectOrLayerCollector:GetDescendants() do
 			if (instance:IsA("TextButton") or instance:IsA("ImageButton")) and instance.Active then
 				table.insert(buttonInstancesArray, instance)
 			end
@@ -1018,7 +805,7 @@ function Icon:_updateSelectionInstances()
 end
 
 function Icon:_setToggleItemsVisible(bool, fromSource, sourceIcon)
-	for toggleItem, _ in pairs(self.toggleItems) do
+	for toggleItem, _ in self.toggleItems do
 		if not sourceIcon or sourceIcon == self or sourceIcon.toggleItems[toggleItem] == nil then
 			local property = "Visible"
 			if toggleItem:IsA("LayerCollector") then
@@ -1031,23 +818,19 @@ end
 
 function Icon:bindEvent(iconEventName, eventFunction)
 	local event = self[iconEventName]
-	assert(
-		event and typeof(event) == "table" and event.Connect,
-		"argument[1] must be a valid topbarplus icon event name!"
-	)
+	assert(event and typeof(event) == "table" and event.Connect, "argument[1] must be a valid topbarplus icon event name!")
 	assert(typeof(eventFunction) == "function", "argument[2] must be a function!")
 	self:unbindEvent(iconEventName)
-	local connection = event:Connect(function(...)
+	self.bindedEvents[iconEventName] = event:Connect(function(...)
 		eventFunction(self, ...)
 	end)
-	self.bindedEvents[iconEventName] = self.janitor:add(connection, "Disconnect", "BindEvent-" .. iconEventName)
 	return self
 end
 
 function Icon:unbindEvent(iconEventName)
 	local eventConnection = self.bindedEvents[iconEventName]
 	if eventConnection then
-		self.janitor:remove("BindEvent-" .. iconEventName)
+		eventConnection:Disconnect()
 		self.bindedEvents[iconEventName] = nil
 	end
 	return self
@@ -1081,6 +864,7 @@ function Icon:addToJanitor(callback, methodName, index)
 end
 
 function Icon:lock()
+
 	local clickRegion = self:getInstance("ClickRegion")
 	clickRegion.Visible = false
 	self.locked = true
@@ -1102,6 +886,7 @@ function Icon:debounce(seconds)
 end
 
 function Icon:autoDeselect(bool)
+
 	if bool == nil then
 		bool = true
 	end
@@ -1130,8 +915,49 @@ function Icon:oneClick(bool)
 	return self
 end
 
+function Icon:setCloseOnOutsideClick(bool)
+
+	self.closeOnOutsideClick = bool ~= false
+	return self
+end
+
+function Icon:setDestroyOnRespawn(bool)
+
+	self.destroyOnRespawn = bool ~= false
+	return self
+end
+
+function Icon:setNoticeLabel(text)
+
+	self.noticeLabelText = text
+	self.noticeChanged:Fire(self.totalNotices)
+	return self
+end
+
+function Icon:addInstance(instance, side)
+
+	assert(typeof(instance) == "Instance" and instance:IsA("GuiObject"), "argument[1] must be a GuiObject!")
+	side = side or "Right"
+	assert(side == "Left" or side == "Right", `argument[2] must be "Left" or "Right"!`)
+	instance.LayoutOrder = if side == "Left" then 1 else 6
+	instance.Parent = self:getInstance("Contents")
+	self.janitor:add(instance)
+	local function resize()
+		self.updateSize:Fire()
+	end
+	self.janitor:add(instance:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize))
+	self.janitor:add(instance:GetPropertyChangedSignal("Visible"):Connect(resize))
+	self:refreshAppearance(instance)
+	resize()
+	return self
+end
+
 function Icon:setCaption(text)
-	if text == "_hotkey_" and self.captionText then
+	if self.isDestroyed then
+		warn("TopbarPlus: setCaption was called on an icon that has already been destroyed")
+		return self
+	end
+	if text == "_hotkey_" and (self.captionText) then
 		return self
 	end
 	local captionJanitor = self.captionJanitor
@@ -1197,11 +1023,12 @@ end
 Icon.setFrozenMenu = Icon.setFixedMenu
 
 function Icon:freezeMenu()
+
 	self:select("FrozenMenu", self)
 	self:bindEvent("deselected", function(icon)
 		icon:select("FrozenMenu", self)
 	end)
-	self:modifyTheme({ "IconSpot", "Visible", false })
+	self:modifyTheme({"IconSpot", "Visible", false})
 end
 
 function Icon:joinDropdown(parentIcon)
@@ -1228,12 +1055,14 @@ function Icon:setDropdown(arrayOfIcons)
 end
 
 function Icon:clipOutside(instance)
+
 	local instanceClone = Utility.clipOutside(self, instance)
 	self:refreshAppearance(instance)
 	return self, instanceClone
 end
 
 function Icon:setIndicator(keyCode)
+
 	local indicator = self.indicator
 	if not indicator then
 		indicator = self.janitor:add(Import(elements.Indicator)(self, Icon))
@@ -1244,6 +1073,7 @@ end
 
 function Icon:convertLabelToNumberSpinner(numberSpinner, callback)
 	task.defer(function()
+
 		local label = self:getInstance("IconLabel")
 		label.Transparency = 1
 		numberSpinner.Parent = label.Parent
@@ -1263,10 +1093,12 @@ function Icon:convertLabelToNumberSpinner(numberSpinner, callback)
 			"TextStrokeTransparency",
 			"TextColor3",
 		}
-		for _, property in ipairs(propertiesToChangeLabel) do
+		for _, property in propertiesToChangeLabel do
 			numberSpinner[property] = label[property]
 			self:addToJanitor(label:GetPropertyChangedSignal(property):Connect(function()
-				numberSpinner[property] = label[property]
+				if numberSpinner[property] ~= label[property] then
+					numberSpinner[property] = label[property]
+				end
 			end))
 		end
 
@@ -1362,6 +1194,7 @@ function Icon:convertLabelToNumberSpinner(numberSpinner, callback)
 		if typeof(callback) == "function" then
 			callback()
 		end
+
 	end)
 	return self
 end
@@ -1379,5 +1212,88 @@ function Icon:destroy()
 	Icon.iconRemoved:Fire(self)
 end
 Icon.Destroy = Icon.destroy
+
+local function mount(gui)
+	local insets = gui.ScreenInsets
+	local zindex = gui.ZIndexBehavior
+	local function restore()
+		gui.ScreenInsets = insets
+		gui.ZIndexBehavior = zindex
+	end
+	if type(__ui) == "table" and type(__ui.protectUI) == "function" then
+		local ok = pcall(__ui.protectUI, gui)
+		if ok and gui.Parent then
+			restore()
+			return true
+		end
+	end
+	local function parent(target)
+		if typeof(target) ~= "Instance" then
+			return false
+		end
+		if target:IsA("ScreenGui") then
+			target = target.Parent
+		end
+		if not target then
+			return false
+		end
+		local ok = pcall(function()
+			gui.Parent = target
+		end)
+		if ok and gui.Parent then
+			restore()
+			return true
+		end
+		return false
+	end
+	if type(gethui) == "function" then
+		local ok, target = pcall(gethui)
+		if ok and parent(target) then
+			return true
+		end
+	end
+	local ok, core = pcall(__lt.cs, "CoreGui", cloneref)
+	if ok and parent(core) then
+		return true
+	end
+	local player = localPlayer or Players.LocalPlayer
+	local guiHost = player and (player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui"))
+	return parent(guiHost)
+end
+
+function Icon._mount()
+	for _, gui in Icon.container do
+		if not gui.Parent and not mount(gui) then
+			error("Topbar could not find an accessible UI parent", 0)
+		end
+	end
+end
+
+function Icon._destroy()
+	if Icon._dead then
+		return
+	end
+	Icon._dead = true
+	for _, icon in table.clone(iconsDict) do
+		local ok, err = pcall(icon.destroy, icon)
+		if not ok then warn(err) end
+	end
+	Gamepad.stop()
+	Overflow.stop()
+	rootJan:Destroy()
+	for _, gui in Icon.container do
+		gui:Destroy()
+	end
+end
+
+Icon._mount()
+rootJan:add(Icon.container.TopbarStandard.Destroying:Once(Icon._destroy))
+task.defer(function()
+	if Icon._dead then
+		return
+	end
+	Gamepad.start(Icon)
+	Overflow.start(Icon)
+end)
 
 return Icon :: Types.StaticIcon

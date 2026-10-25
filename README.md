@@ -32,7 +32,7 @@ stop skidding my shit kthxbye
 
 ### Overview
 
-This repo exposes a TopbarPlus-style icon module through raw GitHub files.
+A topbar icon library loaded from GitLab, with ServiceResolver, UIprotector, and the custom menu helpers. Includes code from [TopbarPlus](https://github.com/1ForeverHD/TopbarPlus) by ForeverHD and HD Admin, under [MPL-2.0](https://github.com/1ForeverHD/TopbarPlus/blob/39610ec4ad0e2c790f1ef8067229c3cb00da26e6/LICENSE).
 
 Load the root `Icon.luau` entrypoint:
 
@@ -65,6 +65,19 @@ Destroy it:
 myIcon:destroy()
 ```
 
+### v3.5.0 additions
+
+Icons use the updated Roblox appearance, respect Reduce Motion, and make room for the health bar. Dropdowns close when you click or tap outside them.
+
+| Call | Usage |
+| --- | --- |
+| `icon:setCloseOnOutsideClick(false)` | Keeps an open dropdown open when you click elsewhere. |
+| `icon:setDestroyOnRespawn(false)` | Keeps an icon across respawns when its calling ScreenGui resets. |
+| `icon:setNoticeLabel("!")` | Uses custom notice text. Pass `nil` to show the count again. |
+| `icon:addInstance(guiObject, "Left")` | Adds your own UI to either side of the icon's contents. |
+
+Existing `icon:addMenu():new()` and `icon:oneClick(callback)` calls still work.
+
 ### How Loading Works
 
 - `Icon.luau` is the entrypoint.
@@ -73,7 +86,10 @@ myIcon:destroy()
 - `UIprotector.luau` is used when parenting the generated ScreenGuis.
 - Module source and module return values are cached globally in `_G.__TopbarHttpLoader`.
 - The first load fetches module files over HTTP. Later imports reuse the cache.
-- The GitHub URL points at `main`, so local changes only affect that URL after pushing.
+- Downloads fall back to the GitLab API and executor HTTP requests when needed.
+- UI parenting uses UIprotector, then an accessible hidden UI/CoreGui/PlayerGui parent.
+- Concurrent loads share the same library. Loader updates clear the previous UI and connections.
+- The GitLab URL points at `main`, so local changes only affect that URL after pushing.
 
 ### Static API
 
@@ -92,7 +108,7 @@ local icon = Icon.new()
 Returns the internal dictionary of icons, keyed by UID.
 
 ```lua
-for uid, icon in pairs(Icon.getIcons()) do
+for uid, icon in Icon.getIcons() do
 	print(uid, icon.name)
 end
 ```
@@ -706,7 +722,7 @@ Get a collective:
 
 ```lua
 local corners = icon:getCollective("IconCorners")
-for _, corner in pairs(corners) do
+for _, corner in corners do
 	corner.CornerRadius = UDim.new(0, 6)
 end
 ```
@@ -714,7 +730,7 @@ end
 Get instance or collective:
 
 ```lua
-for _, instance in pairs(icon:getInstanceOrCollective("IconCorners")) do
+for _, instance in icon:getInstanceOrCollective("IconCorners") do
 	print(instance)
 end
 ```

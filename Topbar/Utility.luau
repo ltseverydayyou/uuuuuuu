@@ -1,40 +1,13 @@
-local __lt = (function()
-	local globalEnv = (getgenv and getgenv()) or _G or {}
-	local sharedEnv = rawget(_G, "shared")
-	local cacheHost = type(sharedEnv) == "table" and sharedEnv or (type(globalEnv) == "table" and globalEnv or nil)
-	if cacheHost then
-		local cached = rawget(cacheHost, "__lt_service_resolver")
-		if type(cached) == "table" then
-			return cached
-		end
-	end
-	local loader = loadstring or load
-	if type(loader) ~= "function" then
-		error("Service resolver loader unavailable")
-	end
-	local resolver =
-		loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
-	if type(resolver) ~= "function" then
-		error("Service resolver failed to compile")
-	end
-	local loaded = resolver()
-	if type(loaded) ~= "table" then
-		error("Service resolver failed to load")
-	end
-	if cacheHost then
-		cacheHost.__lt_service_resolver = loaded
-	end
-	return loaded
-end)()
-
 local Utility = {}
-local Players = __lt.gs("Players")
+local Players = __lt.cs("Players", cloneref)
 local localPlayer = Players.LocalPlayer
 
 function Utility.createStagger(delayTime, callback, delayInitially)
+
 	local staggerActive = false
 	local multipleCalls = false
 	if not delayTime or delayTime == 0 then
+
 		delayTime = 0.01
 	end
 	local function staggeredCallback(...)
@@ -54,6 +27,7 @@ function Utility.createStagger(delayTime, callback, delayInitially)
 		task.delay(delayTime, function()
 			staggerActive = false
 			if multipleCalls then
+
 				staggeredCallback(table.unpack(packedArgs))
 			end
 		end)
@@ -62,21 +36,23 @@ function Utility.createStagger(delayTime, callback, delayInitially)
 end
 
 function Utility.round(n)
+
 	return math.floor(n + 0.5)
 end
 
 function Utility.reverseTable(t)
-	for i = 1, math.floor(#t / 2) do
+	for i = 1, math.floor(#t/2) do
 		local j = #t - i + 1
 		t[i], t[j] = t[j], t[i]
 	end
 end
 
 function Utility.copyTable(t)
+
 	assert(type(t) == "table", "First argument must be a table")
 	local tCopy = table.create(#t)
-	for k, v in pairs(t) do
-		if type(v) == "table" then
+	for k,v in t do
+		if (type(v) == "table") then
 			tCopy[k] = Utility.copyTable(v)
 		else
 			tCopy[k] = v
@@ -85,85 +61,7 @@ function Utility.copyTable(t)
 	return tCopy
 end
 
-local validCharacters = {
-	"a",
-	"b",
-	"c",
-	"d",
-	"e",
-	"f",
-	"g",
-	"h",
-	"i",
-	"j",
-	"k",
-	"l",
-	"m",
-	"n",
-	"o",
-	"p",
-	"q",
-	"r",
-	"s",
-	"t",
-	"u",
-	"v",
-	"w",
-	"x",
-	"y",
-	"z",
-	"A",
-	"B",
-	"C",
-	"D",
-	"E",
-	"F",
-	"G",
-	"H",
-	"I",
-	"J",
-	"K",
-	"L",
-	"M",
-	"N",
-	"O",
-	"P",
-	"Q",
-	"R",
-	"S",
-	"T",
-	"U",
-	"V",
-	"W",
-	"X",
-	"Y",
-	"Z",
-	"1",
-	"2",
-	"3",
-	"4",
-	"5",
-	"6",
-	"7",
-	"8",
-	"9",
-	"0",
-	"<",
-	">",
-	"?",
-	"@",
-	"{",
-	"}",
-	"[",
-	"]",
-	"!",
-	"(",
-	")",
-	"=",
-	"+",
-	"~",
-	"#",
-}
+local validCharacters = {"a","b","c","d","e","f","g","h","i","j","k","l","m","n","o","p","q","r","s","t","u","v","w","x","y","z","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","1","2","3","4","5","6","7","8","9","0","<",">","?","@","{","}","[","]","!","(",")","=","+","~","#"}
 function Utility.generateUID(length)
 	length = length or 8
 	local UID = ""
@@ -171,13 +69,14 @@ function Utility.generateUID(length)
 	local total = #list
 	for i = 1, length do
 		local randomCharacter = list[math.random(1, total)]
-		UID = UID .. randomCharacter
+		UID = UID..randomCharacter
 	end
 	return UID
 end
 
 local instanceTrackers = {}
 function Utility.setVisible(instance, bool, sourceUID)
+
 	local tracker = instanceTrackers[instance]
 	if not tracker then
 		tracker = {}
@@ -193,7 +92,7 @@ function Utility.setVisible(instance, bool, sourceUID)
 	end
 	local isVisible = bool
 	if bool then
-		for sourceUID, _ in pairs(tracker) do
+		for sourceUID, _ in tracker do
 			isVisible = false
 			break
 		end
@@ -202,17 +101,31 @@ function Utility.setVisible(instance, bool, sourceUID)
 end
 
 function Utility.formatStateName(incomingStateName)
-	return string.upper(string.sub(incomingStateName, 1, 1)) .. string.lower(string.sub(incomingStateName, 2))
+	return string.upper(string.sub(incomingStateName, 1, 1))..string.lower(string.sub(incomingStateName, 2))
+end
+
+function Utility.isReducedMotion()
+	local success, isEnabled = pcall(function()
+		return __lt.cs("GuiService", cloneref).ReducedMotionEnabled
+	end)
+	return success and isEnabled == true
+end
+
+function Utility.getTweenInfo(tweenInfo)
+
+	if Utility.isReducedMotion() then
+		return TweenInfo.new(0)
+	end
+	return tweenInfo
 end
 
 function Utility.localPlayerRespawned(callback)
+
 	return localPlayer.CharacterRemoving:Connect(callback)
 end
 
 function Utility.getClippedContainer(screenGui)
-	if not screenGui then
-		return nil
-	end
+
 	local clippedContainer = screenGui:FindFirstChild("ClippedContainer")
 	if not clippedContainer then
 		clippedContainer = Instance.new("Folder")
@@ -223,7 +136,7 @@ function Utility.getClippedContainer(screenGui)
 end
 
 local Janitor = Import(script.Parent.Packages.Janitor)
-local GuiService = __lt.gs("GuiService")
+local GuiService = __lt.cs("GuiService", cloneref)
 function Utility.clipOutside(icon, instance)
 	local cloneJanitor = icon.janitor:add(Janitor.new())
 	instance.Destroying:Once(function()
@@ -257,25 +170,24 @@ function Utility.clipOutside(icon, instance)
 	local Icon = Import(icon.iconModule)
 	local container = Icon.container
 	local function updateScreenGui()
-		local originalScreenGui = originalParent and originalParent:FindFirstAncestorWhichIsA("ScreenGui")
-		if originalScreenGui and string.match(originalScreenGui.Name, "Clipped") then
-			screenGui = originalScreenGui
-		elseif originalScreenGui then
-			screenGui = container[originalScreenGui.Name .. "Clipped"] or container.TopbarStandardClipped
-		else
-			screenGui = container.TopbarStandardClipped or container.TopbarStandard
+		if icon.isDestroyed then return end
+		local original = originalParent:FindFirstAncestorWhichIsA("ScreenGui")
+		local clipped
+		for key, gui in container do
+			if gui == original then
+				clipped = if key:sub(-7) == "Clipped" then gui else container[key .. "Clipped"]
+				break
+			end
 		end
-		local clippedContainer = Utility.getClippedContainer(screenGui)
-		if not clippedContainer then
-			return
-		end
-		instance.AnchorPoint = Vector2.new(0, 0)
-		instance.Parent = clippedContainer
+		screenGui = clipped or (if icon.alignment == "Center" then container.TopbarCenteredClipped else container.TopbarStandardClipped)
+		local target = Utility.getClippedContainer(screenGui)
+		if instance.AnchorPoint ~= Vector2.zero then instance.AnchorPoint = Vector2.zero end
+		if instance.Parent ~= target then instance.Parent = target end
 	end
 	cloneJanitor:add(icon.alignmentChanged:Connect(updateScreenGui))
 	updateScreenGui()
 
-	for _, child in pairs(instance:GetChildren()) do
+	for _, child in instance:GetChildren() do
 		if child:IsA("UIAspectRatioConstraint") then
 			child:Clone().Parent = clone
 		end
@@ -298,7 +210,9 @@ function Utility.clipOutside(icon, instance)
 
 	local previousScroller
 	local function checkIfOutsideParentXBounds()
+
 		task.defer(function()
+
 			local parentInstance
 			local ourUID = icon.UID
 			local nextIconUID = ourUID
@@ -326,7 +240,7 @@ function Utility.clipOutside(icon, instance)
 				return
 			end
 			local pos = instance.AbsolutePosition
-			local halfSize = instance.AbsoluteSize / 2
+			local halfSize = instance.AbsoluteSize/2
 			local parentPos = parentInstance.AbsolutePosition
 			local parentSize = parentInstance.AbsoluteSize
 			local posHalf = (pos + halfSize)
@@ -344,7 +258,7 @@ function Utility.clipOutside(icon, instance)
 				local connection = parentInstance:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function()
 					checkIfOutsideParentXBounds()
 				end)
-				cloneJanitor:add(connection, "Disconnect", "TrackUtilityScroller-" .. ourUID)
+				cloneJanitor:add(connection, "Disconnect", "TrackUtilityScroller-"..ourUID)
 			end
 		end)
 	end
@@ -352,11 +266,12 @@ function Utility.clipOutside(icon, instance)
 	local camera = workspace.CurrentCamera
 	local additionalOffsetX = instance:GetAttribute("AdditionalOffsetX") or 0
 	local function trackProperty(property)
-		local absoluteProperty = "Absolute" .. property
+		local absoluteProperty = "Absolute"..property
 		local function updateProperty()
 			local cloneValue = clone[absoluteProperty]
 			local absoluteValue = UDim2.fromOffset(cloneValue.X, cloneValue.Y)
 			if property == "Position" then
+
 				local SIDE_PADDING = 4
 				local limitX = camera.ViewportSize.X - instance.AbsoluteSize.X - SIDE_PADDING
 				local inputX = absoluteValue.X.Offset
@@ -379,6 +294,7 @@ function Utility.clipOutside(icon, instance)
 				absoluteValue += UDim2.fromOffset(-offsetX, topbarInset.Height)
 
 				checkIfOutsideParentXBounds()
+
 			end
 			instance[property] = absoluteValue
 		end
@@ -397,13 +313,16 @@ function Utility.clipOutside(icon, instance)
 				updatePropertyStaggered()
 			end))
 		end
+
 	end
 	task.delay(0.1, checkIfOutsideParentXBounds)
 	checkIfOutsideParentXBounds()
 	updateVisibility()
 	trackProperty("Position")
 
-	cloneJanitor:add(instance:GetPropertyChangedSignal("Visible"):Connect(function() end))
+	cloneJanitor:add(instance:GetPropertyChangedSignal("Visible"):Connect(function()
+
+	end))
 
 	local shouldTrackCloneSize = instance:GetAttribute("TrackCloneSize")
 	if shouldTrackCloneSize then
@@ -419,6 +338,7 @@ function Utility.clipOutside(icon, instance)
 end
 
 function Utility.joinFeature(originalIcon, parentIcon, iconsArray, scrollingFrameOrFrame)
+
 	local joinJanitor = originalIcon.joinJanitor
 	joinJanitor:clean()
 	if not scrollingFrameOrFrame then
@@ -436,9 +356,10 @@ function Utility.joinFeature(originalIcon, parentIcon, iconsArray, scrollingFram
 	end
 	joinJanitor:add(parentIcon.alignmentChanged:Connect(updateAlignent))
 	updateAlignent()
-	originalIcon:modifyTheme({ "IconButton", "BackgroundTransparency", 1 }, "JoinModification")
-	originalIcon:modifyTheme({ "ClickRegion", "Active", false }, "JoinModification")
+	originalIcon:modifyTheme({"IconButton", "BackgroundTransparency", 1}, "JoinModification")
+	originalIcon:modifyTheme({"ClickRegion", "Active", false}, "JoinModification")
 	if parentIcon.childModifications then
+
 		task.defer(function()
 			originalIcon:modifyTheme(parentIcon.childModifications, parentIcon.childModificationsUID)
 		end)
@@ -468,7 +389,7 @@ function Utility.joinFeature(originalIcon, parentIcon, iconsArray, scrollingFram
 		if not joinedFrame then
 			return
 		end
-		for i, iconUID in pairs(iconsArray) do
+		for i, iconUID in iconsArray do
 			if iconUID == originalIconUID then
 				table.remove(iconsArray, i)
 				break
@@ -488,7 +409,7 @@ function Utility.joinFeature(originalIcon, parentIcon, iconsArray, scrollingFram
 		local parentHasNoChildren = true
 		local parentChildIcons = parentIcon.childIconsDict
 		parentChildIcons[originalIconUID] = nil
-		for childIconUID, _ in pairs(parentChildIcons) do
+		for childIconUID, _ in parentChildIcons do
 			parentHasNoChildren = false
 			break
 		end
@@ -496,7 +417,9 @@ function Utility.joinFeature(originalIcon, parentIcon, iconsArray, scrollingFram
 			parentIcon:setEnabled(false)
 		end
 		updateAlignent()
+
 	end)
+
 end
 
 return Utility

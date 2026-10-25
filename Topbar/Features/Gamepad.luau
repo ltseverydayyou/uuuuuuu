@@ -1,59 +1,35 @@
-local __lt = (function()
-	local globalEnv = (getgenv and getgenv()) or _G or {}
-	local sharedEnv = rawget(_G, "shared")
-	local cacheHost = type(sharedEnv) == "table" and sharedEnv or (type(globalEnv) == "table" and globalEnv or nil)
-	if cacheHost then
-		local cached = rawget(cacheHost, "__lt_service_resolver")
-		if type(cached) == "table" then
-			return cached
-		end
-	end
-	local loader = loadstring or load
-	if type(loader) ~= "function" then
-		error("Service resolver loader unavailable")
-	end
-	local resolver =
-		loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
-	if type(resolver) ~= "function" then
-		error("Service resolver failed to compile")
-	end
-	local loaded = resolver()
-	if type(loaded) ~= "table" then
-		error("Service resolver failed to load")
-	end
-	if cacheHost then
-		cacheHost.__lt_service_resolver = loaded
-	end
-	return loaded
-end)()
-
-local GamepadService = __lt.gs("GamepadService")
-local UserInputService = __lt.gs("UserInputService")
-local GuiService = __lt.gs("GuiService")
-local Janitor = Import(script.Parent.Parent.Packages.Janitor)
+local GamepadService = __lt.cs("GamepadService", cloneref)
+local UserInputService = __lt.cs("UserInputService", cloneref)
+local GuiService = __lt.cs("GuiService", cloneref)
 
 local DEFAULT_HIGHLIGHT_KEY = Enum.KeyCode.DPadUp
 local GAMEPAD_INPUT = Enum.PreferredInput.Gamepad
 local Gamepad = {}
 local Icon
-local startJanitor = nil
-local startToken = 0
+local runId = 0
+local startJan
+local Janitor = Import(script.Parent.Parent.Packages.Janitor)
+
+function Gamepad.stop()
+	runId += 1
+	if startJan then
+		startJan:Destroy()
+		startJan = nil
+	end
+end
 
 function Gamepad.start(incomingIcon)
-	startToken += 1
-	local token = startToken
-	if startJanitor then
-		startJanitor:Destroy()
-	end
-	startJanitor = Janitor.new()
+	Gamepad.stop()
+	startJan = Janitor.new()
+	local token = runId
+
 	Icon = incomingIcon
 	Icon.highlightKey = if Icon.highlightKey ~= nil then Icon.highlightKey else DEFAULT_HIGHLIGHT_KEY
 	Icon.highlightIcon = false
 
 	task.delay(1, function()
-		if token ~= startToken then
-			return
-		end
+		if token ~= runId or Icon._dead then return end
+
 		local iconsDict = Icon.iconsDictionary
 		local function getIconFromSelectedObject()
 			local clickRegion = GuiService.SelectedObject
@@ -66,7 +42,9 @@ function Gamepad.start(incomingIcon)
 		local usedIndicatorOnce = DEFAULT_HIGHLIGHT_KEY ~= Icon.highlightKey
 		local usedBOnce = DEFAULT_HIGHLIGHT_KEY ~= Icon.highlightKey
 		local Selection = Import(script.Parent.Parent.Elements.Selection)
+		if token ~= runId or Icon._dead then return end
 		local function updateSelectedObject()
+			if token ~= runId or Icon._dead then return end
 			local icon = getIconFromSelectedObject()
 			local isUsingGamepad = UserInputService.PreferredInput == GAMEPAD_INPUT
 			if icon then
@@ -85,11 +63,7 @@ function Gamepad.start(incomingIcon)
 				if previousHighlightedIcon and previousHighlightedIcon ~= icon then
 					previousHighlightedIcon:setIndicator()
 				end
-				local newIndicator = if isUsingGamepad
-						and not usedBOnce
-						and not icon.parentIconUID
-					then Enum.KeyCode.ButtonB
-					else nil
+				local newIndicator = if isUsingGamepad and not usedBOnce and not icon.parentIconUID then Enum.KeyCode.ButtonB else nil
 				previousHighlightedIcon = icon
 				Icon.lastHighlightedIcon = icon
 				icon:setIndicator(newIndicator)
@@ -99,15 +73,17 @@ function Gamepad.start(incomingIcon)
 					previousHighlightedIcon = Gamepad.getIconToHighlight()
 				end
 				if newIndicator == Icon.highlightKey then
+
 					usedIndicatorOnce = true
 				else
+
 				end
 				if previousHighlightedIcon then
 					previousHighlightedIcon:setIndicator(newIndicator)
 				end
 			end
 		end
-		startJanitor:add(GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(updateSelectedObject))
+		startJan:add(GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(updateSelectedObject))
 
 		local function preferredInputChanged()
 			local preferredInput = UserInputService.PreferredInput
@@ -119,11 +95,13 @@ function Gamepad.start(incomingIcon)
 			end
 			updateSelectedObject()
 		end
-		startJanitor:add(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(preferredInputChanged))
+		startJan:add(UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(preferredInputChanged))
 		preferredInputChanged()
+		if token ~= runId or Icon._dead then return end
 
-		startJanitor:add(UserInputService.InputBegan:Connect(function(input, touchingAnObject)
+		startJan:add(UserInputService.InputBegan:Connect(function(input, touchingAnObject)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+
 				local icon = getIconFromSelectedObject()
 				if icon then
 					GuiService.SelectedObject = nil
@@ -137,6 +115,7 @@ function Gamepad.start(incomingIcon)
 			if iconToHighlight then
 				if GamepadService.GamepadCursorEnabled then
 					task.wait(0.2)
+					if token ~= runId or Icon._dead or iconToHighlight.isDestroyed then return end
 					GamepadService:DisableGamepadCursor()
 				end
 				local clickRegion = iconToHighlight:getInstance("ClickRegion")
@@ -147,11 +126,12 @@ function Gamepad.start(incomingIcon)
 end
 
 function Gamepad.getIconToHighlight()
+
 	local iconsDict = Icon.iconsDictionary
 	local iconToHighlight = Icon.highlightIcon or Icon.lastHighlightedIcon
 	if not iconToHighlight then
 		local currentX
-		for _, icon in pairs(iconsDict) do
+		for _, icon in iconsDict do
 			if icon.parentIconUID then
 				continue
 			end
@@ -166,8 +146,10 @@ function Gamepad.getIconToHighlight()
 end
 
 function Gamepad.registerButton(buttonInstance)
+
 	local inputBegan = false
-	local inputBeganConnection = buttonInstance.InputBegan:Connect(function(input)
+	local inputConn = buttonInstance.InputBegan:Connect(function(input)
+
 		inputBegan = true
 		task.wait()
 		task.wait()
@@ -176,22 +158,24 @@ function Gamepad.registerButton(buttonInstance)
 	local connection = UserInputService.InputBegan:Connect(function(input)
 		task.wait()
 		if input.KeyCode == Enum.KeyCode.ButtonA and inputBegan then
+
 			task.wait(0.2)
 			GamepadService:DisableGamepadCursor()
 			GuiService.SelectedObject = buttonInstance
 			return
 		end
 		local isSelected = GuiService.SelectedObject == buttonInstance
-		local unselectKeyCodes = { "ButtonB", "ButtonSelect" }
+		local unselectKeyCodes = {"ButtonB", "ButtonSelect"}
 		local keyName = input.KeyCode.Name
 		if table.find(unselectKeyCodes, keyName) and isSelected then
-			if not (keyName == "ButtonSelect" and not GamepadService.GamepadCursorEnabled) then
+
+			if not(keyName == "ButtonSelect" and not GamepadService.GamepadCursorEnabled) then
 				GuiService.SelectedObject = nil
 			end
 		end
 	end)
 	buttonInstance.Destroying:Once(function()
-		inputBeganConnection:Disconnect()
+		inputConn:Disconnect()
 		connection:Disconnect()
 	end)
 end

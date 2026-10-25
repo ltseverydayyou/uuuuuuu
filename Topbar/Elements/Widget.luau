@@ -1,33 +1,8 @@
-local __lt = (function()
-	local globalEnv = (getgenv and getgenv()) or _G or {}
-	local sharedEnv = rawget(_G, "shared")
-	local cacheHost = type(sharedEnv) == "table" and sharedEnv or (type(globalEnv) == "table" and globalEnv or nil)
-	if cacheHost then
-		local cached = rawget(cacheHost, "__lt_service_resolver")
-		if type(cached) == "table" then
-			return cached
-		end
-	end
-	local loader = loadstring or load
-	if type(loader) ~= "function" then
-		error("Service resolver loader unavailable")
-	end
-	local resolver =
-		loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
-	if type(resolver) ~= "function" then
-		error("Service resolver failed to compile")
-	end
-	local loaded = resolver()
-	if type(loaded) ~= "table" then
-		error("Service resolver failed to load")
-	end
-	if cacheHost then
-		cacheHost.__lt_service_resolver = loaded
-	end
-	return loaded
-end)()
-
 return function(icon, Icon)
+
+	local Utility = Import(script.Parent.Parent.Utility)
+	local hasSizedOnScreen = false
+
 	local widget = Instance.new("Frame")
 	widget:SetAttribute("WidgetUID", icon.UID)
 	widget.Name = "Widget"
@@ -36,9 +11,6 @@ return function(icon, Icon)
 	widget.ZIndex = 20
 	widget.Active = false
 	widget.ClipsDescendants = true
-	widget:SetAttribute("MinimumWidth", 44)
-	widget:SetAttribute("MinimumHeight", 44)
-	widget:SetAttribute("BorderSize", 4)
 
 	local button = Instance.new("Frame")
 	button.Name = "IconButton"
@@ -48,21 +20,21 @@ return function(icon, Icon)
 	button.Parent = widget
 	button.ClipsDescendants = true
 	button.Active = false
-	icon.janitor:add(icon.deselected:Connect(function()
+	icon.deselected:Connect(function()
 		button.ClipsDescendants = true
 		task.delay(0.2, function()
-			if icon.isDestroyed then
-				return
-			end
 			if icon.isSelected then
 				button.ClipsDescendants = false
 			end
 		end)
-	end))
+	end)
 
-	local GuiService = __lt.gs("GuiService")
+	local GuiService = __lt.cs("GuiService", cloneref)
 	icon:setBehaviour("IconButton", "BackgroundTransparency", function(value)
-		local preference = GuiService.PreferredTransparency
+		local ok, preference = pcall(function()
+			return GuiService.PreferredTransparency
+		end)
+		if not ok or type(preference) ~= "number" then preference = 1 end
 		local newValue = value * preference
 		if value == 1 then
 			return value
@@ -98,7 +70,7 @@ return function(icon, Icon)
 	local overlay = iconSpot:Clone()
 	overlay.UICorner.Name = "OverlayUICorner"
 	overlay.Name = "IconOverlay"
-	overlay.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	overlay.BackgroundColor3 = Color3.fromRGB(208, 217, 251)
 	overlay.ZIndex = iconSpot.ZIndex + 1
 	overlay.Size = UDim2.new(1, 0, 1, 0)
 	overlay.Position = UDim2.new(0, 0, 0, 0)
@@ -140,7 +112,7 @@ return function(icon, Icon)
 
 	local paddingLeft = Instance.new("Frame")
 	paddingLeft.Name = "PaddingLeft"
-	paddingLeft.LayoutOrder = 1
+	paddingLeft.LayoutOrder = 0
 	paddingLeft.ZIndex = 5
 	paddingLeft.BorderColor3 = Color3.fromRGB(0, 0, 0)
 	paddingLeft.BackgroundTransparency = 1
@@ -161,7 +133,7 @@ return function(icon, Icon)
 
 	local paddingRight = Instance.new("Frame")
 	paddingRight.Name = "PaddingRight"
-	paddingRight.LayoutOrder = 5
+	paddingRight.LayoutOrder = 7
 	paddingRight.ZIndex = 5
 	paddingRight.BorderColor3 = Color3.fromRGB(0, 0, 0)
 	paddingRight.BackgroundTransparency = 1
@@ -180,7 +152,7 @@ return function(icon, Icon)
 	iconLabelContainer.Parent = contents
 
 	local iconLabel = Instance.new("TextLabel")
-	local viewportX = workspace.CurrentCamera.ViewportSize.X + 200
+	local viewportX = workspace.CurrentCamera.ViewportSize.X+200
 	iconLabel.Name = "IconLabel"
 	iconLabel.LayoutOrder = 4
 	iconLabel.ZIndex = 15
@@ -190,11 +162,10 @@ return function(icon, Icon)
 	iconLabel.BackgroundTransparency = 1
 	iconLabel.Position = UDim2.fromScale(0, 0)
 	iconLabel.RichText = true
-	iconLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	iconLabel.TextColor3 = Color3.fromRGB(247, 247, 248)
 	iconLabel.TextXAlignment = Enum.TextXAlignment.Left
 	iconLabel.Text = ""
 	iconLabel.TextWrapped = true
-	iconLabel.TextWrap = true
 	iconLabel.TextScaled = false
 	iconLabel.Active = false
 	iconLabel.AutoLocalize = true
@@ -218,14 +189,15 @@ return function(icon, Icon)
 	iconImageCorner.Name = "IconImageCorner"
 	iconImageCorner.Parent = iconImage
 
-	local TweenService = __lt.gs("TweenService")
+	local TweenService = __lt.cs("TweenService", cloneref)
 	local resizingCount = 0
 	local function handleLabelAndImageChangesUnstaggered(forceUpdateString)
+
 		task.defer(function()
 			local indicator = icon.indicator
 			local usingIndicator = indicator and indicator.Visible
 			local usingText = usingIndicator or iconLabel.Text ~= ""
-			local usingImage = iconImage.Image ~= "" and iconImage.Image ~= nil
+			local usingImage = iconImage.Image ~= "" or iconImage.ImageContent.SourceType ~= Enum.ContentSourceType.None
 			local _alignment = Enum.HorizontalAlignment.Center
 			local NORMAL_BUTTON_SIZE = UDim2.fromScale(1, 1)
 			local buttonSize = NORMAL_BUTTON_SIZE
@@ -252,38 +224,47 @@ return function(icon, Icon)
 			button.Size = buttonSize
 
 			local function getItemWidth(item)
-				local targetWidth = item:GetAttribute("TargetWidth") or item.AbsoluteSize.X
-				return targetWidth
+
+				local targetWidth = item:GetAttribute("TargetWidth")
+				if targetWidth then
+					return targetWidth
+				end
+				local automaticSize = item.AutomaticSize
+				local isAutomaticX = automaticSize == Enum.AutomaticSize.X or automaticSize == Enum.AutomaticSize.XY
+				if item.Size.X.Scale == 0 and not isAutomaticX then
+					return item.Size.X.Offset
+				end
+				return item.AbsoluteSize.X
 			end
 			local contentsPadding = contentsList.Padding.Offset
 			local initialWidgetWidth = contentsPadding
 			local textWidth = iconLabel.TextBounds.X
 			iconLabelContainer.Size = UDim2.new(0, textWidth, iconLabel.Size.Y.Scale, 0)
-			for _, child in pairs(contents:GetChildren()) do
+			for _, child in contents:GetChildren() do
 				if child:IsA("GuiObject") and child.Visible == true then
 					local itemWidth = getItemWidth(child)
 					initialWidgetWidth += itemWidth + contentsPadding
 				end
 			end
-			local widgetMinimumWidth = widget:GetAttribute("MinimumWidth") or 44
-			local widgetMinimumHeight = widget:GetAttribute("MinimumHeight") or 44
-			local widgetBorderSize = widget:GetAttribute("BorderSize") or 4
-			local widgetWidth = math.clamp(initialWidgetWidth, widgetMinimumWidth, viewportX)
+			local widgetMinimumWidth = widget:GetAttribute("MinimumWidth")
+			local widgetMinimumHeight = widget:GetAttribute("MinimumHeight")
+			local widgetBorderSize = widget:GetAttribute("BorderSize")
+			local widgetWidth = math.clamp(initialWidgetWidth, widgetMinimumWidth, math.max(viewportX, widgetMinimumWidth))
 			local menuIcons = icon.menuIcons
 			local additionalWidth = 0
 			local hasMenu = #menuIcons > 0
 			local showMenu = hasMenu and icon.isSelected
 			if showMenu then
-				for _, frame in pairs(menu:GetChildren()) do
+				for _, frame in menu:GetChildren() do
 					if frame ~= iconSpot and frame:IsA("GuiObject") and frame.Visible then
 						additionalWidth += getItemWidth(frame) + menuUIListLayout.Padding.Offset
 					end
 				end
 				if not iconSpot.Visible then
-					widgetWidth -= (getItemWidth(iconSpot) + menuUIListLayout.Padding.Offset * 2 + widgetBorderSize)
+					widgetWidth -= (getItemWidth(iconSpot) + menuUIListLayout.Padding.Offset*2 + widgetBorderSize)
 				end
-				additionalWidth -= (widgetBorderSize * 0.5)
-				widgetWidth += additionalWidth - (widgetBorderSize * 0.75)
+				additionalWidth -= (widgetBorderSize*0.5)
+				widgetWidth += additionalWidth - (widgetBorderSize*0.75)
 			end
 			menuGap.Visible = showMenu and iconSpot.Visible
 			local desiredWidth = widget:GetAttribute("DesiredWidth")
@@ -292,8 +273,8 @@ return function(icon, Icon)
 			end
 
 			icon.updateMenu:Fire()
-			local preWidth = math.max(widgetWidth - additionalWidth, widgetMinimumWidth)
-			local spotWidth = preWidth - (widgetBorderSize * 2)
+			local preWidth = math.max(widgetWidth-additionalWidth, widgetMinimumWidth)
+			local spotWidth = preWidth-(widgetBorderSize*2)
 			local menuWidth = menu:GetAttribute("MenuWidth")
 			local totalMenuWidth = menuWidth and menuWidth + spotWidth + menuUIListLayout.Padding.Offset + 10
 			if totalMenuWidth then
@@ -312,11 +293,16 @@ return function(icon, Icon)
 			local spotWidthMax = math.max(spotWidth, getItemWidth(iconSpot), iconSpot.AbsoluteSize.X)
 			local widgetWidthMax = math.max(widgetWidth, getItemWidth(widget), widget.AbsoluteSize.X)
 			local SPEED = 750
-			local spotTweenInfo = TweenInfo.new(spotWidthMax / SPEED, style, direction)
-			local widgetTweenInfo = TweenInfo.new(widgetWidthMax / SPEED, style, direction)
+
+			local isFirstSizeOnScreen = not hasSizedOnScreen and contents.AbsoluteSize.Y > 0
+			if isFirstSizeOnScreen then
+				hasSizedOnScreen = true
+			end
+			local spotTweenInfo = if isFirstSizeOnScreen then TweenInfo.new(0) else Utility.getTweenInfo(TweenInfo.new(spotWidthMax/SPEED, style, direction))
+			local widgetTweenInfo = if isFirstSizeOnScreen then TweenInfo.new(0) else Utility.getTweenInfo(TweenInfo.new(widgetWidthMax/SPEED, style, direction))
 			TweenService:Create(iconSpot, spotTweenInfo, {
 				Position = UDim2.new(0, widgetBorderSize, 0.5, 0),
-				Size = UDim2.new(0, spotWidth, 1, -widgetBorderSize * 2),
+				Size = UDim2.new(0, spotWidth, 1, -widgetBorderSize*2),
 			}):Play()
 			TweenService:Create(clickRegion, spotTweenInfo, {
 				Size = UDim2.new(0, spotWidth, 1, 0),
@@ -332,12 +318,12 @@ return function(icon, Icon)
 			})
 			movingTween:Play()
 			resizingCount += 1
-			for i = 1, widgetTweenInfo.Time * 100 do
-				task.delay(i / 100, function()
+			for step = 1, math.max(widgetTweenInfo.Time * 100, 1) do
+				task.delay(step/100, function()
 					Icon.iconChanged:Fire(icon)
 				end)
 			end
-			task.delay(widgetTweenInfo.Time - 0.2, function()
+			task.delay(widgetTweenInfo.Time-0.2, function()
 				resizingCount -= 1
 				task.defer(function()
 					if resizingCount == 0 then
@@ -348,8 +334,17 @@ return function(icon, Icon)
 			icon:updateParent()
 		end)
 	end
-	local Utility = Import(script.Parent.Parent.Utility)
 	local handleLabelAndImageChanges = Utility.createStagger(0.01, handleLabelAndImageChangesUnstaggered)
+
+	local lastContentsHeight = contents.AbsoluteSize.Y
+	contents:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		local contentsHeight = contents.AbsoluteSize.Y
+		if contentsHeight ~= lastContentsHeight then
+			lastContentsHeight = contentsHeight
+			handleLabelAndImageChanges()
+		end
+	end)
+	iconLabel:GetPropertyChangedSignal("TextBounds"):Connect(handleLabelAndImageChanges)
 	local firstTimeSettingFontFace = true
 	icon:setBehaviour("IconLabel", "Text", handleLabelAndImageChanges)
 	icon:setBehaviour("IconLabel", "FontFace", function(value)
@@ -358,6 +353,7 @@ return function(icon, Icon)
 			return
 		end
 		task.spawn(function()
+
 			handleLabelAndImageChanges()
 			if firstTimeSettingFontFace then
 				firstTimeSettingFontFace = false
@@ -372,9 +368,7 @@ return function(icon, Icon)
 		task.defer(function()
 			local borderOffset = widget:GetAttribute("BorderSize")
 			local alignment = icon.alignment
-			local alignmentOffset = (iconSpot.Visible == false and 0)
-				or (alignment == "Right" and -borderOffset)
-				or borderOffset
+			local alignmentOffset = (iconSpot.Visible == false and 0) or (alignment == "Right" and -borderOffset) or borderOffset
 			menu.Position = UDim2.new(0, alignmentOffset, 0, 0)
 			menuGap.Size = UDim2.fromOffset(borderOffset, 0)
 			menuUIListLayout.Padding = UDim.new(0, 0)
@@ -383,31 +377,36 @@ return function(icon, Icon)
 	end
 	icon:setBehaviour("Widget", "BorderSize", updateBorderSize)
 	icon:setBehaviour("IconSpot", "Visible", updateBorderSize)
-	icon.janitor:add(icon.startMenuUpdate:Connect(handleLabelAndImageChanges))
-	icon.janitor:add(icon.updateSize:Connect(handleLabelAndImageChanges))
+	icon.startMenuUpdate:Connect(handleLabelAndImageChanges)
+	icon.updateSize:Connect(handleLabelAndImageChanges)
 	icon:setBehaviour("ContentsList", "HorizontalAlignment", handleLabelAndImageChanges)
 	icon:setBehaviour("Widget", "Visible", handleLabelAndImageChanges)
 	icon:setBehaviour("Widget", "DesiredWidth", handleLabelAndImageChanges)
 	icon:setBehaviour("Widget", "MinimumWidth", handleLabelAndImageChanges)
+	icon:setBehaviour("PaddingLeft", "Size", handleLabelAndImageChanges)
+	icon:setBehaviour("PaddingCenter", "Size", handleLabelAndImageChanges)
+	icon:setBehaviour("PaddingRight", "Size", handleLabelAndImageChanges)
 	icon:setBehaviour("Widget", "MinimumHeight", handleLabelAndImageChanges)
 	icon:setBehaviour("Indicator", "Visible", handleLabelAndImageChanges)
 	icon:setBehaviour("IconImageRatio", "AspectRatio", handleLabelAndImageChanges)
 	icon:setBehaviour("IconImage", "Image", function(value)
-		local textureId = (tonumber(value) and "http://www.roblox.com/asset/?id=" .. value) or value or ""
-		if iconImage.Image ~= textureId then
+		local isContent = typeof(value) == "Content"
+		local textureId = if isContent then value elseif tonumber(value) then `rbxassetid://{value}` else value or ""
+		local currentValue = if isContent then iconImage.ImageContent else iconImage.Image
+		if currentValue ~= textureId then
 			handleLabelAndImageChanges()
 		end
 		return textureId
 	end)
-	icon.janitor:add(icon.alignmentChanged:Connect(function(newAlignment)
+	icon.alignmentChanged:Connect(function(newAlignment)
 		if newAlignment == "Center" then
 			newAlignment = "Left"
 		end
 		menuUIListLayout.HorizontalAlignment = Enum.HorizontalAlignment[newAlignment]
 		updateBorderSize()
-	end))
+	end)
 
-	local Players = __lt.gs("Players")
+	local Players = __lt.cs("Players", cloneref)
 	local localPlayer = Players.LocalPlayer
 	local lastLocaleId = localPlayer.LocaleId
 	icon.janitor:add(localPlayer:GetPropertyChangedSignal("LocaleId"):Connect(function()
@@ -425,9 +424,9 @@ return function(icon, Icon)
 	local iconImageScale = Instance.new("NumberValue")
 	iconImageScale.Name = "IconImageScale"
 	iconImageScale.Parent = iconImage
-	icon.janitor:add(iconImageScale:GetPropertyChangedSignal("Value"):Connect(function()
+	iconImageScale:GetPropertyChangedSignal("Value"):Connect(function()
 		iconImage.Size = UDim2.new(iconImageScale.Value, 0, iconImageScale.Value, 0)
-	end))
+	end)
 
 	local UIAspectRatioConstraint = Instance.new("UIAspectRatioConstraint")
 	UIAspectRatioConstraint.Name = "IconImageRatio"

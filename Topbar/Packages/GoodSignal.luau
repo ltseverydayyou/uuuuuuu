@@ -1,32 +1,3 @@
-local __lt = (function()
-	local globalEnv = (getgenv and getgenv()) or _G or {}
-	local sharedEnv = rawget(_G, "shared")
-	local cacheHost = type(sharedEnv) == "table" and sharedEnv or (type(globalEnv) == "table" and globalEnv or nil)
-	if cacheHost then
-		local cached = rawget(cacheHost, "__lt_service_resolver")
-		if type(cached) == "table" then
-			return cached
-		end
-	end
-	local loader = loadstring or load
-	if type(loader) ~= "function" then
-		error("Service resolver loader unavailable")
-	end
-	local resolver =
-		loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")
-	if type(resolver) ~= "function" then
-		error("Service resolver failed to compile")
-	end
-	local loaded = resolver()
-	if type(loaded) ~= "table" then
-		error("Service resolver failed to load")
-	end
-	if cacheHost then
-		cacheHost.__lt_service_resolver = loaded
-	end
-	return loaded
-end)()
-
 local freeRunnerThread = nil
 
 local function acquireRunnerThreadAndCallEventHandler(fn, ...)
@@ -38,6 +9,7 @@ local function acquireRunnerThreadAndCallEventHandler(fn, ...)
 end
 
 local function runEventHandlerInFreeThread()
+
 	while true do
 		acquireRunnerThreadAndCallEventHandler(coroutine.yield())
 	end
@@ -78,7 +50,7 @@ setmetatable(Connection, {
 	end,
 	__newindex = function(tb, key, value)
 		error(("Attempt to set Connection::%s (not a valid member)"):format(tostring(key)), 2)
-	end,
+	end
 })
 
 local Signal = {}
@@ -123,7 +95,7 @@ end
 
 function Signal:Wait()
 	local waitingCoroutine = coroutine.running()
-	local cn
+	local cn;
 	cn = self:Connect(function(...)
 		cn:Disconnect()
 		task.spawn(waitingCoroutine, ...)
@@ -132,7 +104,7 @@ function Signal:Wait()
 end
 
 function Signal:Once(fn)
-	local cn
+	local cn;
 	cn = self:Connect(function(...)
 		if cn._connected then
 			cn:Disconnect()
@@ -148,7 +120,7 @@ setmetatable(Signal, {
 	end,
 	__newindex = function(tb, key, value)
 		error(("Attempt to set Signal::%s (not a valid member)"):format(tostring(key)), 2)
-	end,
+	end
 })
 
 return Signal

@@ -24,7 +24,7 @@ if not __dcm_isDelta then
 		if type(loader) ~= "function" then
 			return
 		end
-		local src = game:HttpGet("https://gitlab.com/ltseverydayyou/Nameless-Admin/-/raw/main/NamelessAdminNotifications.lua")
+		local src = game:HttpGet("https://ltseverydayyou.gitlab.io/Nameless-Admin/NamelessAdminNotifications.lua")
 		local chunk = loader(src, "@NamelessAdminNotifications.lua")
 		if type(chunk) ~= "function" then
 			return
@@ -150,7 +150,7 @@ local __lt = (function()
 		error("Service resolver loader unavailable")
 	end
 	local okSrc, src = pcall(function()
-		return game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau")
+		return game:HttpGet("https://ltseverydayyou.gitlab.io/ServiceResolver.luau")
 	end)
 	if not (okSrc and type(src) == "string" and src ~= "") then
 		error("Service resolver HTTP failed: " .. tostring(typeof and typeof(src) or type(src)))
@@ -182,7 +182,7 @@ local __NAUIProtector = (function()
 		return nil;
 	end;
 	local okSource, source = pcall(function()
-		return game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/UIprotector.luau");
+		return game:HttpGet("https://ltseverydayyou.gitlab.io/UIprotector.luau");
 	end);
 	if not okSource or type(source) ~= "string" or source == "" then
 		return nil;
@@ -391,7 +391,7 @@ do
 	repeat
 		tries += 1
 		local s, r = runUrl(
-			"https://gitlab.com/ltseverydayyou/Nameless-Admin/-/raw/main/NamelessAdminNotifications.lua",
+			"https://ltseverydayyou.gitlab.io/Nameless-Admin/NamelessAdminNotifications.lua",
 			"@NamelessAdminNotifications.lua"
 		)
 		if s and type(r) == "table" and type(r.Notify) == "function" then
@@ -5588,7 +5588,7 @@ task.defer(function()
 			local function runNA()
 				fixNet(mainGui)
 				local ok, er = runUrl(
-					"https://gitlab.com/ltseverydayyou/Nameless-Admin/-/raw/main/Source.lua",
+					"https://ltseverydayyou.gitlab.io/Nameless-Admin/Source.lua",
 					"@NamelessAdminSource.lua"
 				)
 				if not ok then
@@ -6493,7 +6493,7 @@ local musicState = {
 	tween = nil,
 	activeTab = nil,
 	icon = {
-		sheetUrl = "https://gitlab.com/ltseverydayyou/Nameless-Admin/-/raw/main/NAimages/sheet.png",
+		sheetUrl = "https://ltseverydayyou.gitlab.io/Nameless-Admin/NAimages/sheet.png",
 		sheetAsset = nil,
 		rectOffset = Vector2.new(371, 806),
 		rectSize = Vector2.new(23, 33),

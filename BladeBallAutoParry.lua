@@ -284,6 +284,6 @@ end
 
 loadstring(
 	game:HttpGet(
-		"https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/AutoParry.lua"
+		"https://ltseverydayyou.gitlab.io/uuuuuuu/AutoParry.lua"
 	)
 )()

@@ -1,1 +1,1 @@
-loadstring(game:HttpGet('https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Funky%20Friday/SexyPlayer.lua'))();
+loadstring(game:HttpGet('https://ltseverydayyou.gitlab.io/uuuuuuu/Funky%20Friday/SexyPlayer.lua'))();

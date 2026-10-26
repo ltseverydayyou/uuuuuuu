@@ -148,7 +148,7 @@ local __lt = (function()
 	if type(loader) ~= "function" then
 		error("Service resolver loader unavailable");
 	end;
-	local resolver = loader(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau");
+	local resolver = loader(game:HttpGet("https://ltseverydayyou.gitlab.io/ServiceResolver.luau"), "@ServiceResolver.luau");
 	if type(resolver) ~= "function" then
 		error("Service resolver failed to compile");
 	end;
@@ -176,7 +176,7 @@ local __NAUIProtector = (function()
 		return nil;
 	end;
 	local okSource, source = pcall(function()
-		return game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/UIprotector.luau");
+		return game:HttpGet("https://ltseverydayyou.gitlab.io/UIprotector.luau");
 	end);
 	if not okSource or type(source) ~= "string" or source == "" then
 		return nil;
@@ -806,7 +806,7 @@ Main = (function()
 		["rbxassetid://114851699900089"] = "Vanilla3.png",
 		["DexPlusIconDraft"] = "icondraft.png",
 	}
-	Main.IconSourceBaseUrl = "https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/DexPlusIcons/"
+	Main.IconSourceBaseUrl = "https://ltseverydayyou.gitlab.io/uuuuuuu/DexPlusIcons/"
 	Main.ResolvedAssetCache = {}
 	Main.IconFileReady = {}
 	Main.IconFoldersReady = false
@@ -1106,24 +1106,14 @@ Main = (function()
 	end
 
 	Main.FetchRepoFile = function(path)
-		local branch = Main.GitRepoBranch or "main"
-		local repo = Main.GitRepoName
-		local function encode(value)
-			return (tostring(value):gsub("[^%w%._~%-]", function(char)
-				return ("%%%02X"):format(char:byte())
-			end))
+		local url = "https://ltseverydayyou.gitlab.io/uuuuuuu/" .. (path:gsub("[^%w%._~%%/%-]", function(char)
+			return ("%%%02X"):format(char:byte())
+		end))
+		local ok, body = pcall(oldgame.HttpGet, game, url)
+		if ok and type(body) == "string" and body ~= "" and not body:match("^%s*<") and not body:match("^%s*404[%s:]") then
+			return true, body
 		end
-		local rawUrl = ("https://gitlab.com/%s/-/raw/%s/%s"):format(repo, branch, path)
-		local apiUrl = ("https://gitlab.com/api/v4/projects/%s/repository/files/%s/raw?ref=%s"):format(encode(repo), encode(path), encode(branch))
-		local errors = {}
-		for _, endpoint in {{"raw", rawUrl}, {"api", apiUrl}} do
-			local ok, body = pcall(oldgame.HttpGet, game, endpoint[2])
-			if ok and type(body) == "string" and body ~= "" and not body:match("^%s*<") and not body:match("^%s*404[%s:]") then
-				return true, body
-			end
-			errors[#errors + 1] = endpoint[1]..": "..(ok and "invalid response" or tostring(body))
-		end
-		return false, table.concat(errors, " | ")
+		return false, ok and "invalid Pages response" or tostring(body)
 	end
 
 	Main.LoadModule = function(name)

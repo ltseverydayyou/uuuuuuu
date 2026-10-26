@@ -1,4 +1,4 @@
-local ServiceResolverURL = "https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"
+local ServiceResolverURL = "https://ltseverydayyou.gitlab.io/ServiceResolver.luau"
 local ServiceResolverLoader = loadstring(game:HttpGet(ServiceResolverURL))
 assert(type(ServiceResolverLoader) == "function", "Failed to compile ServiceResolver.luau")
 

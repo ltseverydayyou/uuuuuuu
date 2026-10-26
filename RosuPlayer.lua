@@ -30,8 +30,8 @@ end
 
 
 ap.lturls = {
-    sr = "https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau",
-    uip = "https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/UIprotector.luau"
+    sr = "https://ltseverydayyou.gitlab.io/ServiceResolver.luau",
+    uip = "https://ltseverydayyou.gitlab.io/UIprotector.luau"
 }
 
 ap.req = function(url)

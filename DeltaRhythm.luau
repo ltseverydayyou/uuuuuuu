@@ -5,7 +5,7 @@ end
 local L = loadstring or load
 assert(type(L) == "function", "loadstring/load unavailable")
 local HAS_FIRESIGNAL = type(firesignal) == "function"
-local SR = L(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"), "@ServiceResolver.luau")()
+local SR = L(game:HttpGet("https://ltseverydayyou.gitlab.io/ServiceResolver.luau"), "@ServiceResolver.luau")()
 local R = cloneref or function(v)
 	return v
 end

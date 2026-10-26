@@ -39,7 +39,7 @@ Create topbar buttons, toggles, menus, dropdowns, and small panels from Luau. Bu
 Load the root `Icon.luau` file once in your script:
 
 ```lua
-local Icon = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Icon.luau"))()
+local Icon = loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/uuuuuuu/Icon.luau"))()
 ```
 
 This fork is for executors that support `loadstring` and HTTP downloads. ServiceResolver handles service references, and UIprotector handles the topbar's UI parenting automatically.
@@ -47,7 +47,7 @@ This fork is for executors that support `loadstring` and HTTP downloads. Service
 If the raw GitLab entry URL is blocked, use its API URL:
 
 ```lua
-local url = "https://gitlab.com/api/v4/projects/ltseverydayyou%2Fuuuuuuu/repository/files/Icon.luau/raw?ref=main"
+local url = "https://ltseverydayyou.gitlab.io/uuuuuuu/Icon.luau"
 local Icon = loadstring(game:HttpGet(url))()
 ```
 
@@ -60,7 +60,7 @@ Loading the library again reuses its cached modules. Calling `Icon.new()` still 
 A complete toggle button. Clicking it changes its label, and rerunning the script replaces the old button.
 
 ```lua
-local Icon = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Icon.luau"))()
+local Icon = loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/uuuuuuu/Icon.luau"))()
 
 local old = Icon.getIcon("Demo")
 if old then
@@ -684,7 +684,7 @@ The optional `method` chooses another cleanup method. A function uses `true`. Re
 For a service connection, keep using ServiceResolver:
 
 ```lua
-local SR = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/ltseverydayyou.gitlab.io/-/raw/main/ServiceResolver.luau"))()
+local SR = loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/ServiceResolver.luau"))()
 local input = SR.cs("UserInputService", cloneref)
 
 btn:addToJanitor(input.InputBegan:Connect(function(key, used)
@@ -965,7 +965,7 @@ Read these to inspect state. Prefer the public setters when changing behavior or
 A settings dropdown with an on/off action, a panel toggle, and a refresh action. Each child is registered for cleanup with the parent. Rerunning replaces the previous copy.
 
 ```lua
-local Icon = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Icon.luau"))()
+local Icon = loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/uuuuuuu/Icon.luau"))()
 
 local old = Icon.getIcon("SettingsDemo")
 if old then
@@ -1063,7 +1063,7 @@ A simple, gamepad-friendly error prompt UI (title + message + buttons) with opti
 ```lua
 local Players = game:GetService("Players")
 
-local TrollErrorPrompt = loadstring(game:HttpGet("https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/ErrorPrompter.lua"))()
+local TrollErrorPrompt = loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/uuuuuuu/ErrorPrompter.lua"))()
 
 local player = Players.LocalPlayer
 local pg = player:WaitForChild("PlayerGui")

@@ -1,4 +1,4 @@
-local BASE_URL = "https://gitlab.com/ltseverydayyou/uuuuuuu/-/raw/main/Topbar/"
+local BASE_URL = "https://ltseverydayyou.gitlab.io/uuuuuuu/Topbar/"
 local revision = 4
 local host = type(_G) == "table" and _G or {}
 local loader = rawget(host, "__TopbarHttpLoader")
@@ -47,7 +47,7 @@ local compile = loadstring or load
 assert(type(compile) == "function", "Topbar requires loadstring support")
 
 local function encode(value)
-	return (value:gsub("[^%w%-_%.~]", function(char)
+	return (value:gsub("[^%w%-_%.~/%%]", function(char)
 		return string.format("%%%02X", string.byte(char))
 	end))
 end
@@ -96,9 +96,7 @@ local function fetch(path, project, file)
 	project = project or "uuuuuuu"
 	file = file or "Topbar/" .. path
 	local urls = {
-		"https://gitlab.com/ltseverydayyou/" .. project .. "/-/raw/main/" .. file,
-		"https://gitlab.com/api/v4/projects/" .. encode("ltseverydayyou/" .. project)
-			.. "/repository/files/" .. encode(file) .. "/raw?ref=main",
+		"https://ltseverydayyou.gitlab.io/" .. (project == "ltseverydayyou.gitlab.io" and "" or project .. "/") .. encode(file),
 	}
 	for attempt = 1, 2 do
 		for _, url in urls do

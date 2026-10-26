@@ -83,19 +83,6 @@ local function __NAProtectUI(gui, options)
 	end;
 	return nil;
 end;
-					return table.unpack(results, 1, results.n)
-				end
-			end
-			return __lt.cv(value)
-		end,
-		__newindex = function(_, key, value)
-			__lt.gs(name)[key] = value
-		end,
-		__tostring = function()
-			return tostring(ref)
-		end
-	})
-end
 
 if game.GameId == 5120885191 then
 	local function ClonedService(name)

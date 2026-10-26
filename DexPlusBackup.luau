@@ -2,7 +2,7 @@
 local _dex_boot = {
 	hostEnv = type(__NARootHost) == "table" and __NARootHost or ((getgenv and getgenv()) or _G or {}),
 	launch = getfenv(),
-	patch = "2026-10-09-gc-refs-3",
+	patch = "2026-10-26-save-options-4",
 	kind = "modular",
 }
 _dex_boot.hostGetfenv = _dex_boot.hostEnv.getfenv or getfenv
@@ -458,7 +458,7 @@ DefaultSettings = (function()
 			ObjectSaveNameFormat = "{className}_{name}_{timestamp}"
 		},
 		SaveInstance = {
-			SchemaVersion = 2,
+			SchemaVersion = 3,
 			ExtraOptionsJson = "",
 			Options = {}
 		},
@@ -775,7 +775,8 @@ Main = (function()
 	Main.ModuleHashData = {} -- prevent remote hash fetch; prefer local modules
 	Main.ModuleForceRefresh = false
 	Main.ForceRemoteModules = {Properties = true}
-	Main.ModuleCacheVersion = "2026-10-09-gc-refs-3"
+	Main.ModuleCacheVersion = "2026-10-26-save-options-4"
+	Main.ForceRemoteModules = { SaveInstance = true }
 	Main.ModuleRefreshFlagFile = "DexPlusPlus/RefreshModules.txt"
 	Main.SettingsFile = "DexPlusSettings.json"
 	Main.UserSettingsFile = "DexPlusUserSettings.json"
@@ -1563,11 +1564,125 @@ Main = (function()
 		env.listfiles = listfiles
 		env.loadfile = loadfile
 		env.native_saveinstance = saveinstance
+		do
+			local names, aliases, flips = {}, {}, {}
+			for _, key in {
+				"mode", "Binary", "CompressionMode", "CompressionLevel", "FilePath", "SafeMode", "KillAllScripts",
+				"BoostFPS", "Object", "IsModel", "ShowStatus", "ReadMe", "Decompile", "SaveBytecode", "DecompileTimeout",
+				"BytecodeTimeout", "DecompileIgnore", "SourceCache", "DecompileJobless", "scriptcache", "RecoverScriptsFromAssets",
+				"IsolatePlayers", "IsolateLocalPlayer", "IsolateLocalPlayerCharacter", "IsolateStarterPlayer", "SavePlayerCharacters",
+				"NilInstances", "ExtraInstances", "IgnoreList", "IgnoreSpecialProperties", "AlternativeWritefile", "Anonymous",
+				"RiskyServicesDisabled", "AvoidFileOverwrite", "AntiIdle", "CopyToClipboard", "Callback", "IgnoreProperties",
+				"IgnoreNotArchivable", "SaveNotCreatable", "NotCreatableFixes", "NilInstancesFixes", "IgnoreDefaultProperties",
+				"IgnorePropertiesOfNotScriptsOnScriptsMode", "IgnoreDefaultPlayerScripts", "SaveCacheInterval", "SharedBinaryStrings",
+				"TreatUnionsAsParts", "ShutdownWhenDone", "__DEBUG_MODE"
+			} do names[key:lower()] = key end
+			for key, value in {
+				Clipboard = "CopyToClipboard"; DecompileScripts = "Decompile"; EmbedBytecode = "SaveBytecode";
+				FileName = "FilePath"; IgnoreArchivable = "IgnoreNotArchivable"; IgnoreDefaultProps = "IgnoreDefaultProperties";
+				InstancesBlacklist = "IgnoreList"; IsolatePlayerGui = "IsolateLocalPlayer"; Path = "FilePath";
+				SaveCharacters = "SavePlayerCharacters"; SaveLocalPlayer = "IsolateLocalPlayer"; SaveNilInstances = "NilInstances";
+				SaveNonCreatable = "SaveNotCreatable"; SavePlayerGui = "IsolateLocalPlayer"; SavePlayers = "IsolatePlayers";
+				ShowProgress = "ShowStatus"; StatusText = "ShowStatus"; timeout = "DecompileTimeout"; Debug = "__DEBUG_MODE";
+			} do aliases[key:lower()] = value end
+			for key, value in {
+				DisableCompression = "CompressionMode"; noscripts = "Decompile"; NullifyScripts = "Decompile";
+				RemovePlayerCharacters = "SavePlayerCharacters"; RemovePlayers = "IsolatePlayers"; XML = "Binary";
+			} do flips[key:lower()] = value end
+			local function asBool(value, key)
+				if type(value) == "boolean" then return value end
+				if value == 1 then return true elseif value == 0 then return false end
+				if type(value) == "string" then
+					local text = value:match("^%s*(.-)%s*$"):lower()
+					if text == "true" or text == "on" or text == "1" then return true end
+					if text == "false" or text == "off" or text == "0" then return false end
+				end
+				error(key.." must be true or false", 0)
+			end
+			local function copy(value, seen)
+				if type(value) ~= "table" then return value end
+				seen = seen or {}
+				if seen[value] then return seen[value] end
+				local out = {}
+				seen[value] = out
+				for key, child in value do out[key] = copy(child, seen) end
+				return out
+			end
+			Main.MergeSaveOptions = function(target, source, loose)
+				if source == nil then return target end
+				if type(source) ~= "table" then error("Save options must be a table", 0) end
+				local keys = {}
+				for key in source do
+					if type(key) ~= "string" then error("Save option names must be strings", 0) end
+					keys[#keys + 1] = key
+				end
+				table.sort(keys)
+				for pass = 1, 3 do
+					for _, key in keys do
+						local low = key:lower()
+						local name = names[low] or aliases[low] or flips[low]
+						if not name then
+							if not loose then error("Unknown SynSaveInstance option: "..key, 0) end
+						else
+							local rank = names[low] and (key == name and 3 or 2) or 1
+							if rank == pass then
+								local value = source[key]
+								if flips[low] then value = not asBool(value, key) end
+								target[name] = copy(value)
+							end
+						end
+					end
+				end
+				return target
+			end
+			Main.FixSaveOptions = function(opts)
+				for _, key in {
+					"Binary", "SafeMode", "KillAllScripts", "BoostFPS", "IsModel", "ShowStatus", "ReadMe", "Decompile",
+					"SaveBytecode", "DecompileJobless", "scriptcache", "RecoverScriptsFromAssets", "IsolatePlayers",
+					"IsolateLocalPlayer", "IsolateLocalPlayerCharacter", "IsolateStarterPlayer", "SavePlayerCharacters",
+					"NilInstances", "IgnoreSpecialProperties", "AlternativeWritefile", "AvoidFileOverwrite", "AntiIdle",
+					"CopyToClipboard", "IgnoreNotArchivable", "SaveNotCreatable", "IgnoreDefaultProperties",
+					"IgnorePropertiesOfNotScriptsOnScriptsMode", "IgnoreDefaultPlayerScripts", "SharedBinaryStrings",
+					"TreatUnionsAsParts", "ShutdownWhenDone"
+				} do if opts[key] ~= nil then opts[key] = asBool(opts[key], key) end end
+				for _, key in { "DecompileTimeout", "BytecodeTimeout", "CompressionLevel", "SaveCacheInterval" } do
+					if opts[key] ~= nil then
+						local num = tonumber(opts[key])
+						if not num or num ~= num or math.abs(num) == math.huge then error(key.." must be a finite number", 0) end
+						if key == "CompressionLevel" then num = math.clamp(math.floor(num), -7, 22)
+						elseif key == "SaveCacheInterval" then num = math.max(0, math.floor(num))
+						elseif num ~= -1 and num <= 0 then error(key.." must be greater than 0, or -1 to disable the timeout", 0) end
+						opts[key] = num
+					end
+				end
+				local comp = opts.CompressionMode
+				if type(comp) == "string" then comp = comp:match("^%s*(.-)%s*$"):lower() end
+				if comp == "none" or comp == "off" then comp = false elseif comp == true then comp = "zstd" end
+				if comp ~= nil and comp ~= false and comp ~= "zstd" and comp ~= "lz4" then error("CompressionMode must be zstd, lz4, or false", 0) end
+				opts.CompressionMode = comp
+				if opts.mode ~= nil then
+					if type(opts.mode) ~= "string" then error("mode must be a string", 0) end
+					opts.mode = opts.mode:match("^%s*(.-)%s*$"):lower()
+				end
+				for _, key in { "DecompileIgnore", "IgnoreList", "IgnoreProperties", "ExtraInstances", "NotCreatableFixes", "NilInstancesFixes", "RiskyServicesDisabled" } do
+					if opts[key] ~= nil and type(opts[key]) ~= "table" then error(key.." must be a list or map", 0) end
+				end
+				for key, kind in { Anonymous = "table"; __DEBUG_MODE = "function" } do
+					if opts[key] ~= nil and type(opts[key]) ~= kind then opts[key] = asBool(opts[key], key) end
+				end
+				if opts.FilePath ~= nil and opts.FilePath ~= false and type(opts.FilePath) ~= "string" then error("FilePath must be a string or false", 0) end
+				if opts.Object ~= nil and opts.Object ~= false and typeof(opts.Object) ~= "Instance" then error("Object must be an Instance or false", 0) end
+				if opts.Callback ~= nil and opts.Callback ~= false and type(opts.Callback) ~= "function" then error("Callback must be a function or false", 0) end
+				if opts.SourceCache ~= nil and opts.SourceCache ~= false and type(opts.SourceCache) ~= "table" then error("SourceCache must be a table or false", 0) end
+				if opts.DecompileJobless then opts.scriptcache = true end
+				return opts
+			end
+		end
 		env.saveinstance = (function()
 			if __lt.cs("RunService", cloneref):IsStudio() then return function() error("Cannot run in Roblox Studio!") end end
 
 			local cacheHost = (getgenv and getgenv()) or _G
-			local cacheKey = "__dex_synsaveinstance_v3"
+			local cacheKey = "__dex_synsaveinstance_v4"
 			local cached = type(cacheHost) == "table" and rawget(cacheHost, cacheKey)
 			if type(cached) == "function" then
 				return cached
@@ -1662,131 +1777,28 @@ Main = (function()
 				return synsaveinstance
 			end
 
-			local function copyOptionValue(value)
-				if type(value) ~= "table" then
-					return value
-				end
-				local copy = {}
-				for key, child in value do
-					copy[key] = child
-				end
-				return copy
+
+			local function mergeOptions(target, source)
+				return Main.MergeSaveOptions(target, source)
 			end
 
 			local function applySavedSaveInstanceOptions(finalOptions)
-				local saveState = Settings and Settings.SaveInstance
-				if type(saveState) ~= "table" then
-					return finalOptions
+				local state = Settings and Settings.SaveInstance
+				if type(state) ~= "table" then return finalOptions end
+				Main.MergeSaveOptions(finalOptions, state.Options, true)
+				local fixes = finalOptions.NotCreatableFixes
+				local count = 0
+				if type(fixes) == "table" then for _ in fixes do count += 1 end end
+				if type(fixes) == "table" and (not next(fixes) or ((tonumber(state.SchemaVersion) or 0) < 3 and count == 4 and #fixes == 4 and table.concat(fixes, ",") == "Player,PlayerScripts,PlayerGui,TouchTransmitter")) then
+					finalOptions.NotCreatableFixes = nil
 				end
-
-				local savedOptions = saveState.Options
-				if type(savedOptions) == "table" then
-					for key, value in savedOptions do
-						if finalOptions[key] == nil then
-							finalOptions[key] = copyOptionValue(value)
-						end
-					end
+				local json = state.ExtraOptionsJson
+				if type(json) == "string" and json:match("%S") then
+					local ok, data = pcall(service.HttpService.JSONDecode, service.HttpService, json)
+					if not ok or type(data) ~= "table" then error("Extra Options JSON is invalid", 0) end
+					Main.MergeSaveOptions(finalOptions, data)
 				end
-
-				local extraOptionsJson = saveState.ExtraOptionsJson
-				if type(extraOptionsJson) == "string" and extraOptionsJson:match("%S") then
-					local okDecode, decoded = pcall(service.HttpService.JSONDecode, service.HttpService, extraOptionsJson)
-					if okDecode and type(decoded) == "table" then
-						for key, value in decoded do
-							if finalOptions[key] == nil then
-								finalOptions[key] = copyOptionValue(value)
-							end
-						end
-					end
-				end
-
 				return finalOptions
-			end
-
-			local function mergeOptions(target, sourceOptions)
-				if type(sourceOptions) ~= "table" then
-					return
-				end
-				for key, value in sourceOptions do
-					target[key] = copyOptionValue(value)
-				end
-			end
-
-			local function fixFlags(opts)
-				local defs = { DecompileJobless = false, scriptcache = true }
-				for key, def in defs do
-					local value = opts[key]
-					for name, item in opts do
-						if type(name) == "string" and name ~= key and name:lower() == key:lower() then
-							if value == nil then value = item end
-							opts[name] = nil
-						end
-					end
-					if value == nil then
-						value = def
-					elseif type(value) == "string" then
-						local text = value:lower():match("^%s*(.-)%s*$")
-						value = text == "true" or text == "on" or text == "1"
-					elseif type(value) == "number" then
-						value = value ~= 0
-					end
-					opts[key] = value == true
-				end
-			end
-
-			local function normalizeSaveInstanceOptions(opts)
-				local alias = {
-					timeout = "DecompileTimeout",
-					FileName = "FilePath",
-					IgnoreArchivable = "IgnoreNotArchivable",
-					IgnoreDefaultProps = "IgnoreDefaultProperties",
-					SaveNonCreatable = "SaveNotCreatable",
-					SavePlayers = "IsolatePlayers",
-				}
-				for oldKey, newKey in alias do
-					if opts[oldKey] ~= nil then
-						if opts[newKey] == nil then
-							opts[newKey] = opts[oldKey]
-						end
-						opts[oldKey] = nil
-					end
-				end
-				if opts.noscripts ~= nil then
-					if opts.Decompile == nil then opts.Decompile = not opts.noscripts end
-					opts.noscripts = nil
-				end
-				if opts.RemovePlayerCharacters ~= nil then
-					if opts.SavePlayerCharacters == nil then
-						opts.SavePlayerCharacters = not opts.RemovePlayerCharacters
-					end
-					opts.RemovePlayerCharacters = nil
-				end
-				if opts.RemovePlayers ~= nil then
-					if opts.IsolatePlayers == nil then opts.IsolatePlayers = not opts.RemovePlayers end
-					opts.RemovePlayers = nil
-				end
-				for _, key in {
-					"Debug", "DecompilePrepass", "PrepassConcurrency", "PrepassRateGap",
-					"PrepassMaxScripts", "PrepassApiUrl", "UseUGCValidationService",
-					"IgnoreSharedStrings", "SharedStringOverwrite", "NeutralizeLighting",
-					"ExportObj", "SetStreaming", "StreamingAreaSize", "StreamingRadius",
-					"StreamingTimeout", "StreamingConcurrency", "StreamingSlices",
-					"StreamingMaxTime", "StreamingChunkWait", "StreamingSettleTime",
-					"MaxThreads"
-				} do
-					opts[key] = nil
-				end
-				if opts.CompressionMode == "none" then opts.CompressionMode = false end
-				if typeof(opts.Object) == "Instance" then
-					if opts.Object == game then
-						opts.Object = nil
-						opts.mode = "full"
-						opts.IsModel = false
-					elseif opts.mode == nil or opts.mode == "optimized" then
-						opts.mode = "full"
-					end
-				end
-				return opts
 			end
 
 			local function getLocalHumanoid()
@@ -1862,7 +1874,7 @@ Main = (function()
 
 
 			local function avoidSaveOverwrite(options)
-				if options.AvoidFileOverwrite ~= true or type(options.FilePath) ~= "string" or type(isfile) ~= "function" then
+				if options.CopyToClipboard or options.Callback or options.AvoidFileOverwrite ~= true or type(options.FilePath) ~= "string" or type(isfile) ~= "function" then
 					return
 				end
 				local path = options.FilePath
@@ -1933,8 +1945,15 @@ Main = (function()
 				end
 				if finalOptions.SafeMode == nil then finalOptions.SafeMode = false end
 				if finalOptions.KillAllScripts == nil then finalOptions.KillAllScripts = false end
-				normalizeSaveInstanceOptions(finalOptions)
-				fixFlags(finalOptions)
+				Main.FixSaveOptions(finalOptions)
+				if typeof(finalOptions.Object) == "Instance" then
+					if finalOptions.Object == game then
+						finalOptions.Object = nil
+						finalOptions.mode, finalOptions.IsModel = "full", false
+					elseif finalOptions.mode == nil or finalOptions.mode == "optimized" then
+						finalOptions.mode = "full"
+					end
+				end
 				avoidSaveOverwrite(finalOptions)
 				saving = true
 				local state = captureClientState()

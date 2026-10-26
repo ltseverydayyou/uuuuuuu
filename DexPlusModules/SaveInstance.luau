@@ -134,7 +134,7 @@ local function main()
 		AlternativeWritefile = true,
 		IgnoreDefaultPlayerScripts = false,
 		TreatUnionsAsParts = false,
-		NotCreatableFixes = {"Player", "PlayerScripts", "PlayerGui", "TouchTransmitter"},
+		NotCreatableFixes = {},
 		Binary = true,
 		CompressionMode = "zstd",
 		CompressionLevel = 9,
@@ -148,27 +148,28 @@ local function main()
 	local function loadPersistedConfig()
 		local savedState = Settings and Settings.SaveInstance
 		if type(savedState) ~= "table" then return end
-		local saved = savedState.Options
-		if type(saved) == "table" then
-			for key, value in saved do
-				if SaveInstanceArgs[key] ~= nil then
-					if type(SaveInstanceArgs[key]) == "boolean" then
-						local text = type(value) == "string" and value:lower() or ""
-						SaveInstanceArgs[key] = value == true or value == 1 or text == "true"
+		local saved = {}
+		Main.MergeSaveOptions(saved, savedState.Options, true)
+		for key, value in saved do
+			if SaveInstanceArgs[key] ~= nil then
+				local item = { [key] = value }
+				local ok, err = pcall(Main.FixSaveOptions, item)
+				if ok then
+					if key == "CompressionMode" and item[key] == false then
+						SaveInstanceArgs[key] = "none"
 					else
-						SaveInstanceArgs[key] = value
+						SaveInstanceArgs[key] = item[key]
 					end
+				else
+					warn("Ignoring invalid saved option: "..tostring(err))
 				end
 			end
-			if saved.Decompile == nil and saved.noscripts ~= nil then
-				SaveInstanceArgs.Decompile = not saved.noscripts
-			end
-			if saved.DecompileTimeout == nil and saved.timeout ~= nil then
-				SaveInstanceArgs.DecompileTimeout = tonumber(saved.timeout) or 10
-			end
-			if saved.SavePlayerCharacters == nil and saved.RemovePlayerCharacters ~= nil then
-				SaveInstanceArgs.SavePlayerCharacters = not saved.RemovePlayerCharacters
-			end
+		end
+		local fixes = SaveInstanceArgs.NotCreatableFixes
+		local count = 0
+		for _ in fixes do count += 1 end
+		if (tonumber(savedState.SchemaVersion) or 0) < 3 and count == 4 and #fixes == 4 and table.concat(fixes, ",") == "Player,PlayerScripts,PlayerGui,TouchTransmitter" then
+			SaveInstanceArgs.NotCreatableFixes = {}
 		end
 		if type(savedState.ExtraOptionsJson) == "string" then
 			ExtraOptionsJson = savedState.ExtraOptionsJson
@@ -177,7 +178,7 @@ local function main()
 
 	local function persistSaveConfig()
 		Settings.SaveInstance = Settings.SaveInstance or {}
-		Settings.SaveInstance.SchemaVersion = 2
+		Settings.SaveInstance.SchemaVersion = 3
 		Settings.SaveInstance.Options = cloneOptions(SaveInstanceArgs)
 		Settings.SaveInstance.ExtraOptionsJson = ExtraOptionsJson
 
@@ -337,14 +338,39 @@ local function main()
 	end
 
 	local function parseSimpleList(text)
+		local raw = tostring(text or ""):match("^%s*(.-)%s*$")
+		if raw:match("^[%[{]") then
+			local ok, data = pcall(service.HttpService.JSONDecode, service.HttpService, raw)
+			if not ok or type(data) ~= "table" then error("Enter a comma-separated list or valid JSON map", 0) end
+			return data
+		end
 		local result = {}
-		for _, entry in string.split(tostring(text or ""), ",") do
-			local clean = tostring(entry):gsub("^%s+", ""):gsub("%s+$", "")
-			if clean ~= "" then
-				table.insert(result, clean)
-			end
+		for _, entry in string.split(raw, ",") do
+			local clean = entry:match("^%s*(.-)%s*$")
+			if clean ~= "" then table.insert(result, clean) end
 		end
 		return result
+	end
+
+	local function formatList(value)
+		for key, item in value do
+			if type(key) ~= "number" or type(item) ~= "string" then return service.HttpService:JSONEncode(value) end
+		end
+		return table.concat(value, ",")
+	end
+
+	local function listField(title, key, width)
+		local field = AddTextbox(title, formatList(SaveInstanceArgs[key]), width)
+		Main.Connect(field.TextBox.FocusLost, function()
+			local ok, value = pcall(parseSimpleList, field.TextBox.Text)
+			if ok then
+				SaveInstanceArgs[key] = value
+				persistSaveConfig()
+			else
+				window:SetTitle("Save Instance - "..tostring(value))
+				field.TextBox.Text = formatList(SaveInstanceArgs[key])
+			end
+		end)
 	end
 
 	local function parseAutoNumber(text, current)
@@ -372,23 +398,18 @@ local function main()
 	end
 
 	local function buildSaveOptions()
-		local options = cloneOptions(SaveInstanceArgs)
-		options.DecompileTimeout = math.clamp(tonumber(options.DecompileTimeout) or 10, 1, 120)
-		options.BytecodeTimeout = math.clamp(tonumber(options.BytecodeTimeout) or 3, 1, 120)
-
-		if ExtraOptionsJson ~= "" then
-			local okDecode, decoded = pcall(service.HttpService.JSONDecode, service.HttpService, ExtraOptionsJson)
-			if not okDecode or type(decoded) ~= "table" then
-				return nil, "Extra Options JSON is invalid"
+		local ok, result = pcall(function()
+			local options = Main.MergeSaveOptions({}, SaveInstanceArgs)
+			if not next(options.NotCreatableFixes) then options.NotCreatableFixes = nil end
+			if ExtraOptionsJson:match("%S") then
+				local decoded = service.HttpService:JSONDecode(ExtraOptionsJson)
+				if type(decoded) ~= "table" then error("Extra Options JSON is invalid", 0) end
+				Main.MergeSaveOptions(options, decoded)
 			end
-
-			for key, value in decoded do
-				options[key] = value
-			end
-		end
-
-		options.DecompileJobless = SaveInstanceArgs.DecompileJobless == true
-		return options
+			return Main.FixSaveOptions(options)
+		end)
+		if not ok then return nil, tostring(result) end
+		return result
 	end
 
 	local function refreshFileNamePreview(force, placeNameOverride)
@@ -528,16 +549,20 @@ local function main()
 			persistSaveConfig()
 		end)
 
-		local decompileTimeout = AddTextbox("Decompile Timeout (s)", SaveInstanceArgs.DecompileTimeout, 40)
+		local decompileTimeout = AddTextbox("Decompile Timeout (s, -1 = off)", SaveInstanceArgs.DecompileTimeout, 40)
 		Main.Connect(decompileTimeout.TextBox.FocusLost, function()
-			SaveInstanceArgs.DecompileTimeout = tonumber(decompileTimeout.TextBox.Text) or SaveInstanceArgs.DecompileTimeout
+			local item = { DecompileTimeout = decompileTimeout.TextBox.Text }
+			local ok, err = pcall(Main.FixSaveOptions, item)
+			if ok then SaveInstanceArgs.DecompileTimeout = item.DecompileTimeout else window:SetTitle("Save Instance - "..tostring(err)) end
 			decompileTimeout.TextBox.Text = tostring(SaveInstanceArgs.DecompileTimeout)
 			persistSaveConfig()
 		end)
 
-		local BytecodeTime = AddTextbox("Bytecode Timeout (s)", SaveInstanceArgs.BytecodeTimeout, 40)
+		local BytecodeTime = AddTextbox("Bytecode Timeout (s, -1 = off)", SaveInstanceArgs.BytecodeTimeout, 40)
 		Main.Connect(BytecodeTime.TextBox.FocusLost, function()
-			SaveInstanceArgs.BytecodeTimeout = math.clamp(tonumber(BytecodeTime.TextBox.Text) or 3, 1, 120)
+			local item = { BytecodeTimeout = BytecodeTime.TextBox.Text }
+			local ok, err = pcall(Main.FixSaveOptions, item)
+			if ok then SaveInstanceArgs.BytecodeTimeout = item.BytecodeTimeout else window:SetTitle("Save Instance - "..tostring(err)) end
 			BytecodeTime.TextBox.Text = tostring(SaveInstanceArgs.BytecodeTimeout)
 			persistSaveConfig()
 		end)
@@ -560,27 +585,15 @@ local function main()
 			persistSaveConfig()
 		end)
 
-		local decompileIgnore = AddTextbox("Decompile Ignore", table.concat(SaveInstanceArgs.DecompileIgnore, ","), 90)
-		Main.Connect(decompileIgnore.TextBox.FocusLost, function()
-			SaveInstanceArgs.DecompileIgnore = parseSimpleList(decompileIgnore.TextBox.Text)
-			persistSaveConfig()
-		end)
+		listField("Decompile Ignore (list or JSON)", "DecompileIgnore", 90)
 
 		AddSeperator("Instances")
 
-		local IgnoreList = AddTextbox("Ignore List", table.concat(SaveInstanceArgs.IgnoreList, ","), 90)
-		Main.Connect(IgnoreList.TextBox.FocusLost, function()
-			SaveInstanceArgs.IgnoreList = parseSimpleList(IgnoreList.TextBox.Text)
-			persistSaveConfig()
-		end)
+		listField("Ignore List (list or JSON)", "IgnoreList", 90)
 
-		local IgnoreProperties = AddTextbox("Ignore Properties", table.concat(SaveInstanceArgs.IgnoreProperties, ","), 90)
-		Main.Connect(IgnoreProperties.TextBox.FocusLost, function()
-			SaveInstanceArgs.IgnoreProperties = parseSimpleList(IgnoreProperties.TextBox.Text)
-			persistSaveConfig()
-		end)
+		listField("Ignore Properties", "IgnoreProperties", 90)
 
-		local saveCacheInterval = AddTextbox("Save Cache Interval", SaveInstanceArgs.SaveCacheInterval, 70)
+		local saveCacheInterval = AddTextbox("XML Buffer Size (bytes)", SaveInstanceArgs.SaveCacheInterval, 70)
 		Main.Connect(saveCacheInterval.TextBox.FocusLost, function()
 			SaveInstanceArgs.SaveCacheInterval = tonumber(saveCacheInterval.TextBox.Text) or SaveInstanceArgs.SaveCacheInterval
 			saveCacheInterval.TextBox.Text = tostring(SaveInstanceArgs.SaveCacheInterval)
@@ -593,13 +606,13 @@ local function main()
 			persistSaveConfig()
 		end)
 
-		local IgnoreDefaultProperties = AddCheckbox("Ignore Default Properties", SaveInstanceArgs.IgnoreDefaultProperties)
+		local IgnoreDefaultProperties = AddCheckbox("Ignore Default Properties (XML)", SaveInstanceArgs.IgnoreDefaultProperties)
 		Main.Connect(IgnoreDefaultProperties.OnInput, function()
 			SaveInstanceArgs.IgnoreDefaultProperties = IgnoreDefaultProperties.Toggled
 			persistSaveConfig()
 		end)
 
-		local IgnoreNotArchivable = AddCheckbox("Ignore Not Archivable", SaveInstanceArgs.IgnoreNotArchivable)
+		local IgnoreNotArchivable = AddCheckbox("Save Non-Archivable Objects", SaveInstanceArgs.IgnoreNotArchivable)
 		Main.Connect(IgnoreNotArchivable.OnInput, function()
 			SaveInstanceArgs.IgnoreNotArchivable = IgnoreNotArchivable.Toggled
 			persistSaveConfig()
@@ -671,11 +684,7 @@ local function main()
 			persistSaveConfig()
 		end)
 
-		local NotCreatableFixes = AddTextbox("Not Creatable Fixes", table.concat(SaveInstanceArgs.NotCreatableFixes, ","), 110)
-		Main.Connect(NotCreatableFixes.TextBox.FocusLost, function()
-			SaveInstanceArgs.NotCreatableFixes = parseSimpleList(NotCreatableFixes.TextBox.Text)
-			persistSaveConfig()
-		end)
+		listField("Class Fixes (blank = defaults)", "NotCreatableFixes", 110)
 
 		AddSeperator("Output")
 
@@ -793,7 +802,7 @@ local function main()
 			end
 			saving = true
 			window:SetTitle("Save Instance - Saving")
-			saveOptions.FilePath = fileName
+			if saveOptions.FilePath == nil then saveOptions.FilePath = fileName end
 			local s, result = pcall(env.saveinstance, saveOptions)
 			saving = false
 			if s then

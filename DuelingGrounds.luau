@@ -318,10 +318,10 @@ function App:makeUI()
     for _, info in { { "LobbyMusic", "Lobby music" }, { "FightMusic", "Fighting music" } } do
         table.insert(UI.prefKeys, info[1])
         music:AddDropdown(info[1], {
-            Text = info[2], Values = self:musicOptions(), Default = "Default", Multi = false,
+            Text = info[2], Values = self:musicOptions(info[1]), Default = "Default", Multi = false,
             Searchable = true,
             Tooltip = info[1] == "LobbyMusic" and "Replace lobby music, or select Default to restore it."
-                or "Replace fighting music, map selection, introductions and match cues. Default restores game audio.",
+                or "Use a map track with its native intro cuts, loop region and match transitions. Selection and victory cues stay native.",
             Callback = function() self:updateMusic() end,
         })
     end
@@ -400,180 +400,192 @@ function App:makeUI()
     if not themed then warn("[Dueling Grounds] Theme: " .. tostring(why)) end
 end
 
-function App:musicOptions()
-    if S.music then return S.music.values end
-    local audio = { values = {}, sources = {}, ids = {}, sounds = {}, players = {}, cons = {} }
-    S.music = audio
-    local function collect(root, prefix, music)
-        if not root then return end
-        for _, sound in root:GetDescendants() do
-            if not sound:IsA("Sound") or sound.SoundId == "" then continue end
-            local parts, parent = { sound.Name }, sound.Parent
-            while parent and parent ~= root do
-                table.insert(parts, 1, parent.Name)
-                parent = parent.Parent
+function App:musicOptions(key)
+    if not S.music then
+        local audio = {
+            values = { LobbyMusic = {}, FightMusic = {} }, sources = {}, muted = {},
+            records = setmetatable({}, { __mode = "k" }),
+            choices = { LobbyMusic = "Default", FightMusic = "Default" },
+        }
+        S.music = audio
+        local root = RS:FindFirstChild("Music")
+        local maps = root and root:FindFirstChild("MapMusic")
+        if root then
+            for _, sound in root:GetDescendants() do
+                if not sound:IsA("Sound") or sound.SoundId == "" and not sound:GetAttribute("UnloadedId") then continue end
+                local parts, parent = { sound.Name }, sound.Parent
+                while parent and parent ~= root do
+                    table.insert(parts, 1, parent.Name)
+                    parent = parent.Parent
+                end
+                local name = "Music/" .. table.concat(parts, "/")
+                audio.sources[name] = sound
+                table.insert(audio.values.LobbyMusic, name)
+                if sound.Parent == maps and type(sound:GetAttribute("IntroToBeginTime")) == "number" then
+                    table.insert(audio.values.FightMusic, name)
+                end
             end
-            local name = prefix .. "/" .. table.concat(parts, "/")
-            local lobby = music and root:FindFirstChild("Lobby")
-            audio.sources[name] = sound
-            audio.ids[sound.SoundId] = {
-                kind = lobby and sound:IsDescendantOf(lobby) and "Lobby" or "Fight",
-                volume = sound.Volume, priority = music and 2 or 1,
-            }
-            table.insert(audio.values, name)
+        end
+        for _, values in audio.values do
+            table.sort(values)
+            table.insert(values, 1, "Muted")
+            table.insert(values, 1, "Default")
         end
     end
-    collect(RS:FindFirstChild("Music"), "Music", true)
-    local actions = RS:FindFirstChild("Actions")
-    collect(actions and actions:FindFirstChild("IntroActions"), "Introductions", false)
-    table.sort(audio.values)
-    table.insert(audio.values, 1, "Muted")
-    table.insert(audio.values, 1, "Default")
-    return audio.values
+    return S.music.values[key or "LobbyMusic"]
 end
 
-function App:musicKind(sound)
-    local data = S.music.ids[sound.SoundId]
-    local group = sound.SoundGroup
-    if group and (group.Name == "LobbyMusic" or group.Name == "Music") then
-        return group.Name == "LobbyMusic" and "Lobby" or "Fight",
-            data and data.volume or math.max(sound.Volume, 0.01), 2
+function App:musicSource(key, original)
+    local audio = S.music
+    local value = audio.restoring and "Default" or self:flag(key, "Default")
+    if value == "Muted" and original then
+        if not audio.muted[original] then
+            local source = original:Clone()
+            source.Volume = 0
+            for _, child in source:GetDescendants() do
+                if child:IsA("Sound") then child.Volume = 0 end
+            end
+            audio.muted[original] = source
+        end
+        return audio.muted[original]
     end
-    if data then return data.kind, data.volume, data.priority end
+    local source = audio.sources[value]
+    if key == "FightMusic" and source and type(source:GetAttribute("IntroToBeginTime")) ~= "number" then
+        return original
+    end
+    return source or original
+end
+
+function App:cancelMusicTasks(rec)
+    for _, thread in rec.tasks do pcall(task.cancel, thread) end
+    table.clear(rec.tasks)
+end
+
+function App:playMatchMusic(rec, refresh, ...)
+    local audio = S.music
+    self:cancelMusicTasks(rec)
+    local packet = table.clone(rec.packet)
+    packet.music = self:musicSource("FightMusic", packet.music)
+    if refresh and not packet.serverStartTime then packet.serverStartTime = rec.received end
+    rec.source = packet.music
+    rec.intro = packet.music and packet.music:FindFirstChild("Intro")
+    audio.active = rec
+    local janitor = rec.match._janitor
+    local proxy = setmetatable({
+        _janitor = setmetatable({
+            Add = function(_, thread, ...)
+                if type(thread) == "thread" then table.insert(rec.tasks, thread) end
+                return janitor:Add(thread, ...)
+            end,
+        }, { __index = janitor }),
+    }, { __index = rec.match })
+    local previous = audio.refreshThread
+    if refresh then audio.refreshThread = coroutine.running() end
+    local result = table.pack(pcall(self.call, self, audio.start, proxy, packet, ...))
+    audio.refreshThread = previous
+    if not result[1] then error(result[2], 0) end
+    return table.unpack(result, 2, result.n)
+end
+
+function App:refreshLobbyMusic()
+    local audio = S.music
+    local current = audio.current
+    if not current or current.kind ~= "Lobby" or not current.track or not current.track.Parent then return end
+    local options = table.clone(current.options or {})
+    options.StartTime = current.track.TimePosition
+    return self:call(audio.controller.PlayMusic, audio.controller, audio.controller.LobbyMusic, options)
 end
 
 function App:updateMusic()
     local audio = S.music
-    if not audio or audio.updating or not S.alive then return end
-    audio.updating = true
-    local active = {}
-    for sound, rec in audio.sounds do
-        if not sound.Parent then continue end
-        local value = self:flag(rec.kind .. "Music", "Default")
-        local mute = value == "Muted" or audio.sources[value] ~= nil
-        if mute ~= rec.muted then
-            rec.muted = mute
-            if mute then
-                rec.volume = sound.Volume
-                sound.Volume = 0
-            else
-                sound.Volume = rec.volume
-            end
-        end
-        if sound.IsPlaying and rec.volume > 0.001 then
-            local prior = active[rec.kind]
-            if not prior or rec.priority > prior.priority
-                or rec.priority == prior.priority and rec.born > prior.born then
-                active[rec.kind] = rec
-            end
+    if not audio or not audio.controller then return end
+    local lobby = self:flag("LobbyMusic", "Default")
+    local fight = self:flag("FightMusic", "Default")
+    if lobby ~= audio.choices.LobbyMusic then
+        audio.choices.LobbyMusic = lobby
+        audio.appliedLobby = self:musicSource("LobbyMusic", audio.lobby)
+        audio.controller.LobbyMusic = audio.appliedLobby
+        self:refreshLobbyMusic()
+    end
+    if fight ~= audio.choices.FightMusic then
+        audio.choices.FightMusic = fight
+        local rec = audio.active
+        if rec and not rec.match.IsFinished and audio.current and audio.current.kind == "Fight" then
+            self:playMatchMusic(rec, true)
         end
     end
-    for _, kind in { "Lobby", "Fight" } do
-        local value = self:flag(kind .. "Music", "Default")
-        local source = audio.sources[value]
-        local rec = active[kind]
-        if kind == "Lobby" and active.Fight then rec = nil end
-        local track = audio.players[kind]
-        if not source or not rec then
-            if track then track:Stop() end
-        else
-            if not track then
-                track = Instance.new("Sound")
-                track.Name = "DuelingGrounds" .. kind .. "Override"
-                audio.players[kind] = track
-                track.Parent = game:GetService("SoundService")
-            end
-            if track:GetAttribute("Track") ~= value then
-                track:Stop()
-                track.SoundId = source.SoundId
-                track.PlaybackSpeed = source.PlaybackSpeed
-                track.PlaybackRegionsEnabled = source.PlaybackRegionsEnabled
-                track.PlaybackRegion = source.PlaybackRegion
-                track.LoopRegion = source.LoopRegion
-                track.Looped = true
-                track.TimePosition = 0
-                track:SetAttribute("Track", value)
-            end
-            local service = game:GetService("SoundService")
-            track.SoundGroup = service:FindFirstChild(kind == "Lobby" and "LobbyMusic" or "Music")
-            track.Volume = math.clamp(source.Volume * rec.volume / math.max(rec.nominal, 0.01), 0, 10)
-            if not track.IsPlaying then track:Play() end
-        end
-    end
-    audio.updating = false
-end
-
-function App:watchMusic(sound)
-    local audio = S.music
-    if not sound:IsA("Sound") or audio.sounds[sound] then return end
-    for _, track in audio.players do
-        if sound == track then return end
-    end
-    local kind, nominal, priority = self:musicKind(sound)
-    if not kind then return end
-    local rec = { kind = kind, nominal = nominal, priority = priority, volume = sound.Volume,
-        born = os.clock(), muted = false, cons = {} }
-    audio.sounds[sound] = rec
-    self:link(sound:GetPropertyChangedSignal("Volume"), function()
-        if rec.muted then
-            if sound.Volume ~= 0 then
-                rec.volume = sound.Volume
-                sound.Volume = 0
-            end
-        else
-            rec.volume = sound.Volume
-        end
-        self:updateMusic()
-    end, rec.cons)
-    self:link(sound:GetPropertyChangedSignal("Playing"), function() self:updateMusic() end, rec.cons)
-    self:link(sound.Ended, function() self:updateMusic() end, rec.cons)
-    self:link(sound.Destroying, function()
-        audio.sounds[sound] = nil
-        self:drop(rec.cons)
-        self:updateMusic()
-    end, rec.cons)
-    for _, property in { "SoundId", "SoundGroup" } do
-        self:link(sound:GetPropertyChangedSignal(property), function()
-            local nextKind, volume, rank = self:musicKind(sound)
-            if not nextKind then
-                if rec.muted then rec.muted = false sound.Volume = rec.volume end
-                audio.sounds[sound] = nil
-                self:drop(rec.cons)
-            else
-                rec.kind, rec.nominal, rec.priority = nextKind, volume, rank
-            end
-            self:updateMusic()
-        end, rec.cons)
-    end
-    self:updateMusic()
 end
 
 function App:startMusic()
     self:musicOptions()
-    for _, root in { workspace, game:GetService("SoundService"), Player:FindFirstChild("PlayerGui") } do
-        self:link(root.DescendantAdded, function(sound)
-            if not sound:IsA("Sound") then return end
-            task.defer(function()
-                if S.alive and sound.Parent then self:watchMusic(sound) end
-            end)
-        end, S.music.cons)
-        for _, sound in root:GetDescendants() do
-            if sound:IsA("Sound") then self:watchMusic(sound) end
-        end
+    local audio = S.music
+    local ok, controller, matches = pcall(self.call, self, function()
+        local gm = require(RS.GameManager)
+        return gm:GetController("MusicController"), require(RS.Controllers.MatchController.MatchClient)
+    end)
+    if not ok or not controller or type(controller.PlayMusic) ~= "function"
+        or not matches or type(matches.StartMusic) ~= "function" then
+        self:note("Native music controllers are unavailable. Music overrides are inactive.")
+        return
     end
+    audio.controller, audio.matches = controller, matches
+    audio.play, audio.start, audio.clarity = controller.PlayMusic, matches.StartMusic, controller.SetMusicClarity
+    audio.lobby, audio.appliedLobby = controller.LobbyMusic, controller.LobbyMusic
+    local current = controller.CurrentMusic
+    local group = game:GetService("SoundService"):FindFirstChild("LobbyMusic")
+    if current and current.SoundGroup == group then
+        audio.current = { kind = "Lobby", track = current, options = { SoundGroup = group, FadeOutTime = 1 } }
+    end
+    audio.playWrapper = function(manager, source, options, ...)
+        local kind = "Other"
+        local rec = audio.active
+        if source and options and options.SoundGroup == group
+            and (source == audio.lobby or source == manager.LobbyMusic) then
+            kind = "Lobby"
+        elseif source and rec and not rec.match.IsFinished and (source == rec.source or source == rec.intro) then
+            kind = "Fight"
+        end
+        local track = audio.play(manager, source, options, ...)
+        audio.current = { kind = kind, track = track, options = options }
+        return track
+    end
+    audio.startWrapper = function(match, packet, ...)
+        local old = audio.records[match]
+        if old then self:cancelMusicTasks(old) end
+        local rec = { match = match, packet = table.clone(packet), received = workspace:GetServerTimeNow(), tasks = {} }
+        audio.records[match] = rec
+        return self:playMatchMusic(rec, false, ...)
+    end
+    audio.clarityWrapper = function(manager, ...)
+        if audio.refreshThread and audio.refreshThread == coroutine.running() then return end
+        return audio.clarity(manager, ...)
+    end
+    controller.PlayMusic = audio.playWrapper
+    matches.StartMusic = audio.startWrapper
+    controller.SetMusicClarity = audio.clarityWrapper
+    self:updateMusic()
 end
 
 function App:stopMusic()
     local audio = S.music
-    if not audio then return end
-    self:drop(audio.cons)
-    for sound, rec in audio.sounds do
-        self:drop(rec.cons)
-        if rec.muted then pcall(function() sound.Volume = rec.volume end) end
+    if not audio or not audio.controller then return end
+    audio.restoring = true
+    for _, rec in audio.records do self:cancelMusicTasks(rec) end
+    if audio.controller.LobbyMusic == audio.appliedLobby then audio.controller.LobbyMusic = audio.lobby end
+    local rec = audio.active
+    local current = audio.current
+    if current and current.kind == "Lobby" and audio.choices.LobbyMusic ~= "Default" then
+        pcall(self.refreshLobbyMusic, self)
+    elseif current and current.kind == "Fight" and rec and not rec.match.IsFinished then
+        pcall(self.playMatchMusic, self, rec, true)
     end
-    for _, track in audio.players do track:Destroy() end
-    table.clear(audio.sounds)
-    table.clear(audio.players)
+    if audio.controller.PlayMusic == audio.playWrapper then audio.controller.PlayMusic = audio.play end
+    if audio.matches.StartMusic == audio.startWrapper then audio.matches.StartMusic = audio.start end
+    if audio.controller.SetMusicClarity == audio.clarityWrapper then audio.controller.SetMusicClarity = audio.clarity end
+    for _, sound in audio.muted do sound:Destroy() end
+    table.clear(audio.muted)
+    table.clear(audio.records)
+    audio.controller = nil
 end
 
 function App:aggressive(key)

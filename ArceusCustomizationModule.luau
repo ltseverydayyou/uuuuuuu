@@ -3,6 +3,7 @@ local Http = cloneref and cloneref(game:GetService("HttpService")) or game:GetSe
 local Run = cloneref and cloneref(game:GetService("RunService")) or game:GetService("RunService")
 local Input = cloneref and cloneref(game:GetService("UserInputService")) or game:GetService("UserInputService")
 local Content = cloneref and cloneref(game:GetService("ContentProvider")) or game:GetService("ContentProvider")
+local Tween = cloneref and cloneref(game:GetService("TweenService")) or game:GetService("TweenService")
 local home = type(gethui) == "function" and gethui() or Core
 local old = home:FindFirstChild("ACX_Customizer")
 if not old then
@@ -64,6 +65,8 @@ local defs = {
     rgbSpeed = 0.2,
     saveIconPosition = false,
     iconPosition = false,
+    animations = true,
+    execNotify = false,
 }
 local limits = {
     uiScale = {0.5, 1.6}, windowTransparency = {-1, 1}, cornerRadius = {-1, 40},
@@ -77,9 +80,10 @@ local sources = {backgroundSource = true, customIconSource = true}
 local cfg = table.clone(defs)
 local state = {alive = true, conns = {}, binds = {}, owned = {}, refs = {},
     orig = {}, nodes = {}, seen = {}, cache = {}, assets = {}, loads = {},
-    saveId = 0, attachId = 0, busy = false, error = "", rgb = nil}
+    saveId = 0, attachId = 0, busy = false, error = "", rgb = nil, tweens = {}, notices = {}}
 local api = {}
 local screen, panel, notice, redraw, apply, attach, fitPanel, openColor, stopDrag, closeColor
+local showPanel, hidePanel
 
 local function trim(v)
     return v:match("^%s*(.-)%s*$")
@@ -213,17 +217,64 @@ local function disconnect(list)
     table.clear(list)
 end
 
+local function cancelAnim(o, finish)
+    local item = state.tweens[o]
+    if not item then return end
+    state.tweens[o] = nil
+    item.conn:Disconnect()
+    item.tween:Cancel()
+    item.tween:Destroy()
+    if finish and o.Parent then
+        for k, v in item.goal do if o[k] ~= v then o[k] = v end end
+        if item.done and state.alive then item.done() end
+    end
+end
+
+local function stopAnims(finish, nativeOnly)
+    local list = {}
+    for o in state.tweens do
+        if not nativeOnly or (state.refs.gui and o:IsDescendantOf(state.refs.gui)
+            and (not screen or not o:IsDescendantOf(screen))) then list[#list + 1] = o end
+    end
+    for _, o in list do cancelAnim(o, finish) end
+end
+
+local function animate(o, time, goal, style, done)
+    cancelAnim(o)
+    if not state.alive or not o.Parent then return end
+    if not cfg.animations or time <= 0 then
+        for k, v in goal do if o[k] ~= v then o[k] = v end end
+        if done then done() end
+        return
+    end
+    local tw = Tween:Create(o, TweenInfo.new(time, style or Enum.EasingStyle.Quint, Enum.EasingDirection.Out), goal)
+    local item = {tween = tw, goal = goal, done = done}
+    item.conn = tw.Completed:Connect(function(result)
+        if state.tweens[o] ~= item then return end
+        state.tweens[o] = nil
+        item.conn:Disconnect()
+        tw:Destroy()
+        if state.alive and result == Enum.PlaybackState.Completed and done then done() end
+    end)
+    state.tweens[o] = item
+    tw:Play()
+end
+
 local function own(o)
     state.owned[#state.owned + 1] = o
     return o
 end
 
-local function set(o, k, v)
-    if not o or not o.Parent then return end
-    if o[k] == v then return end
+local function remember(o, k)
     local props = state.orig[o]
     if not props then props = {}; state.orig[o] = props end
     if not props[k] then props[k] = {o[k]} end
+end
+
+local function set(o, k, v)
+    if not o or not o.Parent then return end
+    if o[k] == v then return end
+    remember(o, k)
     o[k] = v
 end
 
@@ -233,7 +284,22 @@ local function restore(o, k)
 end
 
 local function clearNative()
+    stopAnims(false, true)
     disconnect(state.binds)
+    local notices = {}
+    for _, item in state.notices do notices[#notices + 1] = item end
+    for _, item in notices do item.close() end
+    local r = state.refs
+    if r.wheel then
+        local open = false
+        for _, b in r.wheel do if b.Parent and b.Visible then open = true; break end end
+        if not open then
+            for _, b in r.wheel do
+                local props = state.orig[b]
+                if props and props.Position then props.Position[1] = UDim2.fromScale(0.5, 0.5) end
+            end
+        end
+    end
     if state.rgb then state.rgb:Disconnect(); state.rgb = nil end
     for _, o in state.owned do pcall(function() o:Destroy() end) end
     for o, props in state.orig do
@@ -485,17 +551,17 @@ end
 
 local function rgb()
     local refs = state.refs
-    if cfg.rgbIcon and refs.stroke and not state.rgb then
+    if cfg.rgbIcon and cfg.iconVisible and refs.stroke and not state.rgb then
         local elapsed = 0
         state.rgb = Run.Heartbeat:Connect(function(dt)
             elapsed += dt
             if elapsed < 1 / 30 then return end
             elapsed = 0
-            if refs.stroke.Parent and refs.icon.Visible then
+            if refs.stroke.Parent and cfg.iconVisible and refs.icon.Visible then
                 refs.stroke.Color = Color3.fromHSV((os.clock() * cfg.rgbSpeed) % 1, 0.8, 1)
             end
         end)
-    elseif not cfg.rgbIcon and state.rgb then state.rgb:Disconnect(); state.rgb = nil end
+    elseif (not cfg.rgbIcon or not cfg.iconVisible) and state.rgb then state.rgb:Disconnect(); state.rgb = nil end
 end
 
 apply = function()
@@ -518,7 +584,10 @@ apply = function()
         if cfg.customTitle ~= "" then set(r.title, "Text", cfg.customTitle) else restore(r.title, "Text") end
         for _, n in state.nodes do themeNode(n) end
         local ico = r.icon
-        set(ico, "Visible", cfg.iconVisible)
+        set(ico, "Visible", true)
+        restore(ico, "ImageTransparency")
+        restore(ico, "AutoButtonColor")
+        restore(ico, "Active")
         if cfg.iconPixels > 0 then set(ico, "Size", UDim2.fromOffset(cfg.iconPixels, cfg.iconPixels))
         else restore(ico, "Size") end
         if cfg.iconRadius >= 0 then set(r.icoCorner, "CornerRadius", UDim.new(0, cfg.iconRadius))
@@ -542,9 +611,19 @@ apply = function()
         end
         if asset and asset ~= "" then set(r.artCorner, "CornerRadius", r.icoCorner.CornerRadius)
         else restore(r.artCorner, "CornerRadius") end
-        r.stroke.Enabled = cfg.iconBorder or cfg.rgbIcon
+        r.stroke.Enabled = cfg.iconVisible and (cfg.iconBorder or cfg.rgbIcon)
         r.stroke.Thickness = cfg.iconBorderWidth
         if not cfg.rgbIcon then r.stroke.Color = hex(cfg.iconBorderColor) end
+        if not cfg.iconVisible then
+            set(ico, "BackgroundTransparency", 1)
+            set(ico, "ImageTransparency", 1)
+            set(ico, "AutoButtonColor", false)
+            set(ico, "Active", true)
+            set(art, "ImageTransparency", 1)
+        end
+        local accent = hex(cfg.accentColor) or Color3.fromRGB(50, 164, 242)
+        if r.openButton then r.openButton.BackgroundColor3 = accent end
+        if r.wheelButton then r.wheelButton.BackgroundColor3 = accent end
         local bg = r.bg
         bg.Image = state.assets.backgroundSource or ""
         bg.Visible = cfg.windowMode == "Custom" and bg.Image ~= ""
@@ -561,6 +640,7 @@ apply = function()
         local b = pad and (pad.PaddingBottom.Scale * height + pad.PaddingBottom.Offset) or 0
         bg.Position = UDim2.fromOffset(-l, -t)
         bg.Size = UDim2.new(1, l + rr, 1, t + b)
+        for _, item in state.notices do item.check() end
         rgb()
     end)
     state.busy = false
@@ -581,6 +661,7 @@ function api.set(k, v)
         return true
     end
     cfg[k] = value
+    if k == "animations" and not value then stopAnims(true) end
     if (k == "iconMode" or k == "windowMode") and value == "Custom" then
         local key = k == "iconMode" and "customIconSource" or "backgroundSource"
         if cfg[key] ~= "" and not state.assets[key] then source(key, cfg[key], false) end
@@ -628,6 +709,7 @@ function api.unload()
     state.alive = false
     state.saveId += 1
     state.attachId += 1
+    stopAnims(false)
     disconnect(state.conns)
     clearNative()
     table.clear(state.cache)
@@ -635,21 +717,32 @@ function api.unload()
 end
 
 function api.open()
-    if panel then panel.Visible = true; fitPanel() end
+    if showPanel then showPanel() elseif panel then panel.Visible = true; fitPanel() end
 end
 
 function api.close()
     if closeColor then closeColor() end
     if stopDrag then stopDrag() end
-    if panel then panel.Visible = false end
+    if hidePanel then hidePanel() elseif panel then panel.Visible = false end
+end
+
+function api.toggle()
+    if panel and panel.Visible and not state.panelClosing then api.close() else api.open() end
 end
 
 function api.status()
     local n = 0
     for _ in state.nodes do n += 1 end
+    local extra, count, tweens = 0, 0, 0
+    for _, item in state.notices do
+        count += 1
+        extra += #item.conns
+        for _, conns in item.labels do extra += #conns end
+    end
+    for _ in state.tweens do tweens += 1 end
     return {alive = state.alive, attached = state.refs.main ~= nil,
-        connections = #state.conns + #state.binds + (state.rgb and 1 or 0),
-        styled = n, error = state.error, version = "1.1.0"}
+        connections = #state.conns + #state.binds + extra + (state.rgb and 1 or 0),
+        notices = count, tweens = tweens, styled = n, error = state.error, version = "1.2.0"}
 end
 
 local function profilePath(name)
@@ -738,12 +831,32 @@ local function label(parent, text, size)
         Size = UDim2.fromScale(1, 1)}, parent)
 end
 
-local function button(parent, text, fn)
+local function button(parent, text, fn, native)
     local o = make("TextButton", {BackgroundColor3 = C.input, BorderSizePixel = 0,
         Font = Enum.Font.Gotham, Text = text, TextSize = 11, TextColor3 = C.text,
         AutoButtonColor = true, Size = UDim2.fromOffset(62, 24)}, parent)
     corner(o)
-    connect(o.Activated, fn)
+    connect(o.Activated, fn, native)
+    local scale = make("UIScale", {Scale = 1}, o)
+    local hover = false
+    connect(o.MouseEnter, function()
+        hover = true
+        animate(scale, 0.2, {Scale = 1.025}, Enum.EasingStyle.Quart)
+    end, native)
+    connect(o.MouseLeave, function()
+        hover = false
+        animate(scale, 0.2, {Scale = 1}, Enum.EasingStyle.Quart)
+    end, native)
+    connect(o.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            animate(scale, 0.09, {Scale = 0.95}, Enum.EasingStyle.Quad)
+        end
+    end, native)
+    connect(o.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            animate(scale, 0.22, {Scale = hover and 1.025 or 1}, Enum.EasingStyle.Back)
+        end
+    end, native)
     return o
 end
 
@@ -765,10 +878,11 @@ gate.OnInvoke = function(cmd, ...)
     if type(api[cmd]) == "function" then return api[cmd](...) end
 end
 
-panel = make("Frame", {Name = "Panel", BackgroundColor3 = C.bg, BorderSizePixel = 0,
+panel = make("CanvasGroup", {Name = "Panel", BackgroundColor3 = C.bg, BorderSizePixel = 0,
     AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
     Size = UDim2.fromOffset(366, 432), Active = true, Visible = false}, screen)
 corner(panel, 6)
+local panelScale = make("UIScale", {Scale = 1}, panel)
 make("UIStroke", {Color = Color3.fromRGB(65, 65, 70), Thickness = 1}, panel)
 local head = make("Frame", {Name = "Header", BackgroundTransparency = 1,
     Size = UDim2.new(1, -20, 0, 34), Position = UDim2.fromOffset(10, 0), Active = true}, panel)
@@ -802,6 +916,43 @@ fitPanel = function()
     end
 end
 
+showPanel = function()
+    if not state.alive then return end
+    if panel.Visible and not state.panelClosing then return end
+    cancelAnim(panel)
+    cancelAnim(panelScale)
+    if state.panelClosing and state.panelTo then panel.Position = state.panelTo end
+    state.panelClosing = false
+    panelScale.Scale = 1
+    fitPanel()
+    local target = panel.Position
+    state.panelTo = target
+    panel.Position = target + UDim2.fromOffset(0, 14)
+    panel.GroupTransparency = 1
+    panelScale.Scale = 0.96
+    panel.Visible = true
+    panel.Interactable = true
+    animate(panel, 0.32, {Position = target, GroupTransparency = 0})
+    animate(panelScale, 0.36, {Scale = 1}, Enum.EasingStyle.Back)
+end
+
+hidePanel = function()
+    if not panel.Visible or state.panelClosing then return end
+    state.panelClosing = true
+    panel.Interactable = false
+    local target = state.panelTo or panel.Position
+    state.panelTo = target
+    animate(panelScale, 0.17, {Scale = 0.97}, Enum.EasingStyle.Quad)
+    animate(panel, 0.17, {Position = target + UDim2.fromOffset(0, 10), GroupTransparency = 1}, Enum.EasingStyle.Quad, function()
+        if state.panelClosing then
+            panel.Visible = false
+            panel.Position = target
+            panelScale.Scale = 1
+            state.panelClosing = false
+        end
+    end)
+end
+
 local drag, sliding
 stopDrag = function()
     if sliding then
@@ -827,6 +978,10 @@ end
 connect(head.InputBegan, function(input)
     if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
         if Input:GetFocusedTextBox() then return end
+        cancelAnim(panel)
+        cancelAnim(panelScale)
+        panelScale.Scale = 1
+        panel.GroupTransparency = 0
         drag = {input = input, start = input.Position, pos = panel.Position}
     end
 end)
@@ -837,6 +992,7 @@ connect(Input.InputChanged, function(input)
         local d, p = input.Position - drag.start, drag.pos
         panel.Position = UDim2.new(p.X.Scale, p.X.Offset + d.X, p.Y.Scale, p.Y.Offset + d.Y)
         fitPanel()
+        state.panelTo = panel.Position
     end
 end)
 connect(Input.InputEnded, function(input)
@@ -845,7 +1001,7 @@ connect(Input.InputEnded, function(input)
 end)
 connect(Input.InputBegan, function(input, used)
     if not used and input.KeyCode == Enum.KeyCode.RightShift then
-        if panel.Visible then api.close() else api.open() end
+        api.toggle()
     end
 end)
 connect(screen:GetPropertyChangedSignal("AbsoluteSize"), fitPanel)
@@ -853,25 +1009,48 @@ connect(screen:GetPropertyChangedSignal("AbsoluteSize"), fitPanel)
 local tabHost = make("Frame", {BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 35),
     Size = UDim2.new(1, -20, 0, 27)}, panel)
 make("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder}, tabHost)
-local pages, tabs = {}, {}
+local pages, tabs, pageFx = {}, {}, {}
 local active = "Icon"
 local function selectTab(name)
     stopDrag()
+    if name == active then return end
     active = name
-    for key, page in pages do page.Visible = key == name end
+    for key, group in pageFx do
+        if key == name then
+            cancelAnim(group)
+            group.Visible = true
+            group.Interactable = true
+            group.Position = UDim2.fromOffset(18, 69)
+            group.GroupTransparency = 1
+            animate(group, 0.23, {Position = UDim2.fromOffset(10, 69), GroupTransparency = 0})
+        elseif group.Visible then
+            group.Interactable = false
+            animate(group, 0.12, {GroupTransparency = 1}, Enum.EasingStyle.Quad, function()
+                if active ~= key then group.Visible = false end
+            end)
+        end
+    end
     for key, tab in tabs do
         local chosen = key == name
         tab.TextColor3 = chosen and C.text or C.muted
         tab.Line.Visible = chosen
         tab.Line.BackgroundColor3 = hex(cfg.accentColor) or C.accent
+        if chosen then
+            tab.Line.Size = UDim2.new(0, 0, 0, 2)
+            animate(tab.Line, 0.24, {Size = UDim2.new(1, -12, 0, 2)})
+        end
     end
 end
 for i, name in {"Icon", "Window", "Colors", "Profiles"} do
-    local page = make("ScrollingFrame", {Name = name, BackgroundTransparency = 1, BorderSizePixel = 0,
+    local group = make("CanvasGroup", {Name = name .. "Page", BackgroundTransparency = 1,
         Position = UDim2.fromOffset(10, 69), Size = UDim2.new(1, -20, 1, -98),
+        Visible = i == 1, GroupTransparency = i == 1 and 0 or 1}, panel)
+    pageFx[name] = group
+    local page = make("ScrollingFrame", {Name = name, BackgroundTransparency = 1, BorderSizePixel = 0,
+        Position = UDim2.fromOffset(0, 0), Size = UDim2.fromScale(1, 1),
         CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
         ScrollBarThickness = 2, ScrollBarImageColor3 = C.muted,
-        ScrollingDirection = Enum.ScrollingDirection.Y, Visible = i == 1}, panel)
+        ScrollingDirection = Enum.ScrollingDirection.Y, Visible = true}, group)
     make("UIListLayout", {Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder}, page)
     make("UIPadding", {PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 4)}, page)
     pages[name] = page
@@ -1077,6 +1256,10 @@ action("Icon", "Position", "Center", function()
     if state.refs.icon then set(state.refs.icon, "Position", UDim2.fromScale(0.5, 0.25)) end
 end)
 
+section("Window", "Interface")
+toggle("Window", "Animations", "animations")
+toggle("Window", '"Script executed!" toast', "execNotify")
+section("Window", "Background")
 imageMode("Window", "windowMode")
 field("Window", "Background ID, URL or file", "backgroundSource", "Saved custom background")
 number("Window", "Image opacity", "backgroundTransparency", 0.01, true, true)
@@ -1124,10 +1307,11 @@ action("Profiles", "Default settings", "Reset all", api.reset)
 action("Profiles", "Remove customization", "Unload", function() task.defer(api.unload) end)
 
 local picker = {h = 0, s = 1, v = 1, key = nil, token = 0, pending = false}
-local pop = make("Frame", {Name = "ColorPicker", BackgroundColor3 = C.bg, BorderSizePixel = 0,
+local pop = make("CanvasGroup", {Name = "ColorPicker", BackgroundColor3 = C.bg, BorderSizePixel = 0,
     Size = UDim2.fromOffset(300, 414), AnchorPoint = Vector2.new(0.5, 0.5),
     Position = UDim2.fromScale(0.5, 0.5), Visible = false, ZIndex = 20, Active = true}, screen)
 corner(pop, 6)
+local popScale = make("UIScale", {Scale = 1}, pop)
 make("UIStroke", {Color = Color3.fromRGB(82, 82, 88), Thickness = 1}, pop)
 local pickName = label(pop, "Color", 13)
 pickName.Font = Enum.Font.GothamMedium
@@ -1277,7 +1461,12 @@ endColor = function()
     picker.token += 1
     picker.pending = false
     picker.key = nil
-    pop.Visible = false
+    if not pop.Visible then return end
+    pop.Interactable = false
+    animate(popScale, 0.16, {Scale = 0.96}, Enum.EasingStyle.Quad)
+    animate(pop, 0.16, {GroupTransparency = 1}, Enum.EasingStyle.Quad, function()
+        if not picker.key then pop.Visible = false end
+    end)
 end
 closeColor = endColor
 bindDrag(hit, function(pos)
@@ -1321,9 +1510,16 @@ openColor = function(key, text)
     pickName.Text = text or "Color"
     local area = screen.AbsoluteSize
     pop.Size = UDim2.fromOffset(math.min(300, area.X - 16), math.min(414, area.Y - 16))
-    pop.Position = UDim2.fromScale(0.5, 0.5)
+    cancelAnim(pop)
+    cancelAnim(popScale)
+    pop.Position = UDim2.new(0.5, 0, 0.5, 10)
+    pop.GroupTransparency = 1
+    popScale.Scale = 0.95
     pop.Visible = true
+    pop.Interactable = true
     drawColor()
+    animate(pop, 0.26, {Position = UDim2.fromScale(0.5, 0.5), GroupTransparency = 0})
+    animate(popScale, 0.32, {Scale = 1}, Enum.EasingStyle.Back)
 end
 function api.color(key)
     if not colors[key] then return false, "Unknown color" end
@@ -1360,6 +1556,148 @@ local function owned(o)
     return false
 end
 
+local function watchNotice(o)
+    local r = state.refs
+    if not o:IsA("TextLabel") and not o:IsA("TextButton") then return end
+    local root = o.Parent
+    if not root or root.Parent ~= r.gui or not root:IsA("GuiObject")
+        or root == r.main or root == r.icon or owned(o) then return end
+    local item = state.notices[root]
+    if not item then
+        item = {root = root, labels = {}, conns = {}, hidden = false, wanted = false}
+        state.notices[root] = item
+        item.close = function()
+            if item.closed then return end
+            item.closed = true
+            state.notices[root] = nil
+            disconnect(item.conns)
+            for _, conns in item.labels do disconnect(conns) end
+            table.clear(item.labels)
+        end
+        item.check = function()
+            if not state.alive or item.closed or root.Parent ~= state.refs.gui then return end
+            local match = false
+            for label in item.labels do
+                if label.Parent == root then
+                    local text = trim(label.Text:gsub("<[^>]->", "")):lower()
+                    if text == "script executed!" or text == "script executed" or text == "script executed." then match = true; break end
+                end
+            end
+            if not cfg.execNotify and match then
+                if root.Visible then
+                    item.wanted, item.hidden = true, true
+                    if root.Visible then root.Visible = false end
+                end
+            elseif not match and item.hidden and item.wanted then
+                item.hidden = false
+                if not root.Visible then root.Visible = true end
+            elseif cfg.execNotify then item.hidden = false end
+        end
+        item.conns[1] = root:GetPropertyChangedSignal("Visible"):Connect(item.check)
+        item.conns[2] = root.Destroying:Connect(item.close)
+    end
+    if not item.labels[o] then
+        local conns = {}
+        item.labels[o] = conns
+        conns[1] = o:GetPropertyChangedSignal("Text"):Connect(item.check)
+        conns[2] = o.Destroying:Connect(function()
+            item.labels[o] = nil
+            disconnect(conns)
+            if not next(item.labels) then item.close() end
+        end)
+    end
+    item.check()
+end
+
+local function bindWheel(r)
+    local list = {}
+    for _, b in r.icon:GetChildren() do
+        if b:IsA("TextButton") then
+            local image = b:FindFirstChildWhichIsA("ImageLabel")
+            if image and image.Image ~= r.art.Image then list[#list + 1] = b end
+        end
+    end
+    if #list < 2 then return end
+    r.wheel = list
+    local template = list[1]
+    local b = own(button(r.icon, utf8.char(0x2699), api.toggle, true))
+    r.wheelButton = b
+    b.Name = "ACX_WheelCustomize"
+    b:SetAttribute("ACX_Owned", true)
+    b.Size = template.Size
+    b.AnchorPoint = template.AnchorPoint
+    b.Position = UDim2.fromScale(0.5, 0.5)
+    b.BackgroundColor3 = hex(cfg.accentColor) or C.accent
+    b.TextSize = 24
+    b.Font = Enum.Font.SourceSansBold
+    b.Visible = false
+    local baseCorner = template:FindFirstChildWhichIsA("UICorner")
+    if baseCorner then b.UICorner.CornerRadius = baseCorner.CornerRadius end
+    local caption = label(b, "Customize", 9)
+    caption.TextXAlignment = Enum.TextXAlignment.Center
+    caption.AnchorPoint = Vector2.new(0.5, 0)
+    caption.Position = UDim2.new(0.5, 0, 1, 2)
+    caption.Size = UDim2.fromOffset(64, 15)
+    caption.TextTransparency = 1
+    local queued, forced = false, false
+    local function sync(force)
+        queued = false
+        if not state.alive or state.refs ~= r or not r.icon.Parent then return end
+        local open = false
+        for _, v in list do if v.Parent and v.Visible then open = true; break end end
+        if r.wheelOpen == open and (not open or not force) then return end
+        local first = r.wheelOpen ~= open
+        r.wheelOpen = open
+        if open then
+            b.Visible = true
+            if first then b.BackgroundTransparency = 1; b.TextTransparency = 1 end
+            local count = #list + 1
+            local extraTarget
+            local size, area = r.icon.AbsoluteSize, r.gui.AbsoluteSize
+            local half = template.AbsoluteSize * 0.5
+            local radius = math.max(0.5, math.min(1.25,
+                (area.X - half.X * 2 - 16) / math.max(size.X * 2, 1),
+                (area.Y - half.Y * 2 - 32) / math.max(size.Y * 2, 1)))
+            local center = r.icon.AbsolutePosition + size * 0.5 - r.gui.AbsolutePosition
+            local ex, ey = size.X * radius + half.X + 8, size.Y * radius + half.Y + 16
+            local x = math.clamp(center.X, math.min(ex, area.X * 0.5), math.max(area.X - ex, area.X * 0.5))
+            local y = math.clamp(center.Y, math.min(ey, area.Y * 0.5), math.max(area.Y - ey, area.Y * 0.5))
+            local cx, cy = 0.5 + (x - center.X) / math.max(size.X, 1), 0.5 + (y - center.Y) / math.max(size.Y, 1)
+            for i = 1, count do
+                local angle = (-math.pi / 6) + (i - 1) * (math.pi * 2 / count)
+                local target = UDim2.fromScale(cx + math.cos(angle) * radius, cy + math.sin(angle) * radius)
+                local item = list[i] or b
+                if item ~= b then remember(item, "Position"); animate(item, 0.24, {Position = target})
+                else extraTarget = target end
+            end
+            animate(b, 0.24, {Position = extraTarget, BackgroundTransparency = 0.12, TextTransparency = 0})
+            animate(caption, 0.24, {TextTransparency = 0})
+        else
+            animate(caption, 0.16, {TextTransparency = 1}, Enum.EasingStyle.Quad)
+            animate(b, 0.17, {Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, TextTransparency = 1}, Enum.EasingStyle.Quad, function()
+                if not r.wheelOpen then b.Visible = false end
+            end)
+        end
+    end
+    local function queue(force)
+            forced = forced or force
+            if queued then return end
+            queued = true
+            task.defer(function()
+                local force = forced
+                forced = false
+                sync(force)
+            end)
+    end
+    for _, v in list do
+        connect(v:GetPropertyChangedSignal("Visible"), function() queue(false) end, true)
+    end
+    connect(r.icon:GetPropertyChangedSignal("AbsoluteSize"), function() queue(true) end, true)
+    connect(r.icon:GetPropertyChangedSignal("Position"), function() queue(true) end, true)
+    connect(r.gui:GetPropertyChangedSignal("AbsoluteSize"), function() queue(true) end, true)
+    sync(false)
+end
+
 local reconnect
 attach = function()
     if not state.alive then return false end
@@ -1368,6 +1706,7 @@ attach = function()
     state.refs = r
     for _, o in r.list do
         if o == r.main or o:IsDescendantOf(r.main) or o == r.icon or o == r.art then scanNode(o) end
+        watchNotice(o)
     end
     r.list = nil
     r.scale = r.main:FindFirstChildWhichIsA("UIScale")
@@ -1419,20 +1758,38 @@ attach = function()
         loaded = nil
         laterSave()
     end
-    local badge
-    for _, o in r.title.Parent:GetChildren() do
-        if o:IsA("TextLabel") and o.Text:lower() == "neo" then badge = o; break end
+    local brand = r.title.Parent
+    local header = brand.Parent
+    local controls, info
+    for _, group in header:GetChildren() do
+        if group:IsA("GuiObject") and group ~= brand then
+            local buttons = 0
+            for _, c in group:GetChildren() do if c:IsA("ImageButton") then buttons += 1 end end
+            if buttons >= 3 then controls = group else info = group end
+        end
     end
-    if badge then
-        set(badge, "Visible", false)
-        local gear = own(make("TextButton", {Name = "ACX_Open", Text = utf8.char(0x2699),
-            BackgroundTransparency = 1, BorderSizePixel = 0, TextColor3 = C.text,
-            Font = Enum.Font.SourceSansBold, TextScaled = true, Size = badge.Size,
-            LayoutOrder = badge.LayoutOrder, ZIndex = badge.ZIndex + 1}, r.title.Parent))
-        gear:SetAttribute("ACX_Owned", true)
-        make("UITextSizeConstraint", {MinTextSize = 10, MaxTextSize = 24}, gear)
-        connect(gear.Activated, api.open, true)
+    if controls and info then
+        local layout = header:FindFirstChildWhichIsA("UIListLayout")
+        if layout then set(layout, "SortOrder", Enum.SortOrder.LayoutOrder) end
+        set(brand, "LayoutOrder", 0)
+        set(info, "LayoutOrder", 1)
+        set(controls, "LayoutOrder", 3)
+        set(brand, "Size", UDim2.fromScale(0.3, 1))
+        set(info, "Size", UDim2.fromScale(0.325, 1))
+        local slot = own(make("Frame", {Name = "ACX_HeaderSlot", BackgroundTransparency = 1,
+            Size = UDim2.fromScale(0.145, 1), LayoutOrder = 2}, header))
+        slot:SetAttribute("ACX_Owned", true)
+        local open = button(slot, "Customize", api.toggle, true)
+        r.openButton = open
+        open.Name = "ACX_Open"
+        open.Font = Enum.Font.GothamMedium
+        open.TextSize = 10
+        open.BackgroundColor3 = hex(cfg.accentColor) or C.accent
+        open.AnchorPoint = Vector2.new(0.5, 0.5)
+        open.Position = UDim2.fromScale(0.5, 0.5)
+        open.Size = UDim2.fromScale(0.94, 0.8)
     end
+    bindWheel(r)
     local entry = own(make("Frame", {Name = "ACX_SettingsEntry", BackgroundColor3 = C.row,
         BorderSizePixel = 0, Size = UDim2.new(0.986, 0, 0, 36), LayoutOrder = -100}, nil))
     entry:SetAttribute("ACX_Owned", true)
@@ -1464,6 +1821,15 @@ attach = function()
     connect(r.icon:GetPropertyChangedSignal("Size"), function()
         if cfg.iconPixels > 0 and r.icon.Size ~= UDim2.fromOffset(cfg.iconPixels, cfg.iconPixels) then queueApply() end
     end, true)
+    connect(r.icon:GetPropertyChangedSignal("Visible"), function()
+        if not r.icon.Visible then queueApply() end
+    end, true)
+    connect(r.icon:GetPropertyChangedSignal("BackgroundTransparency"), function()
+        if not cfg.iconVisible and r.icon.BackgroundTransparency ~= 1 then queueApply() end
+    end, true)
+    connect(r.art:GetPropertyChangedSignal("ImageTransparency"), function()
+        if not cfg.iconVisible and r.art.ImageTransparency ~= 1 then queueApply() end
+    end, true)
     connect(r.art:GetPropertyChangedSignal("Image"), function()
         local asset = state.assets.customIconSource
         if cfg.iconMode == "Custom" and asset and asset ~= "" and r.art.Image ~= asset then queueApply() end
@@ -1484,12 +1850,15 @@ attach = function()
         end)
     end, true)
     connect(r.gui.DescendantAdded, function(o)
+        watchNotice(o)
         if owned(o) or not o:IsDescendantOf(r.main) then return end
         scanNode(o)
         local n = state.nodes[o]
         if n then themeNode(n) end
     end, true)
     connect(r.gui.DescendantRemoving, function(o)
+        local item = state.notices[o]
+        if item then item.close() end
         local props = state.orig[o]
         if props and o.Parent then
             for k, v in props do pcall(function() if o[k] ~= v[1] then o[k] = v[1] end end) end

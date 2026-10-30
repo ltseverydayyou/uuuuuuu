@@ -1,6 +1,6 @@
 # Arceus appearance
 
-Run `ArceusCustomizationModule.luau` in Arceus X. Press the gear beside **Arceus X** in the executor title bar to open **Customize**. You can also use **Settings → Customize → Open**, or **Right Shift** on a keyboard.
+Run `ArceusCustomizationModule.luau` in Arceus X. Press the labeled **Customize** button in the executor title bar, or **Customize** in the floating icon's button wheel. You can also use **Settings → Customize → Open**, or **Right Shift** on a keyboard.
 
 Tested on Arceus X 2.3.8 for Android. Arceus updates that replace its UI may need a compatibility update.
 
@@ -12,6 +12,10 @@ Tested on Arceus X 2.3.8 for Android. Arceus updates that replace its UI may nee
 Use an asset ID, an `rbxassetid://` image, a direct PNG/JPG/WebP URL, or an image file in the executor workspace. Press **Set** after entering an image. Failed downloads keep the previous image. Each image has its own **Default / Custom** switch. Switching to Default keeps the saved custom image, so you can switch back at any time. The choice is saved in profiles and across runs. Blank image fields clear the saved image.
 
 Drag the sliders to adjust size, opacity, corners, padding, and border settings. You can also enter a number. **Reset** restores that control's default.
+
+**Show icon** hides the floating icon's image, background, and border when switched off. Its click area stays active, so tapping or holding the same spot still works and the button wheel stays usable.
+
+The **Window → Interface** section has an **Animations** switch and a **"Script executed!" toast** switch. Animations include opening and closing transitions, page transitions, color-picker transitions, and button feedback. Execution toasts are off by default; other notifications are left alone. Enabling the switch allows future execution toasts.
 
 For a clearer background image, raise **Panel transparency**. **Image opacity** controls the image itself. A white tint preserves its original colors. There is no extra dimming overlay.
 
@@ -30,4 +34,4 @@ ACX.set("iconMode", "Default")
 ACX.set("windowMode", "Custom")
 ```
 
-The returned module also provides `color(key)`, `get()`, `open()`, `close()`, `save()`, `savePreset(name)`, `loadPreset(name)`, `deletePreset(name)`, `listPresets()`, `reloadImages()`, `refresh()`, `status()`, `reset()`, and `unload()`. Image loading is asynchronous. `set()` returns `false, reason` for an invalid setting; image-loading errors appear in the panel.
+The returned module also provides `color(key)`, `get()`, `open()`, `close()`, `toggle()`, `save()`, `savePreset(name)`, `loadPreset(name)`, `deletePreset(name)`, `listPresets()`, `reloadImages()`, `refresh()`, `status()`, `reset()`, and `unload()`. Image loading is asynchronous. `set()` returns `false, reason` for an invalid setting; image-loading errors appear in the panel. `animations`, `execNotify`, and `iconVisible` are saved Boolean settings.

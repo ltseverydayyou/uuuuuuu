@@ -1,9 +1,9 @@
-local Core = cloneref and cloneref(game:GetService("CoreGui")) or game:GetService("CoreGui")
-local Http = cloneref and cloneref(game:GetService("HttpService")) or game:GetService("HttpService")
-local Run = cloneref and cloneref(game:GetService("RunService")) or game:GetService("RunService")
-local Input = cloneref and cloneref(game:GetService("UserInputService")) or game:GetService("UserInputService")
-local Content = cloneref and cloneref(game:GetService("ContentProvider")) or game:GetService("ContentProvider")
-local Tween = cloneref and cloneref(game:GetService("TweenService")) or game:GetService("TweenService")
+local Core = cloneref(game:GetService("CoreGui"))
+local Http = cloneref(game:GetService("HttpService"))
+local Run = cloneref(game:GetService("RunService"))
+local Input = cloneref(game:GetService("UserInputService"))
+local Content = cloneref(game:GetService("ContentProvider"))
+local Tween = cloneref(game:GetService("TweenService"))
 local home = type(gethui) == "function" and gethui() or Core
 local old = home:FindFirstChild("ACX_Customizer")
 if not old then
@@ -52,6 +52,8 @@ local defs = {
     iconPixels = 0,
     iconRadius = -1,
     iconTransparency = -1,
+    iconColor = "",
+    iconRotate = 0,
     customIconSource = "",
     iconMode = "Default",
     iconFit = "Fit",
@@ -67,23 +69,43 @@ local defs = {
     iconPosition = false,
     animations = true,
     execNotify = false,
+    fpsOn = false,
+    fpsCap = 144,
+    idleOn = false,
+    idleFps = 30,
+    animSpeed = 1,
+    menuFont = "Default",
+    scrollWidth = -1,
+    windowBorder = false,
+    borderWidth = 1,
+    borderColor = "#4FA4F2",
+    tileSize = 128,
 }
 local limits = {
     uiScale = {0.5, 1.6}, windowTransparency = {-1, 1}, cornerRadius = {-1, 40},
     panelFade = {0, 1}, backgroundTransparency = {0, 1}, iconPixels = {0, 180},
     iconRadius = {-1, 90}, iconTransparency = {-1, 1}, iconPad = {0, 0.35},
     iconBorderWidth = {0.5, 6}, rgbSpeed = {0.05, 1.5},
+    fpsCap = {20, 999}, idleFps = {20, 120}, animSpeed = {0.25, 2},
+    scrollWidth = {-1, 10}, borderWidth = {0.5, 6}, tileSize = {16, 512}, iconRotate = {-180, 180},
 }
 local colors = {windowColor = true, accentColor = true, textColor = true,
-    backgroundTint = true, iconTint = true, iconBorderColor = true}
+    backgroundTint = true, iconTint = true, iconBorderColor = true, iconColor = true, borderColor = true}
 local sources = {backgroundSource = true, customIconSource = true}
 local cfg = table.clone(defs)
 local state = {alive = true, conns = {}, binds = {}, owned = {}, refs = {},
     orig = {}, nodes = {}, seen = {}, cache = {}, assets = {}, loads = {},
     saveId = 0, attachId = 0, busy = false, error = "", rgb = nil, tweens = {}, notices = {}}
+state.uiTexts = {}
+state.uiScrolls = {}
+state.focused = true
 local api = {}
 local screen, panel, notice, redraw, apply, attach, fitPanel, openColor, stopDrag, closeColor
 local showPanel, hidePanel
+local watchPerf
+local fpsSet = type(setfpscap) == "function" and setfpscap or nil
+local fpsGet = type(getfpscap) == "function" and getfpscap or nil
+local fpsKeys = {fpsOn = true, fpsCap = true, idleOn = true, idleFps = true}
 
 local function trim(v)
     return v:match("^%s*(.-)%s*$")
@@ -106,6 +128,8 @@ local function valid(k, v)
         if (k == "windowTransparency" or k == "iconTransparency") and v < 0 then return -1 end
         if (k == "iconRadius" or k == "cornerRadius") and v < 0 then return -1 end
         if k == "iconPixels" and v > 0 then v = math.max(24, v) end
+        if k == "fpsCap" or k == "idleFps" or k == "tileSize" or k == "scrollWidth" then v = math.floor(v + 0.5) end
+        if k == "scrollWidth" and v < 0 then return -1 end
         return math.clamp(v, limits[k][1], limits[k][2])
     end
     if k == "iconPosition" then
@@ -121,7 +145,7 @@ local function valid(k, v)
     end
     if type(v) ~= type(defs[k]) then return nil, "Invalid value for " .. k end
     if colors[k] then
-        if v == "" and (k == "windowColor" or k == "accentColor" or k == "textColor") then return "" end
+        if v == "" and (k == "windowColor" or k == "accentColor" or k == "textColor" or k == "iconColor") then return "" end
         if not hex(v) then return nil, "Use a six-digit color, such as #4FA4F2." end
         return "#" .. trim(v):gsub("^#", ""):upper()
     end
@@ -130,6 +154,9 @@ local function valid(k, v)
     end
     if (k == "iconMode" or k == "windowMode") and v ~= "Default" and v ~= "Custom" then
         return nil, "Choose Default or Custom."
+    end
+    if k == "menuFont" and not table.find({"Default", "Gotham", "BuilderSans", "SourceSans", "Roboto", "Code"}, v) then
+        return nil, "Choose a font from the list."
     end
     if sources[k] then
         v = trim(v)
@@ -190,6 +217,84 @@ local function status(msg, bad)
     end
 end
 
+local function readFps()
+    if not fpsGet then return nil end
+    local ok, value = pcall(fpsGet)
+    if ok and type(value) == "number" and value == value and value >= 0 and value < math.huge then return value end
+end
+
+state.fpsBase = readFps()
+if not loaded or loaded.fpsCap == nil then
+    if state.fpsBase and state.fpsBase > 0 then cfg.fpsCap = math.clamp(math.floor(state.fpsBase + 0.5), 20, 999) end
+end
+
+local function syncFps(target, release)
+    local r = state.refs
+    local b = r.fpsBox
+    if not b or not b.Parent or type(firesignal) ~= "function" then return true end
+    local ok, err = pcall(function()
+        if r.fpsLast ~= target then
+            b.Text = tostring(target)
+            firesignal(b.FocusLost, true)
+            if r.fpsPages then
+                local page = target > 0 and b.Parent or r.fpsInfinite
+                if page and r.fpsPages.CurrentPage ~= page then r.fpsPages:JumpTo(page) end
+            end
+            r.fpsLast, r.fpsLinked = target, true
+        end
+        if release and r.fpsLinked then
+            if b.Text ~= r.fpsText then b.Text = r.fpsText end
+            if r.fpsPages and r.fpsPage and r.fpsPages.CurrentPage ~= r.fpsPage then r.fpsPages:JumpTo(r.fpsPage) end
+            r.fpsLast, r.fpsLinked = nil, false
+        end
+    end)
+    return ok, ok and nil or tostring(err)
+end
+
+local function applyFps()
+    local on = cfg.fpsOn or (cfg.idleOn and not state.focused)
+    if not on and not state.fpsTouched then return true end
+    if not fpsSet or not fpsGet or state.fpsBase == nil then
+        if cfg.fpsOn or cfg.idleOn then return false, "FPS control is unavailable in this executor." end
+        return true
+    end
+    local target = cfg.fpsOn and cfg.fpsCap or state.fpsBase
+    if cfg.idleOn and not state.focused then
+        target = target > 0 and math.min(target, cfg.idleFps) or cfg.idleFps
+    end
+    local ok, err = syncFps(target, not on)
+    if not ok then return false, err end
+    if readFps() ~= target then
+        ok, err = pcall(fpsSet, target)
+        if not ok then return false, tostring(err) end
+    end
+    state.fpsTouched = on
+    return true
+end
+
+local function applyUi()
+    local font
+    if cfg.menuFont ~= "Default" then font = Enum.Font[cfg.menuFont] end
+    for o, entry in state.uiTexts do
+        if not o.Parent then state.uiTexts[o] = nil
+        else
+            if not entry.ready then entry.font = o.Font; entry.ready = true end
+            if o.Text ~= utf8.char(0x2699) then
+                local want = font or entry.font
+                if o.Font ~= want then o.Font = want end
+            end
+        end
+    end
+    for o, entry in state.uiScrolls do
+        if not o.Parent then state.uiScrolls[o] = nil
+        else
+            if not entry.ready then entry.width = o.ScrollBarThickness; entry.ready = true end
+            local width = cfg.scrollWidth >= 0 and cfg.scrollWidth or entry.width
+            if o.ScrollBarThickness ~= width then o.ScrollBarThickness = width end
+        end
+    end
+end
+
 local function save()
     if not state.alive then return false end
     local ok, err = writeJson(path, cfg)
@@ -247,7 +352,7 @@ local function animate(o, time, goal, style, done)
         if done then done() end
         return
     end
-    local tw = Tween:Create(o, TweenInfo.new(time, style or Enum.EasingStyle.Quint, Enum.EasingDirection.Out), goal)
+    local tw = Tween:Create(o, TweenInfo.new(time / cfg.animSpeed, style or Enum.EasingStyle.Quint, Enum.EasingDirection.Out), goal)
     local item = {tween = tw, goal = goal, done = done}
     item.conn = tw.Completed:Connect(function(result)
         if state.tweens[o] ~= item then return end
@@ -290,6 +395,7 @@ local function clearNative()
     for _, item in state.notices do notices[#notices + 1] = item end
     for _, item in notices do item.close() end
     local r = state.refs
+    if r.fpsLinked and state.fpsBase ~= nil then syncFps(state.fpsBase, true) end
     if r.releaseWheel then r.releaseWheel() end
     if state.rgb then state.rgb:Disconnect(); state.rgb = nil end
     for _, o in state.owned do pcall(function() o:Destroy() end) end
@@ -315,6 +421,7 @@ local function scanNode(o)
     state.seen[o] = true
     local n = {obj = o, accents = {}}
     if o:IsA("GuiObject") then
+        if o:IsA("ScrollingFrame") then n.scroll = o.ScrollBarThickness end
         local c = o.BackgroundColor3
         local gray = math.max(c.R, c.G, c.B) - math.min(c.R, c.G, c.B) < 0.035
         if o:IsA("Frame") and gray and c.R < 0.3 and o.BackgroundTransparency < 1 then
@@ -340,12 +447,15 @@ local function scanNode(o)
             if blue(p.Value) then n.grad = o.Color; break end
         end
     end
-    if n.fade or n.text or n.grad or next(n.accents) then state.nodes[o] = n end
+    if n.fade or n.text or n.grad or n.scroll ~= nil or next(n.accents) then state.nodes[o] = n end
 end
 
 local function themeNode(n)
     local o = n.obj
     if not o.Parent then state.nodes[o] = nil; state.seen[o] = nil; return end
+    if n.scroll ~= nil then
+        if cfg.scrollWidth >= 0 then set(o, "ScrollBarThickness", cfg.scrollWidth) else restore(o, "ScrollBarThickness") end
+    end
     if n.fade and o ~= state.refs.main then
         if cfg.panelFade > 0 then set(o, "BackgroundTransparency", n.fade + (1 - n.fade) * cfg.panelFade)
         else restore(o, "BackgroundTransparency") end
@@ -585,6 +695,7 @@ apply = function()
         else restore(r.icoCorner, "CornerRadius") end
         if cfg.iconTransparency >= 0 then set(ico, "BackgroundTransparency", cfg.iconTransparency)
         else restore(ico, "BackgroundTransparency") end
+        if cfg.iconColor ~= "" then set(ico, "BackgroundColor3", hex(cfg.iconColor)) else restore(ico, "BackgroundColor3") end
         local art = r.art
         local asset = cfg.iconMode == "Custom" and state.assets.customIconSource or nil
         if asset and asset ~= "" then
@@ -597,8 +708,9 @@ apply = function()
             set(art, "Size", UDim2.fromScale(1 - cfg.iconPad * 2, 1 - cfg.iconPad * 2))
             set(art, "Position", UDim2.fromScale(0.5, 0.5))
             set(art, "AnchorPoint", Vector2.new(0.5, 0.5))
+            set(art, "Rotation", cfg.iconRotate)
         else
-            for _, k in {"Image", "ImageColor3", "ImageTransparency", "ImageRectOffset", "ImageRectSize", "ScaleType", "Size", "Position", "AnchorPoint"} do restore(art, k) end
+            for _, k in {"Image", "ImageColor3", "ImageTransparency", "ImageRectOffset", "ImageRectSize", "ScaleType", "Size", "Position", "AnchorPoint", "Rotation"} do restore(art, k) end
         end
         if asset and asset ~= "" then set(r.artCorner, "CornerRadius", r.icoCorner.CornerRadius)
         else restore(r.artCorner, "CornerRadius") end
@@ -615,12 +727,16 @@ apply = function()
         local accent = hex(cfg.accentColor) or Color3.fromRGB(50, 164, 242)
         if r.openButton then r.openButton.BackgroundColor3 = accent end
         if r.wheelButton then r.wheelButton.BackgroundColor3 = accent end
+        r.border.Enabled = cfg.windowBorder
+        r.border.Thickness = cfg.borderWidth
+        r.border.Color = hex(cfg.borderColor)
         local bg = r.bg
         bg.Image = state.assets.backgroundSource or ""
         bg.Visible = cfg.windowMode == "Custom" and bg.Image ~= ""
         bg.ImageTransparency = cfg.backgroundTransparency
         bg.ImageColor3 = hex(cfg.backgroundTint)
         bg.ScaleType = Enum.ScaleType[cfg.backgroundFit]
+        bg.TileSize = UDim2.fromOffset(cfg.tileSize, cfg.tileSize)
         r.bgCorner.CornerRadius = r.corner.CornerRadius
         local pad = r.main:FindFirstChildWhichIsA("UIPadding")
         local width = r.main.AbsoluteSize.X / math.max(r.scale.Scale, 0.01)
@@ -632,6 +748,7 @@ apply = function()
         bg.Position = UDim2.fromOffset(-l, -t)
         bg.Size = UDim2.new(1, l + rr, 1, t + b)
         for _, item in state.notices do item.check() end
+        applyUi()
         rgb()
     end)
     state.busy = false
@@ -651,7 +768,17 @@ function api.set(k, v)
         if redraw then redraw() end
         return true
     end
+    local old, capOn, idleOn = cfg[k], cfg.fpsOn, cfg.idleOn
     cfg[k] = value
+    if k == "fpsCap" then cfg.fpsOn = true elseif k == "idleFps" then cfg.idleOn = true end
+    if fpsKeys[k] then
+        local ok, why = applyFps()
+        if not ok then
+            cfg[k], cfg.fpsOn, cfg.idleOn = old, capOn, idleOn
+            status(why, true)
+            return false, why
+        end
+    end
     if k == "animations" and not value then stopAnims(true) end
     if (k == "iconMode" or k == "windowMode") and value == "Custom" then
         local key = k == "iconMode" and "customIconSource" or "backgroundSource"
@@ -683,6 +810,7 @@ function api.reset()
     if closeColor then closeColor() end
     for k in sources do state.loads[k] = (state.loads[k] or 0) + 1 end
     cfg = table.clone(defs)
+    applyFps()
     table.clear(state.assets)
     local r = state.refs
     if r.icon then restore(r.icon, "Position") end
@@ -702,9 +830,16 @@ function api.unload()
     state.attachId += 1
     stopAnims(false)
     disconnect(state.conns)
+    if state.perfConn then state.perfConn:Disconnect(); state.perfConn = nil end
+    if state.fpsTouched and fpsSet and state.fpsBase ~= nil then
+        syncFps(state.fpsBase, true)
+        pcall(fpsSet, state.fpsBase)
+    end
     clearNative()
     table.clear(state.cache)
     if screen then screen:Destroy() end
+    table.clear(state.uiTexts)
+    table.clear(state.uiScrolls)
 end
 
 function api.open()
@@ -733,8 +868,9 @@ function api.status()
     for _, conns in state.refs.wheelConns or {} do extra += #conns end
     for _ in state.tweens do tweens += 1 end
     return {alive = state.alive, attached = state.refs.main ~= nil,
-        connections = #state.conns + #state.binds + extra + (state.rgb and 1 or 0),
-        notices = count, tweens = tweens, styled = n, error = state.error, version = "1.2.1"}
+        connections = #state.conns + #state.binds + extra + (state.rgb and 1 or 0) + (state.perfConn and 1 or 0),
+        fpsCap = readFps(), fpsBase = state.fpsBase, fpsReady = fpsSet ~= nil and state.fpsBase ~= nil,
+        focused = state.focused, notices = count, tweens = tweens, styled = n, error = state.error, version = "1.3.0"}
 end
 
 local function profilePath(name)
@@ -759,6 +895,7 @@ function api.loadPreset(name)
     if closeColor then closeColor() end
     for k in sources do state.loads[k] = (state.loads[k] or 0) + 1 end
     cfg = clean(data)
+    local fpsOk, fpsErr = applyFps()
     table.clear(state.assets)
     apply()
     for k in sources do
@@ -770,7 +907,7 @@ function api.loadPreset(name)
     end
     if redraw then redraw() end
     laterSave()
-    status("Loaded preset: " .. name)
+    status(fpsOk and ("Loaded preset: " .. name) or fpsErr, not fpsOk)
     return true
 end
 
@@ -808,6 +945,8 @@ local uiOrder = 0
 local function make(class, props, parent)
     local o = Instance.new(class)
     for k, v in props do o[k] = v end
+    if o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox") then state.uiTexts[o] = {font = o.Font} end
+    if o:IsA("ScrollingFrame") then state.uiScrolls[o] = {width = o.ScrollBarThickness} end
     o.Parent = parent
     return o
 end
@@ -924,6 +1063,7 @@ showPanel = function()
     panelScale.Scale = 0.96
     panel.Visible = true
     panel.Interactable = true
+    if watchPerf then watchPerf() end
     animate(panel, 0.32, {Position = target, GroupTransparency = 0})
     animate(panelScale, 0.36, {Scale = 1}, Enum.EasingStyle.Back)
 end
@@ -932,6 +1072,7 @@ hidePanel = function()
     if not panel.Visible or state.panelClosing then return end
     state.panelClosing = true
     panel.Interactable = false
+    if watchPerf then watchPerf() end
     local target = state.panelTo or panel.Position
     state.panelTo = target
     animate(panelScale, 0.17, {Scale = 0.97}, Enum.EasingStyle.Quad)
@@ -991,11 +1132,6 @@ connect(Input.InputEnded, function(input)
     if sliding and (input == sliding.input or input.UserInputType == Enum.UserInputType.MouseButton1) then stopDrag() end
     if drag and (input == drag.input or input.UserInputType == Enum.UserInputType.MouseButton1) then drag = nil end
 end)
-connect(Input.InputBegan, function(input, used)
-    if not used and input.KeyCode == Enum.KeyCode.RightShift then
-        api.toggle()
-    end
-end)
 connect(screen:GetPropertyChangedSignal("AbsoluteSize"), fitPanel)
 
 local tabHost = make("Frame", {BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 35),
@@ -1007,6 +1143,7 @@ local function selectTab(name)
     stopDrag()
     if name == active then return end
     active = name
+    if watchPerf then watchPerf() end
     for key, group in pageFx do
         if key == name then
             cancelAnim(group)
@@ -1033,7 +1170,7 @@ local function selectTab(name)
         end
     end
 end
-for i, name in {"Icon", "Window", "Colors", "Profiles"} do
+for i, name in {"Icon", "Window", "Colors", "Client", "Profiles"} do
     local group = make("CanvasGroup", {Name = name .. "Page", BackgroundTransparency = 1,
         Position = UDim2.fromOffset(10, 69), Size = UDim2.new(1, -20, 1, -98),
         Visible = i == 1, GroupTransparency = i == 1 and 0 or 1}, panel)
@@ -1048,7 +1185,7 @@ for i, name in {"Icon", "Window", "Colors", "Profiles"} do
     pages[name] = page
     local tab = button(tabHost, name, function() selectTab(name) end)
     tab.BackgroundTransparency = 1
-    tab.Size = UDim2.new(0.25, 0, 1, 0)
+    tab.Size = UDim2.new(0.2, 0, 1, 0)
     tab.LayoutOrder = i
     make("Frame", {Name = "Line", BackgroundColor3 = C.accent, BorderSizePixel = 0,
         Position = UDim2.new(0, 6, 1, -2), Size = UDim2.new(1, -12, 0, 2)}, tab)
@@ -1125,7 +1262,7 @@ local function number(page, text, key, step, pct, reverse)
     reset.AnchorPoint = Vector2.new(1, 0)
     reset.Position = UDim2.new(1, 0, 0, 1)
     local min, max = limits[key][1], limits[key][2]
-    if min < 0 then min = 0 end
+    if defs[key] < 0 then min = 0 end
     if key == "iconPixels" then min = 24 end
     local drawRail = rail(r, key .. "Slider", 24, function(t)
         if reverse then t = 1 - t end
@@ -1138,7 +1275,7 @@ local function number(page, text, key, step, pct, reverse)
         local t = (math.clamp(v, min, max) - min) / (max - min)
         drawRail(reverse and 1 - t or t, hex(cfg.accentColor) or C.accent)
         if value:IsFocused() then return end
-        if v < 0 or (key == "iconPixels" and v == 0) then value.Text = "Default"
+        if (defs[key] < 0 and v < 0) or (key == "iconPixels" and v == 0) then value.Text = "Default"
         else
             if reverse then v = 1 - v end
             if pct then v *= 100 end
@@ -1233,8 +1370,10 @@ number("Icon", "Size", "iconPixels", 1)
 number("Icon", "Corners", "iconRadius", 1)
 cycle("Icon", "Image fit", "iconFit", {"Fit", "Crop", "Stretch"})
 number("Icon", "Padding", "iconPad", 0.01, true)
+number("Icon", "Image rotation", "iconRotate", 1)
 number("Icon", "Opacity", "iconTransparency", 0.01, true, true)
 colorRow("Icon", "Image color", "iconTint")
+colorRow("Icon", "Button color", "iconColor")
 section("Icon", "Border")
 toggle("Icon", "Border", "iconBorder")
 colorRow("Icon", "Color", "iconBorderColor")
@@ -1250,18 +1389,25 @@ end)
 
 section("Window", "Interface")
 toggle("Window", "Animations", "animations")
+number("Window", "Animation speed", "animSpeed", 0.05, true)
+cycle("Window", "Menu font", "menuFont", {"Default", "Gotham", "BuilderSans", "SourceSans", "Roboto", "Code"})
+number("Window", "Scrollbar width", "scrollWidth", 1)
 toggle("Window", '"Script executed!" toast', "execNotify")
 section("Window", "Background")
 imageMode("Window", "windowMode")
 field("Window", "Background ID, URL or file", "backgroundSource", "Saved custom background")
 number("Window", "Image opacity", "backgroundTransparency", 0.01, true, true)
 cycle("Window", "Image fit", "backgroundFit", {"Crop", "Fit", "Stretch", "Tile"})
+number("Window", "Tile size", "tileSize", 1)
 colorRow("Window", "Image color", "backgroundTint")
 section("Window", "Window")
 number("Window", "Panel transparency", "panelFade", 0.01, true)
 number("Window", "Opacity", "windowTransparency", 0.01, true, true)
 number("Window", "Size", "uiScale", 0.01, true)
 number("Window", "Corners", "cornerRadius", 1)
+toggle("Window", "Border", "windowBorder")
+colorRow("Window", "Border color", "borderColor")
+number("Window", "Border width", "borderWidth", 0.1)
 field("Window", "Title", "customTitle", "Arceus X")
 action("Window", "Position", "Center", function()
     if state.refs.main then set(state.refs.main, "Position", UDim2.fromScale(0.5, 0.5)); apply() end
@@ -1272,7 +1418,71 @@ colorRow("Colors", "Window", "windowColor")
 colorRow("Colors", "Text", "textColor")
 colorRow("Colors", "Background image", "backgroundTint")
 colorRow("Colors", "Icon image", "iconTint")
+colorRow("Colors", "Icon button", "iconColor")
 colorRow("Colors", "Icon border", "iconBorderColor")
+colorRow("Colors", "Window border", "borderColor")
+
+section("Client", "Frame rate")
+toggle("Client", "Custom FPS cap", "fpsOn")
+number("Client", "FPS cap (20-999)", "fpsCap", 1)
+local statRow, statTitle = row("Client", "Live FPS")
+statTitle.Size = UDim2.new(0.3, 0, 1, 0)
+local statText = label(statRow, "--", 11)
+statText.Name = "FpsStats"
+statText.TextColor3 = C.muted
+statText.TextXAlignment = Enum.TextXAlignment.Right
+statText.Position = UDim2.fromScale(0.3, 0)
+statText.Size = UDim2.fromScale(0.7, 1)
+local function drawPerf(fps)
+    local cap = readFps()
+    statText.Text = (fps and tostring(math.floor(fps + 0.5)) or "--") .. " FPS  /  Cap " .. (cap == 0 and "Unlimited" or cap and tostring(cap) or "--")
+end
+watchPerf = function()
+    local on = state.alive and state.focused and panel.Visible and not state.panelClosing and active == "Client"
+    if not on then
+        if state.perfConn then state.perfConn:Disconnect(); state.perfConn = nil end
+        return
+    end
+    if state.perfConn then return end
+    local elapsed, frames = 0, 0
+    drawPerf()
+    state.perfConn = Run.RenderStepped:Connect(function(dt)
+        elapsed += dt
+        frames += 1
+        if elapsed >= 0.35 then
+            drawPerf(frames / elapsed)
+            elapsed, frames = 0, 0
+        end
+    end)
+end
+section("Client", "Background")
+toggle("Client", "Lower FPS when unfocused", "idleOn")
+number("Client", "Background cap", "idleFps", 1)
+local help, helpText = row("Client", "Applies while Roblox reports it is unfocused. Your foreground cap returns when you come back.", 43)
+helpText.Size = UDim2.new(1, -4, 1, 0)
+helpText.TextColor3 = C.muted
+helpText.TextSize = 10
+action("Client", "Original FPS settings", "Restore", function()
+    api.set("fpsOn", false)
+    api.set("idleOn", false)
+end)
+if not fpsSet or state.fpsBase == nil then
+    local r, l = row("Client", "FPS control is unavailable in this executor.", 34)
+    l.Size = UDim2.new(1, -4, 1, 0)
+    l.TextColor3 = C.muted
+end
+connect(Input.WindowFocusReleased, function()
+    state.focused = false
+    local ok, err = applyFps()
+    if not ok then status(err, true) end
+    watchPerf()
+end)
+connect(Input.WindowFocused, function()
+    state.focused = true
+    local ok, err = applyFps()
+    if not ok then status(err, true) end
+    watchPerf()
+end)
 
 local pr, pl = row("Profiles", "Name", 53)
 pl.Size = UDim2.new(1, -4, 0, 23)
@@ -1495,6 +1705,7 @@ openColor = function(key, text)
     local color = hex(cfg[key])
     if not color then
         if key == "windowColor" and state.refs.main then color = state.refs.main.BackgroundColor3
+        elseif key == "iconColor" and state.refs.icon then color = state.refs.icon.BackgroundColor3
         elseif key == "textColor" then color = C.text
         else color = C.accent end
     end
@@ -1516,13 +1727,15 @@ end
 function api.color(key)
     if not colors[key] then return false, "Unknown color" end
     local names = {accentColor = "Accent", windowColor = "Window", textColor = "Text",
-        backgroundTint = "Background image", iconTint = "Icon image", iconBorderColor = "Icon border"}
+        backgroundTint = "Background image", iconTint = "Icon image", iconBorderColor = "Icon border",
+        iconColor = "Icon button", borderColor = "Window border"}
     openColor(key, names[key])
     return true
 end
 
 redraw = function()
     for _, draw in draws do draw() end
+    applyUi()
     for key, tab in tabs do
         tab.Line.BackgroundColor3 = hex(cfg.accentColor) or C.accent
         tab.Line.Visible = key == active
@@ -1756,6 +1969,21 @@ attach = function()
     if not r then status(err, true); return false end
     state.refs = r
     for _, o in r.list do
+        if o:IsA("TextLabel") and trim(o.Text):lower() == "set fps cap" then
+            local row = o.Parent and o.Parent.Parent
+            if row then
+                r.fpsBox = row:FindFirstChildWhichIsA("TextBox", true)
+                r.fpsPages = row:FindFirstChildWhichIsA("UIPageLayout", true)
+                if r.fpsBox then r.fpsText = r.fpsBox.Text end
+                if r.fpsPages then
+                    r.fpsPage = r.fpsPages.CurrentPage
+                    for _, c in r.fpsPages.Parent:GetChildren() do
+                        local l = c:IsA("Frame") and c:FindFirstChildWhichIsA("TextLabel")
+                        if l and trim(l.Text):lower() == "infinite" then r.fpsInfinite = c; break end
+                    end
+                end
+            end
+        end
         if o == r.main or o:IsDescendantOf(r.main) or o == r.icon or o == r.art then scanNode(o) end
         watchNotice(o)
     end
@@ -1789,6 +2017,8 @@ attach = function()
         or own(make("UICorner", {CornerRadius = UDim.new()}, r.art))
     r.stroke = own(make("UIStroke", {Name = "ACX_IconBorder", Enabled = false,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = C.accent, Thickness = 1.5}, r.icon))
+    r.border = own(make("UIStroke", {Name = "ACX_WindowBorder", Enabled = false,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = C.accent, Thickness = 1}, r.main))
     r.bg = own(make("ImageLabel", {Name = "ACX_Background", BackgroundTransparency = 1,
         BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), Image = "", Active = false,
         Visible = false, ZIndex = -100, ScaleType = Enum.ScaleType.Crop}, r.main))
@@ -1908,6 +2138,7 @@ attach = function()
         if n then themeNode(n) end
     end, true)
     connect(r.gui.DescendantRemoving, function(o)
+        state.uiTexts[o], state.uiScrolls[o] = nil, nil
         local item = state.notices[o]
         if item then item.close() end
         local props = state.orig[o]
@@ -1925,6 +2156,8 @@ attach = function()
     apply()
     redraw()
     status("")
+    local fpsOk, fpsErr = applyFps()
+    if not fpsOk then status(fpsErr, true) end
     return true
 end
 
@@ -1964,6 +2197,8 @@ redraw()
 fitPanel()
 task.defer(fitPanel)
 if not attach() then reconnect() end
+local fpsOk, fpsErr = applyFps()
+if not fpsOk then status(fpsErr, true) end
 for k in sources do
     if cfg[k] ~= "" and cfg[k == "customIconSource" and "iconMode" or "windowMode"] == "Custom" then source(k, cfg[k], false) end
 end

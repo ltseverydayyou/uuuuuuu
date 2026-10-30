@@ -1,2299 +1,1201 @@
--- BETA: Arceus X customization module is unfinished and may break after Arceus UI updates.
---!nocheck
-local __acm_boot = {}
-__acm_boot.hostEnv = (getgenv and getgenv()) or _G or {}
-__acm_boot.hostGetfenv = type(__acm_boot.hostEnv.getfenv) == "function" and __acm_boot.hostEnv.getfenv or getfenv
-__acm_boot.hostSetfenv = type(__acm_boot.hostEnv.setfenv) == "function" and __acm_boot.hostEnv.setfenv or setfenv
-__acm_boot.registry = __acm_boot.hostEnv
-local function __acm_privateTable(parent, key)
-    local value = rawget(parent, key)
-    if type(value) ~= "table" then
-        value = {}
-        rawset(parent, key, value)
+local Core = cloneref and cloneref(game:GetService("CoreGui")) or game:GetService("CoreGui")
+local Http = cloneref and cloneref(game:GetService("HttpService")) or game:GetService("HttpService")
+local Run = cloneref and cloneref(game:GetService("RunService")) or game:GetService("RunService")
+local Input = cloneref and cloneref(game:GetService("UserInputService")) or game:GetService("UserInputService")
+local Content = cloneref and cloneref(game:GetService("ContentProvider")) or game:GetService("ContentProvider")
+local home = type(gethui) == "function" and gethui() or Core
+local old = home:FindFirstChild("ACX_Customizer")
+if old then
+    local stop = old:FindFirstChild("Runtime")
+    if stop and stop:IsA("BindableFunction") then
+        pcall(function() stop:Invoke("unload") end)
     end
-    return value
-end
-__acm_boot.privateRoot = __acm_privateTable(__acm_boot.registry, "__nameless_admin_private")
-local __acm_env = __acm_privateTable(__acm_boot.privateRoot, "arceus_customization")
-local __acm_shared = __acm_privateTable(__acm_env, "shared")
-local __acm_runtimeEnv = __acm_privateTable(__acm_env, "runtime")
-__acm_runtimeEnv._G = __acm_runtimeEnv
-__acm_runtimeEnv.shared = __acm_shared
-__acm_runtimeEnv.getgenv = function()
-    return __acm_runtimeEnv
-end
-__acm_runtimeEnv.getfenv = function(target)
-    if target == nil or target == 0 then
-        return __acm_runtimeEnv
-    end
-    if type(__acm_boot.hostGetfenv) == "function" then
-        return __acm_boot.hostGetfenv(target)
-    end
-    return __acm_runtimeEnv
-end
-setmetatable(__acm_runtimeEnv, {
-    __index = function(_, key)
-        if key == "_G" then
-            return __acm_runtimeEnv
-        elseif key == "shared" then
-            return __acm_shared
-        elseif key == "getgenv" then
-            return __acm_runtimeEnv.getgenv
-        elseif key == "getfenv" then
-            return __acm_runtimeEnv.getfenv
-        end
-        return __acm_boot.hostEnv[key]
-    end,
-})
-if type(__acm_boot.hostSetfenv) == "function" then
-    pcall(__acm_boot.hostSetfenv, 1, __acm_runtimeEnv)
-end
-local hostEnv = __acm_boot.hostEnv
-
-local executorName = ""
-pcall(function()
-    executorName = tostring(identifyexecutor()):lower()
-end)
-if executorName ~= "" and not executorName:find("arceus", 1, true) then
-    return
+    old:Destroy()
 end
 
-if type(__acm_env.__ArceusCustomizationRuntime) == "table" and type(__acm_env.__ArceusCustomizationRuntime.stop) == "function" then
-    pcall(__acm_env.__ArceusCustomizationRuntime.stop)
-end
-
-local function getLoader()
-    local loader = rawget(hostEnv, "loadstring") or loadstring
-    return type(loader) == "function" and loader or nil
-end
-
-local function loadRemoteModule(url, chunkName)
-    local loader = getLoader()
-    if not loader then
-        return nil
-    end
-    local ok, source = pcall(function()
-        return game:HttpGet(url)
-    end)
-    if not ok or type(source) ~= "string" or source == "" then
-        return nil
-    end
-    local fn = loader(source, chunkName)
-    if type(fn) ~= "function" then
-        return nil
-    end
-    if type(__acm_boot.hostSetfenv) == "function" then
-        pcall(__acm_boot.hostSetfenv, fn, __acm_runtimeEnv)
-    end
-    local ok2, result = pcall(fn)
-    if ok2 then
-        return result
-    end
-    return nil
-end
-
-local Resolver = loadRemoteModule("https://ltseverydayyou.gitlab.io/ServiceResolver.luau", "@ServiceResolver.luau")
-local UIProtector = loadRemoteModule("https://ltseverydayyou.gitlab.io/UIprotector.luau", "@UIprotector.luau")
-local ref = cloneref and type(cloneref) == "function" and cloneref or function(v)
-    return v
-end
-local services = setmetatable({}, {
-    __index = function(self, name)
-        local service
-        if type(Resolver) == "table" and type(Resolver.cs) == "function" then
-            local ok, value = pcall(Resolver.cs, name, ref)
-            if ok then
-                service = value
-            end
-        end
-        if not service then
-            local ok, value = pcall(game.GetService, game, name)
-            if ok then
-                service = ref(value)
-            end
-        end
-        rawset(self, name, service)
-        return service
-    end,
-})
-
-local CoreGui = services.CoreGui
-local HttpService = services.HttpService
-local RunService = services.RunService
-local StarterGui = services.StarterGui
-local TweenService = services.TweenService
-
-local runtime = {
-    version = "0.2.0",
-    alive = true,
-    conns = {},
-    originals = setmetatable({}, { __mode = "k" }),
-    custom = {},
-    refs = {},
-    applying = {},
-}
-__acm_env.__ArceusCustomizationRuntime = runtime
-
-local function notify(title, text)
-    pcall(function()
-        StarterGui:SetCore("SendNotification", {
-            Title = title,
-            Text = text,
-            Duration = 4,
-        })
-    end)
-end
-
-local function remember(object, property)
-    if not object then
-        return
-    end
-    local entry = runtime.originals[object]
-    if not entry then
-        entry = {}
-        runtime.originals[object] = entry
-    end
-    if entry[property] ~= nil then
-        return
-    end
-    local ok, value = pcall(function()
-        return object[property]
-    end)
-    if ok then
-        entry[property] = { value = value }
-    end
-end
-
-local function setTracked(object, property, value)
-    if not object then
-        return false
-    end
-    remember(object, property)
-    return pcall(function()
-        object[property] = value
-    end)
-end
-
-local function registerCustom(object)
-    if object then
-        runtime.custom[#runtime.custom + 1] = object
-    end
-    return object
-end
-
-local function connect(signal, callback)
-    if not signal then
-        return nil
-    end
-    local ok, connection = pcall(function()
-        return signal:Connect(callback)
-    end)
-    if ok and connection then
-        runtime.conns[#runtime.conns + 1] = connection
-        return connection
-    end
-end
-
-local function clearConnections()
-    for i = #runtime.conns, 1, -1 do
-        local connection = runtime.conns[i]
-        pcall(function()
-            connection:Disconnect()
-        end)
-        runtime.conns[i] = nil
-    end
-end
-
-local function lowerText(value)
-    return tostring(value or ""):gsub("%s+", " "):lower()
-end
-
-local function textOf(object)
-    if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
-        return object.Text
-    end
-    return nil
-end
-
-local function collectTextFlags(root, wanted)
-    local flags = {}
-    local count = 0
-    if not root then
-        return flags, count
-    end
-    for _, object in ipairs(root:GetDescendants()) do
-        count += 1
-        local text = textOf(object)
-        if type(text) == "string" and text ~= "" then
-            local normalized = lowerText(text)
-            for key, needle in pairs(wanted) do
-                if not flags[key] and normalized:find(needle, 1, true) then
-                    flags[key] = true
-                end
-            end
-        end
-    end
-    return flags, count
-end
-
-local function hasText(root, needle, exact)
-    needle = lowerText(needle)
-    for _, object in ipairs(root:GetDescendants()) do
-        local text = textOf(object)
-        if type(text) == "string" then
-            local normalized = lowerText(text)
-            if exact then
-                if normalized == needle then
-                    return true
-                end
-            elseif normalized:find(needle, 1, true) then
-                return true
-            end
-        end
-    end
-    return false
-end
-
-local function getScanRoots()
-    local result = {}
-    local seen = {}
-    local function add(root)
-        if typeof(root) == "Instance" and not seen[root] then
-            seen[root] = true
-            result[#result + 1] = root
-        end
-    end
-    add(CoreGui)
-    if UIProtector and type(UIProtector.huiGrabber) == "function" then
-        local ok, hui = pcall(UIProtector.huiGrabber)
-        if ok then
-            add(hui)
-        end
-    end
-    if type(gethui) == "function" then
-        local ok, hui = pcall(gethui)
-        if ok then
-            add(hui)
-        end
-    end
-    return result
-end
-
-local function gatherScreenGuis()
-    local list = {}
-    local seen = {}
-    local function add(object)
-        if object and object:IsA("ScreenGui") and not seen[object] then
-            seen[object] = true
-            list[#list + 1] = object
-        end
-    end
-    for _, root in ipairs(getScanRoots()) do
-        if root:IsA("ScreenGui") then
-            add(root)
-        end
-        for _, child in ipairs(root:GetChildren()) do
-            add(child)
-            if child:IsA("Folder") or child:IsA("ScreenGui") then
-                for _, sub in ipairs(child:GetChildren()) do
-                    add(sub)
-                end
-            end
-        end
-    end
-    return list
-end
-
-local function scoreArceusGui(gui)
-    local flags, count = collectTextFlags(gui, {
-        arceus = "arceus x",
-        neo = "neo",
-        executor = "executor & scripts handler",
-        hub = "script hub",
-        hacks = "auto-hacks",
-    })
-    local score = 0
-    if flags.arceus then score += 12 end
-    if flags.neo then score += 4 end
-    if flags.executor then score += 10 end
-    if flags.hub then score += 4 end
-    if flags.hacks then score += 3 end
-    if count >= 1000 then score += 3 end
-    if count >= 3000 then score += 2 end
-    return score
-end
-
-local function findArceusGui()
-    local best
-    local bestScore = 0
-    for _, gui in ipairs(gatherScreenGuis()) do
-        local score = scoreArceusGui(gui)
-        if score > bestScore then
-            best = gui
-            bestScore = score
-        end
-    end
-    if bestScore >= 20 then
-        return best
-    end
-    return nil
-end
-
-local function scoreMainFrame(frame)
-    if not frame:IsA("Frame") then
-        return -1
-    end
-    local flags, count = collectTextFlags(frame, {
-        arceus = "arceus x",
-        neo = "neo",
-        executor = "executor & scripts handler",
-        general = "general",
-    })
-    local score = 0
-    if flags.arceus then score += 8 end
-    if flags.neo then score += 3 end
-    if flags.executor then score += 8 end
-    if flags.general then score += 2 end
-    if count >= 1500 then score += 3 end
-    if count >= 3000 then score += 2 end
-    if frame:FindFirstChildWhichIsA("UIAspectRatioConstraint") then score += 2 end
-    return score
-end
-
-local function findMainFrame(gui)
-    local best
-    local bestScore = 0
-    for _, child in ipairs(gui:GetChildren()) do
-        if child:IsA("Frame") then
-            local score = scoreMainFrame(child)
-            if score > bestScore then
-                best = child
-                bestScore = score
-            end
-        end
-    end
-    if bestScore >= 15 then
-        return best
-    end
-    return nil
-end
-
-local function scorePageHost(parent)
-    if not parent or not parent:IsA("GuiObject") then
-        return -1
-    end
-    local executorPage = false
-    local hubPage = false
-    local settingsPage = false
-    local homePage = false
-    for _, child in ipairs(parent:GetChildren()) do
-        if child:IsA("Frame") then
-            if hasText(child, "Execute clipboard", true) and hasText(child, "Console", true) then
-                executorPage = true
-            end
-            if hasText(child, "CloudScripts", true) and hasText(child, "LocalScripts", true) then
-                hubPage = true
-            end
-            if hasText(child, "Startup page", true) and hasText(child, "Personalization", true) then
-                settingsPage = true
-            end
-            if hasText(child, "Key System Status", true) then
-                homePage = true
-            end
-        end
-    end
-    local score = 0
-    if executorPage then score += 6 end
-    if hubPage then score += 5 end
-    if settingsPage then score += 7 end
-    if homePage then score += 2 end
-    return score
-end
-
-local function findPageHost(main)
-    local best
-    local bestScore = 0
-    for _, object in ipairs(main:GetDescendants()) do
-        if object:IsA("UIPageLayout") and object.Parent then
-            local score = scorePageHost(object.Parent)
-            if score > bestScore then
-                best = object.Parent
-                bestScore = score
-            end
-        end
-    end
-    if bestScore >= 12 then
-        return best
-    end
-    return nil
-end
-
-local function findSettingsPage(pageHost)
-    if not pageHost then
-        return nil
-    end
-    local best
-    local bestScore = 0
-    for _, child in ipairs(pageHost:GetChildren()) do
-        if child:IsA("Frame") then
-            local score = 0
-            if hasText(child, "Startup page", true) then score += 5 end
-            if hasText(child, "Startup window state", true) then score += 4 end
-            if hasText(child, "Personalization", true) then score += 5 end
-            if hasText(child, "Reset ALL settings", true) then score += 3 end
-            if score > bestScore then
-                best = child
-                bestScore = score
-            end
-        end
-    end
-    if bestScore >= 10 then
-        return best
-    end
-    return nil
-end
-
-local function findSettingsScroller(settingsPage)
-    if not settingsPage then
-        return nil
-    end
-    local best
-    local bestScore = 0
-    for _, object in ipairs(settingsPage:GetDescendants()) do
-        if object:IsA("ScrollingFrame") then
-            local score = 0
-            if hasText(object, "Personalization", true) then score += 5 end
-            if hasText(object, "Main color", true) then score += 4 end
-            if hasText(object, "Animations", true) then score += 3 end
-            if hasText(object, "Reset ALL settings", true) then score += 2 end
-            if score > bestScore then
-                best = object
-                bestScore = score
-            end
-        end
-    end
-    if bestScore >= 8 then
-        return best
-    end
-    return nil
-end
-
-local function findFloatingIcon(gui)
-    local best
-    local bestScore = -math.huge
-    for _, child in ipairs(gui:GetChildren()) do
-        if child:IsA("ImageButton") then
-            local score = 0
-            local size = child.AbsoluteSize
-            if size.X >= 40 and size.X <= 150 and size.Y >= 40 and size.Y <= 150 then
-                score += 4
-            end
-            if size.Y > 0 then
-                local ratio = size.X / size.Y
-                if ratio >= 0.75 and ratio <= 1.25 then
-                    score += 4
-                end
-            end
-            if child:FindFirstChildWhichIsA("UICorner") then score += 2 end
-            if child:FindFirstChildWhichIsA("UIAspectRatioConstraint") then score += 2 end
-            local imageCount = 0
-            local buttonCount = 0
-            for _, object in ipairs(child:GetDescendants()) do
-                if object:IsA("ImageLabel") then imageCount += 1 end
-                if object:IsA("TextButton") then buttonCount += 1 end
-            end
-            if imageCount >= 1 then score += 3 end
-            if buttonCount >= 3 then score += 2 end
-            if score > bestScore then
-                best = child
-                bestScore = score
-            end
-        end
-    end
-    if bestScore >= 10 then
-        return best
-    end
-    return nil
-end
-
-local function findIconImage(icon)
-    if not icon then
-        return nil
-    end
-    local best
-    local bestArea = -1
-    for _, object in ipairs(icon:GetDescendants()) do
-        if object:IsA("ImageLabel") and type(object.Image) == "string" and object.Image ~= "" then
-            local size = object.AbsoluteSize
-            local area = size.X * size.Y
-            if area > bestArea then
-                best = object
-                bestArea = area
-            end
-        end
-    end
-    return best
-end
-
-local baseDir = "ArceusCustom"
-local settingsPath = baseDir .. "/Settings.json"
-local assetDir = baseDir .. "/Assets"
-
-local function fsReady()
-    return type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
-end
-
-local function ensureFolder(path)
-    if type(isfolder) ~= "function" or type(makefolder) ~= "function" then
-        return false
-    end
-    local ok, exists = pcall(isfolder, path)
-    if ok and exists then
-        return true
-    end
-    return pcall(makefolder, path)
-end
-
-local defaults = {
+local dir = "ArceusCustom"
+local path = dir .. "/Settings.json"
+local defs = {
+    schema = 1,
     uiScale = 1,
     windowTransparency = -1,
     cornerRadius = -1,
-    accentColor = "#4FA4F2",
     windowColor = "",
-    hubProvider = "RScripts",
-    hubFilter = "all",
+    panelFade = 0,
+    accentColor = "",
+    textColor = "",
+    customTitle = "",
+    backgroundSource = "",
+    backgroundTransparency = 0.15,
+    backgroundFit = "Crop",
+    backgroundTint = "#FFFFFF",
+    iconPixels = 0,
+    iconRadius = -1,
+    iconTransparency = -1,
+    customIconSource = "",
+    iconFit = "Fit",
+    iconPad = 0,
+    iconTint = "#FFFFFF",
     iconVisible = true,
-    iconSize = 1,
-    iconShape = "Default",
+    iconBorder = false,
+    iconBorderColor = "#4FA4F2",
+    iconBorderWidth = 1.5,
     rgbIcon = false,
     rgbSpeed = 0.2,
     saveIconPosition = false,
-    iconPosition = nil,
-    customIconSource = "",
-    backgroundSource = "",
-    backgroundTransparency = 0.3,
+    iconPosition = false,
+    shortcut = true,
 }
+local limits = {
+    uiScale = {0.5, 1.6}, windowTransparency = {-1, 1}, cornerRadius = {-1, 40},
+    panelFade = {0, 1}, backgroundTransparency = {0, 1}, iconPixels = {0, 180},
+    iconRadius = {-1, 90}, iconTransparency = {-1, 1}, iconPad = {0, 0.35},
+    iconBorderWidth = {0.5, 6}, rgbSpeed = {0.05, 1.5},
+}
+local colors = {windowColor = true, accentColor = true, textColor = true,
+    backgroundTint = true, iconTint = true, iconBorderColor = true}
+local sources = {backgroundSource = true, customIconSource = true}
+local cfg = table.clone(defs)
+local state = {alive = true, conns = {}, binds = {}, owned = {}, refs = {},
+    orig = {}, nodes = {}, seen = {}, cache = {}, assets = {}, loads = {},
+    saveId = 0, attachId = 0, busy = false, error = "", rgb = nil}
+local api = {}
+local screen, panel, notice, launch, redraw, apply, attach, fitPanel
 
-local config = {}
-for key, value in pairs(defaults) do
-    config[key] = value
+local function trim(v)
+    return v:match("^%s*(.-)%s*$")
 end
 
-local function loadConfig()
-    if not fsReady() or not HttpService then
-        return
+local function hex(v)
+    if type(v) ~= "string" then return nil end
+    local s = trim(v):gsub("^#", "")
+    if s:match("^%x%x%x%x%x%x$") then
+        return Color3.fromRGB(tonumber(s:sub(1, 2), 16), tonumber(s:sub(3, 4), 16), tonumber(s:sub(5, 6), 16))
     end
-    ensureFolder(baseDir)
-    ensureFolder(assetDir)
-    if not isfile(settingsPath) then
-        return
+end
+
+local function valid(k, v)
+    if defs[k] == nil or k == "schema" then return nil, "Unknown setting: " .. tostring(k) end
+    if limits[k] then
+        if type(v) ~= "number" or v ~= v or math.abs(v) == math.huge then
+            return nil, "Enter a number."
+        end
+        if (k == "windowTransparency" or k == "iconTransparency") and v < 0 then return -1 end
+        if (k == "iconRadius" or k == "cornerRadius") and v < 0 then return -1 end
+        if k == "iconPixels" and v > 0 then v = math.max(24, v) end
+        return math.clamp(v, limits[k][1], limits[k][2])
     end
-    local ok, raw = pcall(readfile, settingsPath)
-    if not ok or type(raw) ~= "string" then
-        return
+    if k == "iconPosition" then
+        if v == false then return false end
+        if type(v) ~= "table" then return nil, "Invalid icon position." end
+        local pos = {}
+        for _, n in {"xScale", "xOffset", "yScale", "yOffset"} do
+            local x = v[n]
+            if type(x) ~= "number" or x ~= x or math.abs(x) > 100000 then return nil, "Invalid icon position." end
+            pos[n] = x
+        end
+        return pos
     end
-    local ok2, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
-    if ok2 and type(decoded) == "table" then
-        for key, value in pairs(decoded) do
-            if defaults[key] ~= nil or key == "iconPosition" then
-                config[key] = value
+    if type(v) ~= type(defs[k]) then return nil, "Invalid value for " .. k end
+    if colors[k] then
+        if v == "" and (k == "windowColor" or k == "accentColor" or k == "textColor") then return "" end
+        if not hex(v) then return nil, "Use a six-digit color, such as #4FA4F2." end
+        return "#" .. trim(v):gsub("^#", ""):upper()
+    end
+    if k == "backgroundFit" or k == "iconFit" then
+        if not table.find({"Crop", "Fit", "Stretch", "Tile"}, v) then return nil, "Invalid image fit." end
+    end
+    if sources[k] then
+        v = trim(v)
+        if #v > 2048 then return nil, "That image path is too long." end
+    elseif k == "customTitle" then
+        v = v:gsub("[%z\1-\31]", ""):sub(1, 48)
+    end
+    return v
+end
+
+local function clean(data)
+    local out = table.clone(defs)
+    if type(data) ~= "table" then return out end
+    for k, v in data do
+        if defs[k] ~= nil and k ~= "schema" then
+            local value = valid(k, v)
+            if value ~= nil then out[k] = value end
+        end
+    end
+    return out
+end
+
+local function folder(p)
+    if type(isfolder) ~= "function" or type(makefolder) ~= "function" then return false end
+    local ok, exists = pcall(isfolder, p)
+    return ok and exists or pcall(makefolder, p)
+end
+
+local function readJson(p)
+    if type(readfile) ~= "function" or type(isfile) ~= "function" then return nil end
+    local ok, data = pcall(function()
+        if not isfile(p) then return nil end
+        return Http:JSONDecode(readfile(p))
+    end)
+    return ok and type(data) == "table" and data or nil
+end
+
+local function writeJson(p, data)
+    if type(writefile) ~= "function" then return false, "File saving is unavailable." end
+    local ok, err = pcall(function() writefile(p, Http:JSONEncode(data)) end)
+    return ok, ok and nil or tostring(err)
+end
+
+folder(dir)
+folder(dir .. "/Assets")
+folder(dir .. "/Profiles")
+local loaded = readJson(path)
+if loaded then cfg = clean(loaded) end
+
+local function status(msg, bad)
+    if not state.alive then return end
+    state.error = bad and msg or ""
+    if notice then
+        notice.Text = msg
+        notice.TextColor3 = bad and Color3.fromRGB(255, 142, 148) or Color3.fromRGB(156, 188, 207)
+    end
+end
+
+local function save()
+    if not state.alive then return false end
+    local ok, err = writeJson(path, cfg)
+    if not ok then status("Settings could not be saved: " .. tostring(err), true) end
+    return ok, err
+end
+
+local function laterSave()
+    state.saveId += 1
+    local ticket = state.saveId
+    task.delay(0.4, function()
+        if state.alive and ticket == state.saveId then save() end
+    end)
+end
+
+local function connect(sig, fn, native)
+    local c = sig:Connect(fn)
+    local list = native and state.binds or state.conns
+    list[#list + 1] = c
+    return c
+end
+
+local function disconnect(list)
+    for _, c in list do c:Disconnect() end
+    table.clear(list)
+end
+
+local function own(o)
+    state.owned[#state.owned + 1] = o
+    return o
+end
+
+local function set(o, k, v)
+    if not o or not o.Parent then return end
+    if o[k] == v then return end
+    local props = state.orig[o]
+    if not props then props = {}; state.orig[o] = props end
+    if not props[k] then props[k] = {o[k]} end
+    o[k] = v
+end
+
+local function restore(o, k)
+    local props = o and state.orig[o]
+    if props and props[k] and o.Parent and o[k] ~= props[k][1] then o[k] = props[k][1] end
+end
+
+local function clearNative()
+    disconnect(state.binds)
+    if state.rgb then state.rgb:Disconnect(); state.rgb = nil end
+    for _, o in state.owned do pcall(function() o:Destroy() end) end
+    for o, props in state.orig do
+        if o.Parent then
+            for k, v in props do pcall(function() if o[k] ~= v[1] then o[k] = v[1] end end) end
+        end
+    end
+    table.clear(state.orig)
+    table.clear(state.owned)
+    table.clear(state.nodes)
+    table.clear(state.seen)
+    state.refs = {}
+end
+
+local function blue(c)
+    local h, s, v = c:ToHSV()
+    return h > 0.48 and h < 0.66 and s > 0.35 and v > 0.5
+end
+
+local function scanNode(o)
+    if state.seen[o] or o:GetAttribute("ACX_Owned") then return end
+    state.seen[o] = true
+    local n = {obj = o, accents = {}}
+    if o:IsA("GuiObject") then
+        local c = o.BackgroundColor3
+        local gray = math.max(c.R, c.G, c.B) - math.min(c.R, c.G, c.B) < 0.035
+        if o:IsA("Frame") and gray and c.R < 0.3 and o.BackgroundTransparency < 1 then
+            n.fade = o.BackgroundTransparency
+            n.bg = c
+        end
+        if blue(c) then n.accents.BackgroundColor3 = c end
+        if o:IsA("TextLabel") or o:IsA("TextButton") then
+            if blue(o.TextColor3) then n.accents.TextColor3 = o.TextColor3
+            elseif o.TextColor3.R > 0.6 and o.TextColor3.G > 0.6 and o.TextColor3.B > 0.6 then
+                n.text = o.TextColor3
             end
         end
-    end
-end
-
-local function saveConfig()
-    if not fsReady() or not HttpService then
-        return false
-    end
-    ensureFolder(baseDir)
-    ensureFolder(assetDir)
-    local ok, encoded = pcall(HttpService.JSONEncode, HttpService, config)
-    if not ok or type(encoded) ~= "string" then
-        return false
-    end
-    return pcall(writefile, settingsPath, encoded)
-end
-
-loadConfig()
-
-if type(config.accentColor) ~= "string" or not config.accentColor:match("^#?%x%x%x%x%x%x$") then config.accentColor = defaults.accentColor end
-if type(config.hubProvider) ~= "string" or not table.find({ "RScripts", "ScriptBlox", "RobloxScripts", "HaxHell" }, config.hubProvider) then
-    config.hubProvider = defaults.hubProvider
-end
-if type(config.hubFilter) ~= "string" or not table.find({ "all", "keyless", "key" }, config.hubFilter) then
-    config.hubFilter = defaults.hubFilter
-end
-
-local requestFn = rawget(hostEnv, "request") or rawget(hostEnv, "http_request") or request or http_request
-local assetFn = rawget(hostEnv, "getcustomasset") or rawget(hostEnv, "getsynasset") or getcustomasset or getsynasset
-
-local function normalizeAssetSource(source)
-    if type(source) ~= "string" then
-        return ""
-    end
-    return source:match("^%s*(.-)%s*$") or ""
-end
-
-local function resolveAsset(source, key)
-    source = normalizeAssetSource(source)
-    if source == "" then
-        return nil
-    end
-    if source:match("^rbxassetid://") or source:match("^rbxasset://") or source:match("^rbxthumb://") then
-        return source
-    end
-    if source:match("^%d+$") then
-        return "rbxassetid://" .. source
-    end
-    if type(assetFn) == "function" and type(isfile) == "function" and isfile(source) then
-        local ok, asset = pcall(assetFn, source)
-        if ok and type(asset) == "string" then
-            return asset
+        if o:IsA("ImageLabel") or o:IsA("ImageButton") then
+            if blue(o.ImageColor3) then n.accents.ImageColor3 = o.ImageColor3 end
+        elseif o:IsA("ScrollingFrame") and blue(o.ScrollBarImageColor3) then
+            n.accents.ScrollBarImageColor3 = o.ScrollBarImageColor3
+        end
+    elseif o:IsA("UIStroke") and blue(o.Color) then
+        n.accents.Color = o.Color
+    elseif o:IsA("UIGradient") then
+        for _, p in o.Color.Keypoints do
+            if blue(p.Value) then n.grad = o.Color; break end
         end
     end
-    if source:match("^https?://") and type(requestFn) == "function" and type(writefile) == "function" and type(assetFn) == "function" then
-        ensureFolder(baseDir)
-        ensureFolder(assetDir)
-        local ok, response = pcall(requestFn, { Url = source, Method = "GET" })
-        if ok and type(response) == "table" then
-            local status = tonumber(response.StatusCode or response.Status or response.status_code) or 0
-            local body = response.Body or response.body
-            if (status == 0 or status >= 200 and status < 300) and type(body) == "string" and body ~= "" then
-                local ext = source:lower():match("%.([a-z0-9]+)[%?#]?") or "png"
-                if ext ~= "png" and ext ~= "jpg" and ext ~= "jpeg" and ext ~= "webp" then
-                    ext = "png"
-                end
-                local path = string.format("%s/%s.%s", assetDir, key, ext)
-                local wrote = pcall(writefile, path, body)
-                if wrote then
-                    local ok2, asset = pcall(assetFn, path)
-                    if ok2 and type(asset) == "string" then
-                        return asset
+    if n.fade or n.text or n.grad or next(n.accents) then state.nodes[o] = n end
+end
+
+local function themeNode(n)
+    local o = n.obj
+    if not o.Parent then state.nodes[o] = nil; state.seen[o] = nil; return end
+    if n.fade and o ~= state.refs.main then
+        if cfg.panelFade > 0 then set(o, "BackgroundTransparency", n.fade + (1 - n.fade) * cfg.panelFade)
+        else restore(o, "BackgroundTransparency") end
+        if cfg.windowColor ~= "" then set(o, "BackgroundColor3", hex(cfg.windowColor))
+        else restore(o, "BackgroundColor3") end
+    end
+    if n.text then
+        if cfg.textColor ~= "" then set(o, "TextColor3", hex(cfg.textColor))
+        else restore(o, "TextColor3") end
+    end
+    local accent = hex(cfg.accentColor)
+    for k in n.accents do
+        if accent then set(o, k, accent) else restore(o, k) end
+    end
+    if n.grad then
+        if accent then
+            local points = {}
+            for _, p in n.grad.Keypoints do
+                points[#points + 1] = ColorSequenceKeypoint.new(p.Time, blue(p.Value) and accent or p.Value)
+            end
+            set(o, "Color", ColorSequence.new(points))
+        else restore(o, "Color") end
+    end
+end
+
+local function roots()
+    local out, seen = {}, {}
+    local function add(r)
+        if typeof(r) == "Instance" and not seen[r] then seen[r] = true; out[#out + 1] = r end
+    end
+    if type(gethui) == "function" then local ok, r = pcall(gethui); if ok then add(r) end end
+    add(home)
+    add(Core)
+    return out
+end
+
+local function locate()
+    local guis, seen = {}, {}
+    local function walk(r, depth)
+        if seen[r] then return end
+        seen[r] = true
+        if r:IsA("ScreenGui") then
+            if r ~= screen then guis[#guis + 1] = r end
+            return
+        end
+        if depth > 2 then return end
+        for _, c in r:GetChildren() do
+            if c:IsA("ScreenGui") or c:IsA("Folder") then walk(c, depth + 1) end
+        end
+    end
+    for _, r in roots() do walk(r, 0) end
+    for _, gui in guis do
+        local icon
+        for _, o in gui:GetChildren() do
+            if o:IsA("ImageButton") and o:FindFirstChildWhichIsA("UIAspectRatioConstraint")
+                and o:FindFirstChildWhichIsA("ImageLabel") then icon = o; break end
+        end
+        if icon then
+            local list, texts = gui:GetDescendants(), {}
+            for _, o in list do
+                if o:IsA("TextLabel") or o:IsA("TextButton") then
+                    local t = trim(o.Text):lower()
+                    if t == "arceus x" or t == "startup page" or t == "personalization" or t == "execute clipboard" then
+                        texts[t] = o
                     end
                 end
             end
+            if texts["arceus x"] and texts["startup page"] and texts.personalization and texts["execute clipboard"] then
+                local main = texts["arceus x"]
+                while main.Parent ~= gui do main = main.Parent end
+                local scroll = texts["startup page"]:FindFirstAncestorWhichIsA("ScrollingFrame")
+                local art
+                for _, o in icon:GetChildren() do
+                    if o:IsA("ImageLabel") and o.Image ~= "" then art = o; break end
+                end
+                if main:IsA("Frame") and scroll and art then
+                    return {gui = gui, main = main, icon = icon, art = art, scroll = scroll,
+                        title = texts["arceus x"], list = list}
+                end
+            end
         end
     end
-    return nil
+    return nil, "Arceus X UI was not found. Open Arceus and press Reconnect."
 end
 
-local mainScale
-local mainCornerBase
-local iconScale
-local iconCornerBase
-local iconImageBase
-local iconStroke
-local backgroundImage
-local settingsPanel
-local settingsLayout
-local sidebarButtons = {}
-local hubPage
-local hubList
-local hubStatus
-local hubSearch
-local hubProviderButton
-local hubFilterButton
-local hubPrevButton
-local hubNextButton
-local hubPageLabel
-local hubBusy = false
-local hubResults = {}
-local hubCurrentPage = 1
-local hubMaxPage = 1
-local hubSearchGeneration = 0
-
-local function colorFromHex(value)
-    if type(value) ~= "string" then
-        return nil
-    end
-    local hex = value:gsub("^%s+", ""):gsub("%s+$", ""):gsub("^#", "")
-    if #hex ~= 6 or not hex:match("^%x%x%x%x%x%x$") then
-        return nil
-    end
-    return Color3.fromRGB(tonumber(hex:sub(1, 2), 16), tonumber(hex:sub(3, 4), 16), tonumber(hex:sub(5, 6), 16))
+local function hash(s)
+    local h = 5381
+    for i = 1, #s do h = (h * 33 + s:byte(i)) % 4294967296 end
+    return string.format("%08x", h)
 end
 
-local function accentColor()
-    return colorFromHex(config.accentColor) or Color3.fromRGB(79, 164, 242)
+local function imageExt(body)
+    if body:sub(1, 8) == "\137PNG\r\n\26\n" then return "png" end
+    if body:sub(1, 3) == "\255\216\255" then return "jpg" end
+    if body:sub(1, 4) == "RIFF" and body:sub(9, 12) == "WEBP" then return "webp" end
 end
 
-local function isNativeAccent(color)
-    if typeof(color) ~= "Color3" then
-        return false
+local function resolve(src, force)
+    if src == "" then return "" end
+    if not force and state.cache[src] then return state.cache[src] end
+    local id = src:match("^%d+$") or src:match("^https?://[%w%.]*roblox%.com/.*[?&]id=(%d+)")
+    if id then return "rbxassetid://" .. id end
+    if src:match("^rbxassetid://%d+$") or src:match("^rbxasset://") or src:match("^rbxthumb://") then return src end
+    local asset = getcustomasset or getsynasset
+    assert(type(asset) == "function", "This executor cannot load local image files.")
+    if not src:match("^https?://") then
+        assert(type(isfile) == "function" and isfile(src), "That image file does not exist.")
+        local result = asset(src)
+        assert(type(result) == "string" and result ~= "", "The image file could not be loaded.")
+        state.cache[src] = result
+        return result
     end
-    local r, g, b = color.R * 255, color.G * 255, color.B * 255
-    return b >= 170 and g >= 100 and b - r >= 45 and math.abs(b - g) <= 105
-end
-
-local function applyAccentToObject(object)
-    if not object or object.Parent == nil then
-        return
-    end
-    local original = runtime.originals[object]
-    if object:IsA("GuiObject") then
-        local ok, color = pcall(function() return object.BackgroundColor3 end)
-        local prior = original and original.BackgroundColor3 and original.BackgroundColor3.value
-        if ok and (isNativeAccent(color) or isNativeAccent(prior)) then
-            setTracked(object, "BackgroundColor3", accentColor())
+    assert(type(writefile) == "function" and type(readfile) == "function", "Image URLs need file access.")
+    local key = dir .. "/Assets/" .. hash(src)
+    if not force then
+        local cached = readJson(key .. ".json")
+        if cached and cached.source == src and type(cached.path) == "string"
+            and cached.path:sub(1, #dir + 8) == dir .. "/Assets/" and isfile(cached.path) then
+            local ok, result = pcall(asset, cached.path)
+            if ok and type(result) == "string" and result ~= "" then state.cache[src] = result; return result end
         end
     end
-    if object:IsA("UIStroke") then
-        local ok, color = pcall(function() return object.Color end)
-        local prior = original and original.Color and original.Color.value
-        if ok and (isNativeAccent(color) or isNativeAccent(prior)) then
-            setTracked(object, "Color", accentColor())
-        end
-    end
+    local req = request or http_request or (syn and syn.request)
+    local body
+    if type(req) == "function" then
+        local res = req({Url = src, Method = "GET", Headers = {Accept = "image/png,image/jpeg,image/webp"}})
+        assert(type(res) == "table", "The image server returned no response.")
+        local code = tonumber(res.StatusCode or res.Status or res.status_code) or 0
+        assert(code >= 200 and code < 300 and res.Success ~= false, "Image download failed (HTTP " .. code .. ").")
+        body = res.Body or res.body
+    else body = game:HttpGet(src) end
+    assert(type(body) == "string" and #body > 0, "The image download was empty.")
+    assert(#body <= 10 * 1024 * 1024, "Use an image smaller than 10 MB.")
+    local ext = imageExt(body)
+    assert(ext, "Use a direct PNG, JPG, or WebP image link.")
+    local file = key .. "-" .. hash(body) .. "." .. ext
+    writefile(file, body)
+    local result = asset(file)
+    assert(type(result) == "string" and result ~= "", "The downloaded image could not be loaded.")
+    writeJson(key .. ".json", {source = src, path = file})
+    state.cache[src] = result
+    return result
 end
 
-local function applyAccentColor()
-    local gui = runtime.refs.gui
-    if not gui then
-        return
+local function source(k, src, persist, force)
+    state.loads[k] = (state.loads[k] or 0) + 1
+    local ticket = state.loads[k]
+    local function finish(asset)
+        if not state.alive or state.loads[k] ~= ticket then return end
+        local first = cfg[k] == "" and src ~= "" and k == "backgroundSource"
+        cfg[k], state.assets[k] = src, asset
+        if first and cfg.panelFade == 0 then cfg.panelFade = 0.5 end
+        apply()
+        if redraw then redraw() end
+        if persist then laterSave() end
+        status(src == "" and "Original image restored." or "Image applied.")
     end
-    for _, object in ipairs(gui:GetDescendants()) do
-        applyAccentToObject(object)
-        if object.Name == "LT_CustomBadge" or object:GetAttribute("LT_AccentFill") == true then
-            pcall(function() object.BackgroundColor3 = accentColor() end)
-        elseif object.Name == "LT_HubAccent" then
-            pcall(function() object.TextColor3 = accentColor() end)
-        elseif object.Name == "LT_HubResults" then
-            pcall(function() object.ScrollBarImageColor3 = accentColor() end)
-        end
-    end
-end
-
-local function applyUiScale()
-    local main = runtime.refs.main
-    if not main then
-        return
-    end
-    local value = math.clamp(tonumber(config.uiScale) or 1, 0.65, 1.35)
-    config.uiScale = value
-    if not mainScale or mainScale.Parent ~= main then
-        local existing = main:FindFirstChild("LT_ArceusScale")
-        if existing and existing:IsA("UIScale") then
-            mainScale = existing
-        else
-            mainScale = registerCustom(Instance.new("UIScale"))
-            mainScale.Name = "LT_ArceusScale"
-            mainScale.Parent = main
-        end
-    end
-    mainScale.Scale = value
-end
-
-local function applyWindowTransparency()
-    local main = runtime.refs.main
-    if not main then
-        return
-    end
-    local value = tonumber(config.windowTransparency) or -1
-    if value < 0 then
-        local original = runtime.originals[main] and runtime.originals[main].BackgroundTransparency
-        if original then
-            pcall(function()
-                main.BackgroundTransparency = original.value
+    if src == "" then finish(""); return end
+    status("Loading image...")
+    task.spawn(function()
+        local ok, asset = pcall(function()
+            local asset = resolve(src, force)
+            if not state.alive or state.loads[k] ~= ticket then return asset end
+            local probe = Instance.new("ImageLabel")
+            probe.Image = asset
+            local passed = false
+            local good, err = pcall(function()
+                Content:PreloadAsync({probe}, function(_, result)
+                    if result == Enum.AssetFetchStatus.Success then passed = true end
+                end)
             end)
-        end
-        return
-    end
-    setTracked(main, "BackgroundTransparency", math.clamp(value, 0, 0.95))
+            passed = passed or probe.IsLoaded
+            probe:Destroy()
+            assert(good and passed, good and "Roblox could not load that image. Check its ID, format, or permissions." or tostring(err))
+            return asset
+        end)
+        if not state.alive or state.loads[k] ~= ticket then return end
+        if ok then finish(asset) else status(tostring(asset):gsub("^.-:%d+: ", ""), true) end
+    end)
 end
 
-local function applyWindowColor()
-    local main = runtime.refs.main
-    if not main then return end
-    local value = tostring(config.windowColor or "")
-    if value == "" then
-        local original = runtime.originals[main] and runtime.originals[main].BackgroundColor3
-        if original then pcall(function() main.BackgroundColor3 = original.value end) end
-        return
-    end
-    local color = colorFromHex(value)
-    if color then setTracked(main, "BackgroundColor3", color) end
-end
-
-local function applyCornerRadius()
-    local corner = runtime.refs.mainCorner
-    if not corner then
-        return
-    end
-    local value = tonumber(config.cornerRadius) or -1
-    if value < 0 then
-        if mainCornerBase then
-            setTracked(corner, "CornerRadius", mainCornerBase)
-        end
-        return
-    end
-    setTracked(corner, "CornerRadius", UDim.new(0, math.clamp(value, 0, 36)))
-end
-
-local function applyIconVisible()
-    local icon = runtime.refs.icon
-    if icon then
-        setTracked(icon, "Visible", config.iconVisible ~= false)
+local function clampObj(o, gui)
+    if not o or not o.Parent or not gui then return end
+    local size, pos, area, start = o.AbsoluteSize, o.AbsolutePosition, gui.AbsoluteSize, gui.AbsolutePosition
+    if area.X < 40 or area.Y < 40 or size.X < 1 then return end
+    local x = math.clamp(pos.X - start.X, 6, math.max(6, area.X - size.X - 6))
+    local y = math.clamp(pos.Y - start.Y, 6, math.max(6, area.Y - size.Y - 6))
+    local dx, dy = x - (pos.X - start.X), y - (pos.Y - start.Y)
+    if math.abs(dx) > 0.5 or math.abs(dy) > 0.5 then
+        local p = o.Position
+        set(o, "Position", UDim2.new(p.X.Scale, p.X.Offset + dx, p.Y.Scale, p.Y.Offset + dy))
     end
 end
 
-local function applyIconSize()
-    local icon = runtime.refs.icon
-    if not icon then
-        return
-    end
-    local value = math.clamp(tonumber(config.iconSize) or 1, 0.5, 2.5)
-    config.iconSize = value
-    if not iconScale or iconScale.Parent ~= icon then
-        local existing = icon:FindFirstChild("LT_ArceusIconScale")
-        if existing and existing:IsA("UIScale") then
-            iconScale = existing
+local function rgb()
+    local refs = state.refs
+    if cfg.rgbIcon and refs.stroke and not state.rgb then
+        local elapsed = 0
+        state.rgb = Run.Heartbeat:Connect(function(dt)
+            elapsed += dt
+            if elapsed < 1 / 30 then return end
+            elapsed = 0
+            if refs.stroke.Parent and refs.icon.Visible then
+                refs.stroke.Color = Color3.fromHSV((os.clock() * cfg.rgbSpeed) % 1, 0.8, 1)
+            end
+        end)
+    elseif not cfg.rgbIcon and state.rgb then state.rgb:Disconnect(); state.rgb = nil end
+end
+
+apply = function()
+    if not state.alive or state.busy then return end
+    local r = state.refs
+    if not r.main or not r.main.Parent then return end
+    state.busy = true
+    local ok, err = pcall(function()
+        local size = r.measure.AbsoluteSize * r.scaleBase
+        if size.X < 1 or size.Y < 1 then size = r.baseSize end
+        local area = r.gui.AbsoluteSize
+        local fit = math.min((area.X - 20) / math.max(size.X, 1), (area.Y - 20) / math.max(size.Y, 1))
+        set(r.scale, "Scale", r.scaleBase * math.min(cfg.uiScale, math.max(0.3, fit)))
+        if cfg.windowTransparency >= 0 then set(r.main, "BackgroundTransparency", cfg.windowTransparency)
+        else restore(r.main, "BackgroundTransparency") end
+        if cfg.windowColor ~= "" then set(r.main, "BackgroundColor3", hex(cfg.windowColor))
+        else restore(r.main, "BackgroundColor3") end
+        if cfg.cornerRadius >= 0 then set(r.corner, "CornerRadius", UDim.new(0, cfg.cornerRadius))
+        else restore(r.corner, "CornerRadius") end
+        if cfg.customTitle ~= "" then set(r.title, "Text", cfg.customTitle) else restore(r.title, "Text") end
+        for _, n in state.nodes do themeNode(n) end
+        local ico = r.icon
+        set(ico, "Visible", cfg.iconVisible)
+        if cfg.iconPixels > 0 then set(ico, "Size", UDim2.fromOffset(cfg.iconPixels, cfg.iconPixels))
+        else restore(ico, "Size") end
+        if cfg.iconRadius >= 0 then set(r.icoCorner, "CornerRadius", UDim.new(0, cfg.iconRadius))
+        else restore(r.icoCorner, "CornerRadius") end
+        if cfg.iconTransparency >= 0 then set(ico, "BackgroundTransparency", cfg.iconTransparency)
+        else restore(ico, "BackgroundTransparency") end
+        local art, asset = r.art, state.assets.customIconSource
+        if asset and asset ~= "" then
+            set(art, "Image", asset)
+            set(art, "ImageColor3", hex(cfg.iconTint))
+            set(art, "ImageTransparency", 0)
+            set(art, "ImageRectOffset", Vector2.zero)
+            set(art, "ImageRectSize", Vector2.zero)
+            set(art, "ScaleType", Enum.ScaleType[cfg.iconFit])
+            set(art, "Size", UDim2.fromScale(1 - cfg.iconPad * 2, 1 - cfg.iconPad * 2))
+            set(art, "Position", UDim2.fromScale(0.5, 0.5))
+            set(art, "AnchorPoint", Vector2.new(0.5, 0.5))
         else
-            iconScale = registerCustom(Instance.new("UIScale"))
-            iconScale.Name = "LT_ArceusIconScale"
-            iconScale.Parent = icon
+            for _, k in {"Image", "ImageColor3", "ImageTransparency", "ImageRectOffset", "ImageRectSize", "ScaleType", "Size", "Position", "AnchorPoint"} do restore(art, k) end
+        end
+        if asset and asset ~= "" then set(r.artCorner, "CornerRadius", r.icoCorner.CornerRadius)
+        else restore(r.artCorner, "CornerRadius") end
+        r.stroke.Enabled = cfg.iconBorder or cfg.rgbIcon
+        r.stroke.Thickness = cfg.iconBorderWidth
+        if not cfg.rgbIcon then r.stroke.Color = hex(cfg.iconBorderColor) end
+        local bg = r.bg
+        bg.Image = state.assets.backgroundSource or ""
+        bg.Visible = bg.Image ~= ""
+        bg.ImageTransparency = cfg.backgroundTransparency
+        bg.ImageColor3 = hex(cfg.backgroundTint)
+        bg.ScaleType = Enum.ScaleType[cfg.backgroundFit]
+        r.bgCorner.CornerRadius = r.corner.CornerRadius
+        local pad = r.main:FindFirstChildWhichIsA("UIPadding")
+        local width = r.main.AbsoluteSize.X / math.max(r.scale.Scale, 0.01)
+        local height = r.main.AbsoluteSize.Y / math.max(r.scale.Scale, 0.01)
+        local l = pad and (pad.PaddingLeft.Scale * width + pad.PaddingLeft.Offset) or 0
+        local t = pad and (pad.PaddingTop.Scale * height + pad.PaddingTop.Offset) or 0
+        local rr = pad and (pad.PaddingRight.Scale * width + pad.PaddingRight.Offset) or 0
+        local b = pad and (pad.PaddingBottom.Scale * height + pad.PaddingBottom.Offset) or 0
+        bg.Position = UDim2.fromOffset(-l, -t)
+        bg.Size = UDim2.new(1, l + rr, 1, t + b)
+        rgb()
+        if launch then launch.Visible = cfg.shortcut or not cfg.iconVisible end
+    end)
+    state.busy = false
+    if not ok then status("Could not apply customization: " .. tostring(err), true) end
+    task.defer(function()
+        if state.alive and state.refs == r then clampObj(r.icon, r.gui); clampObj(r.main, r.gui) end
+    end)
+end
+
+function api.set(k, v)
+    if not state.alive then return false, "Customization has been unloaded." end
+    local value, err = valid(k, v)
+    if value == nil then status(err, true); return false, err end
+    if sources[k] then source(k, value, true); return true end
+    cfg[k] = value
+    if k == "saveIconPosition" and value and state.refs.icon then
+        local p = state.refs.icon.Position
+        cfg.iconPosition = {xScale = p.X.Scale, xOffset = p.X.Offset, yScale = p.Y.Scale, yOffset = p.Y.Offset}
+    end
+    apply()
+    if redraw then redraw() end
+    laterSave()
+    status("Changes saved automatically.")
+    return true
+end
+
+function api.get()
+    local copy = table.clone(cfg)
+    if type(copy.iconPosition) == "table" then copy.iconPosition = table.clone(copy.iconPosition) end
+    return copy
+end
+
+function api.save()
+    return save()
+end
+
+function api.reset()
+    if not state.alive then return end
+    for k in sources do state.loads[k] = (state.loads[k] or 0) + 1 end
+    cfg = table.clone(defs)
+    table.clear(state.assets)
+    local r = state.refs
+    if r.icon then restore(r.icon, "Position") end
+    apply()
+    if redraw then redraw() end
+    save()
+    status("Original Arceus appearance restored.")
+end
+
+function api.unload()
+    if not state.alive then return end
+    save()
+    state.alive = false
+    state.saveId += 1
+    state.attachId += 1
+    disconnect(state.conns)
+    clearNative()
+    table.clear(state.cache)
+    if screen then screen:Destroy() end
+end
+
+function api.open()
+    if panel then panel.Visible = true; fitPanel() end
+end
+
+function api.close()
+    if panel then panel.Visible = false end
+end
+
+function api.status()
+    local n = 0
+    for _ in state.nodes do n += 1 end
+    return {alive = state.alive, attached = state.refs.main ~= nil,
+        connections = #state.conns + #state.binds + (state.rgb and 1 or 0),
+        styled = n, error = state.error, version = "1.0.0"}
+end
+
+local function profilePath(name)
+    if type(name) ~= "string" then return nil end
+    name = trim(name)
+    if name == "" or #name > 40 or name:find("[^%w _%-]") then return nil end
+    return dir .. "/Profiles/" .. name .. ".json"
+end
+
+function api.savePreset(name)
+    local p = profilePath(name)
+    if not p then status("Use 1-40 letters, numbers, spaces, dashes or underscores.", true); return false end
+    local ok, err = writeJson(p, cfg)
+    status(ok and ("Saved preset: " .. name) or ("Could not save preset: " .. tostring(err)), not ok)
+    return ok
+end
+
+function api.loadPreset(name)
+    local p = profilePath(name)
+    local data = p and readJson(p)
+    if not data then status("That preset could not be read.", true); return false end
+    for k in sources do state.loads[k] = (state.loads[k] or 0) + 1 end
+    cfg = clean(data)
+    table.clear(state.assets)
+    apply()
+    for k in sources do source(k, cfg[k], false) end
+    if cfg.saveIconPosition and type(cfg.iconPosition) == "table" and state.refs.icon then
+        local p2 = cfg.iconPosition
+        set(state.refs.icon, "Position", UDim2.new(p2.xScale, p2.xOffset, p2.yScale, p2.yOffset))
+    end
+    if redraw then redraw() end
+    laterSave()
+    status("Loaded preset: " .. name)
+    return true
+end
+
+function api.deletePreset(name)
+    local p = profilePath(name)
+    if not p or type(delfile) ~= "function" then status("Preset deletion is unavailable.", true); return false end
+    local ok = pcall(delfile, p)
+    status(ok and ("Deleted preset: " .. name) or "Could not delete that preset.", not ok)
+    return ok
+end
+
+function api.listPresets()
+    local out = {}
+    if type(listfiles) ~= "function" then return out end
+    local ok, files = pcall(listfiles, dir .. "/Profiles")
+    if ok and type(files) == "table" then
+        for _, file in files do
+            local name = file:gsub("\\", "/"):match("/([%w _%-]+)%.json$")
+            if name then out[#out + 1] = name end
         end
     end
-    iconScale.Scale = value
+    table.sort(out)
+    return out
 end
 
-local function applyIconShape()
-    local corner = runtime.refs.iconCorner
-    if not corner then
-        return
-    end
-    local shape = tostring(config.iconShape or "Default")
-    local radius = iconCornerBase
-    if shape == "Square" then
-        radius = UDim.new(0, 0)
-    elseif shape == "Rounded" then
-        radius = UDim.new(0, 10)
-    elseif shape == "Circle" then
-        radius = UDim.new(1, 0)
-    end
-    if radius then
-        setTracked(corner, "CornerRadius", radius)
+function api.reloadImages()
+    for k in sources do source(k, cfg[k], false, true) end
+end
+
+local C = {bg = Color3.fromRGB(22, 25, 31), row = Color3.fromRGB(32, 36, 44),
+    input = Color3.fromRGB(43, 48, 58), text = Color3.fromRGB(237, 242, 247),
+    muted = Color3.fromRGB(149, 161, 178), accent = Color3.fromRGB(79, 164, 242)}
+local draws = {}
+local uiOrder = 0
+
+local function make(class, props, parent)
+    local o = Instance.new(class)
+    for k, v in props do o[k] = v end
+    o.Parent = parent
+    return o
+end
+
+local function corner(o, radius)
+    return make("UICorner", {CornerRadius = UDim.new(0, radius or 6)}, o)
+end
+
+local function label(parent, text, size)
+    return make("TextLabel", {BackgroundTransparency = 1, Text = text, TextSize = size or 13,
+        Font = Enum.Font.GothamMedium, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center, TextWrapped = true, BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1)}, parent)
+end
+
+local function button(parent, text, fn)
+    local o = make("TextButton", {BackgroundColor3 = C.input, BorderSizePixel = 0,
+        Font = Enum.Font.GothamMedium, Text = text, TextSize = 12, TextColor3 = C.text,
+        AutoButtonColor = true, Size = UDim2.fromOffset(68, 28)}, parent)
+    corner(o)
+    connect(o.Activated, fn)
+    return o
+end
+
+local function box(parent, text)
+    local o = make("TextBox", {BackgroundColor3 = C.input, BorderSizePixel = 0,
+        Font = Enum.Font.Gotham, Text = text or "", TextSize = 12, TextColor3 = C.text,
+        PlaceholderColor3 = C.muted, PlaceholderText = "Native", ClearTextOnFocus = false,
+        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.fromOffset(150, 28)}, parent)
+    corner(o)
+    make("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, o)
+    return o
+end
+
+screen = make("ScreenGui", {Name = "ACX_Customizer", ResetOnSpawn = false, IgnoreGuiInset = true,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 100000}, home)
+local gate = make("BindableFunction", {Name = "Runtime"}, screen)
+gate.OnInvoke = function(cmd, ...)
+    if cmd == "api" then return api end
+    if type(api[cmd]) == "function" then return api[cmd](...) end
+end
+
+panel = make("Frame", {Name = "Panel", BackgroundColor3 = C.bg, BorderSizePixel = 0,
+    AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
+    Size = UDim2.fromOffset(392, 440), Active = true}, screen)
+corner(panel, 8)
+make("UIStroke", {Color = Color3.fromRGB(66, 78, 94), Thickness = 1, Transparency = 0.2}, panel)
+local head = make("Frame", {Name = "Header", BackgroundTransparency = 1,
+    Size = UDim2.new(1, -20, 0, 44), Position = UDim2.fromOffset(10, 0), Active = true}, panel)
+local title = label(head, "Arceus appearance", 16)
+title.Size = UDim2.new(1, -124, 1, 0)
+local show = button(head, "Preview", api.close)
+show.Size = UDim2.fromOffset(68, 28)
+show.AnchorPoint = Vector2.new(1, 0.5)
+show.Position = UDim2.new(1, -34, 0.5, 0)
+local close = button(head, "X", api.close)
+close.Size = UDim2.fromOffset(28, 28)
+close.AnchorPoint = Vector2.new(1, 0.5)
+close.Position = UDim2.new(1, 0, 0.5, 0)
+launch = button(screen, "Style", function() panel.Visible = not panel.Visible; fitPanel() end)
+launch.Name = "Shortcut"
+launch.Size = UDim2.fromOffset(52, 28)
+launch.AnchorPoint = Vector2.new(1, 0)
+launch.Position = UDim2.new(1, -12, 0, 110)
+notice = label(panel, "Changes save automatically.", 11)
+notice.Name = "Status"
+notice.Position = UDim2.new(0, 12, 1, -42)
+notice.Size = UDim2.new(1, -24, 0, 34)
+notice.TextColor3 = C.muted
+
+fitPanel = function()
+    if not state.alive or not screen.Parent then return end
+    local area = screen.AbsoluteSize
+    if area.X < 1 or area.Y < 1 then return end
+    panel.Size = UDim2.fromOffset(math.min(392, area.X - 16), math.min(480, area.Y - 18))
+    local p, size = panel.AbsolutePosition - screen.AbsolutePosition, panel.AbsoluteSize
+    local x = math.clamp(p.X, 8, math.max(8, area.X - size.X - 8))
+    local y = math.clamp(p.Y, 8, math.max(8, area.Y - size.Y - 8))
+    if math.abs(p.X - x) > 0.5 or math.abs(p.Y - y) > 0.5 then
+        panel.Position = UDim2.fromOffset(x + size.X, y + size.Y * 0.5)
     end
 end
 
-local function ensureIconStroke()
-    local icon = runtime.refs.icon
-    if not icon then
-        return nil
+local drag
+connect(head.InputBegan, function(input)
+    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        drag = {input = input, start = input.Position, pos = panel.Position}
     end
-    if iconStroke and iconStroke.Parent == icon then
-        return iconStroke
+end)
+connect(Input.InputChanged, function(input)
+    if not drag then return end
+    if input == drag.input or input.UserInputType == Enum.UserInputType.MouseMovement then
+        local d, p = input.Position - drag.start, drag.pos
+        panel.Position = UDim2.new(p.X.Scale, p.X.Offset + d.X, p.Y.Scale, p.Y.Offset + d.Y)
+        fitPanel()
     end
-    iconStroke = icon:FindFirstChildWhichIsA("UIStroke")
-    if iconStroke then
-        remember(iconStroke, "Enabled")
-        remember(iconStroke, "Color")
-        remember(iconStroke, "Thickness")
-        remember(iconStroke, "Transparency")
-    else
-        iconStroke = registerCustom(Instance.new("UIStroke"))
-        iconStroke.Name = "LT_ArceusIconStroke"
-        iconStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-        iconStroke.Thickness = 1.5
-        iconStroke.Transparency = 0.08
-        iconStroke.Color = Color3.fromRGB(79, 164, 242)
-        iconStroke.Parent = icon
-    end
-    return iconStroke
+end)
+connect(Input.InputEnded, function(input)
+    if drag and (input == drag.input or input.UserInputType == Enum.UserInputType.MouseButton1) then drag = nil end
+end)
+connect(Input.InputBegan, function(input, used)
+    if not used and input.KeyCode == Enum.KeyCode.RightShift then panel.Visible = not panel.Visible; fitPanel() end
+end)
+connect(screen:GetPropertyChangedSignal("AbsoluteSize"), fitPanel)
+
+local tabHost = make("Frame", {BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 44),
+    Size = UDim2.new(1, -20, 0, 31)}, panel)
+make("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4),
+    SortOrder = Enum.SortOrder.LayoutOrder}, tabHost)
+local pages, tabs = {}, {}
+local active = "Icon"
+local function selectTab(name)
+    active = name
+    for key, page in pages do page.Visible = key == name end
+    for key, tab in tabs do tab.BackgroundColor3 = key == name and (hex(cfg.accentColor) or C.accent) or C.input end
+end
+for i, name in {"Icon", "Window", "Colors", "Presets"} do
+    local page = make("ScrollingFrame", {Name = name, BackgroundTransparency = 1, BorderSizePixel = 0,
+        Position = UDim2.fromOffset(10, 82), Size = UDim2.new(1, -20, 1, -130),
+        CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollBarThickness = 3, ScrollBarImageColor3 = C.accent,
+        ScrollingDirection = Enum.ScrollingDirection.Y, Visible = i == 1}, panel)
+    make("UIListLayout", {Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder}, page)
+    make("UIPadding", {PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 5)}, page)
+    pages[name] = page
+    local tab = button(tabHost, name, function() selectTab(name) end)
+    tab.Size = UDim2.new(0.25, -3, 1, 0)
+    tab.LayoutOrder = i
+    tabs[name] = tab
 end
 
-local function applyRgbState()
-    local stroke = ensureIconStroke()
-    if not stroke then
-        return
-    end
-    setTracked(stroke, "Enabled", config.rgbIcon == true)
-    if config.rgbIcon ~= true then
-        setTracked(stroke, "Color", Color3.fromRGB(79, 164, 242))
+local function row(page, text, height)
+    uiOrder += 1
+    local r = make("Frame", {BackgroundColor3 = C.row, BorderSizePixel = 0, LayoutOrder = uiOrder,
+        Size = UDim2.new(1, 0, 0, height or 38)}, pages[page])
+    corner(r)
+    local l = label(r, text, 12)
+    l.Position = UDim2.fromOffset(9, 0)
+    l.Size = UDim2.new(0.48, -12, 1, 0)
+    return r, l
+end
+
+local function toggle(page, text, key)
+    local r = row(page, text)
+    local b = button(r, "", function() api.set(key, not cfg[key]) end)
+    b.Size = UDim2.fromOffset(72, 26)
+    b.AnchorPoint = Vector2.new(1, 0.5)
+    b.Position = UDim2.new(1, -7, 0.5, 0)
+    draws[#draws + 1] = function()
+        b.Text = cfg[key] and "On" or "Off"
+        b.BackgroundColor3 = cfg[key] and (hex(cfg.accentColor) or C.accent) or C.input
     end
 end
 
-local function applyIconPosition()
-    local icon = runtime.refs.icon
-    local pos = config.iconPosition
-    if not icon or config.saveIconPosition ~= true or type(pos) ~= "table" then
-        return
+local function number(page, text, key, step, pct, reverse)
+    local r = row(page, text)
+    local ctrl = make("Frame", {BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.new(0.52, 0, 0, 26)}, r)
+    local function adjust(dir2)
+        local v = cfg[key]
+        if v < 0 then v = (key == "cornerRadius" or key == "iconRadius") and 6 or 0 end
+        if key == "iconPixels" and v == 0 then v = 64 end
+        api.set(key, math.floor((v + step * dir2 * (reverse and -1 or 1)) * 10000 + 0.5) / 10000)
     end
-    local xs = tonumber(pos.xScale)
-    local xo = tonumber(pos.xOffset)
-    local ys = tonumber(pos.yScale)
-    local yo = tonumber(pos.yOffset)
-    if xs and xo and ys and yo then
-        setTracked(icon, "Position", UDim2.new(xs, xo, ys, yo))
-    end
-end
-
-local function saveIconPosition()
-    local icon = runtime.refs.icon
-    if not icon or config.saveIconPosition ~= true then
-        return
-    end
-    config.iconPosition = {
-        xScale = icon.Position.X.Scale,
-        xOffset = icon.Position.X.Offset,
-        yScale = icon.Position.Y.Scale,
-        yOffset = icon.Position.Y.Offset,
-    }
-    saveConfig()
-end
-
-local function applyCustomIcon()
-    local image = runtime.refs.iconImage
-    if not image then
-        return false
-    end
-    local source = normalizeAssetSource(config.customIconSource)
-    if source == "" then
-        if iconImageBase then
-            setTracked(image, "Image", iconImageBase)
+    local minus = button(ctrl, "-", function() adjust(-1) end)
+    minus.Size = UDim2.new(0.18, -2, 1, 0)
+    local value = box(ctrl)
+    value.TextXAlignment = Enum.TextXAlignment.Center
+    value.Position = UDim2.new(0.18, 0, 0, 0)
+    value.Size = UDim2.new(0.46, -3, 1, 0)
+    local plus = button(ctrl, "+", function() adjust(1) end)
+    plus.Position = UDim2.new(0.64, 0, 0, 0)
+    plus.Size = UDim2.new(0.18, -2, 1, 0)
+    local reset = button(ctrl, "R", function() api.set(key, defs[key]) end)
+    reset.Position = UDim2.new(0.82, 0, 0, 0)
+    reset.Size = UDim2.new(0.18, 0, 1, 0)
+    local function draw()
+        if value:IsFocused() then return end
+        local v = cfg[key]
+        if v < 0 or (key == "iconPixels" and v == 0) then value.Text = "Native"
+        else
+            if reverse then v = 1 - v end
+            if pct then v *= 100 end
+            value.Text = string.format(v % 1 == 0 and "%d" or "%.1f", v) .. (pct and "%" or "")
         end
-        return true
     end
-    local asset = resolveAsset(source, "icon")
-    if asset then
-        setTracked(image, "Image", asset)
-        setTracked(image, "ImageColor3", Color3.new(1, 1, 1))
-        return true
+    draws[#draws + 1] = draw
+    connect(value.FocusLost, function()
+        local raw = trim(value.Text):gsub("%%", "")
+        local v = tonumber(raw)
+        if raw == "" or raw:lower() == "native" then v = defs[key]
+        elseif v then if pct then v /= 100 end; if reverse then v = 1 - v end end
+        if v then api.set(key, v) else status("Enter a number or Native.", true) end
+        draw()
+    end)
+end
+
+local function field(page, text, key, hint)
+    local r, l = row(page, text, 65)
+    l.Size = UDim2.new(1, -18, 0, 27)
+    local value = box(r, cfg[key])
+    value.Name = key
+    value.PlaceholderText = hint or "Native"
+    value.Position = UDim2.fromOffset(7, 29)
+    value.Size = UDim2.new(1, -78, 0, 28)
+    local function commit() api.set(key, value.Text) end
+    local b = button(r, "Apply", commit)
+    b.Size = UDim2.fromOffset(60, 28)
+    b.AnchorPoint = Vector2.new(1, 0)
+    b.Position = UDim2.new(1, -7, 0, 29)
+    connect(value.FocusLost, function(enter) if enter then commit() end end)
+    draws[#draws + 1] = function() if not value:IsFocused() then value.Text = cfg[key] end end
+end
+
+local function cycle(page, text, key, values)
+    local r = row(page, text)
+    local b = button(r, "", function()
+        local i = table.find(values, cfg[key]) or 0
+        api.set(key, values[i % #values + 1])
+    end)
+    b.Size = UDim2.new(0.5, -7, 0, 26)
+    b.AnchorPoint = Vector2.new(1, 0.5)
+    b.Position = UDim2.new(1, -7, 0.5, 0)
+    draws[#draws + 1] = function() b.Text = cfg[key] end
+end
+
+local function action(page, text, caption, fn)
+    local r = row(page, text)
+    local b = button(r, caption, fn)
+    b.Size = UDim2.new(0.5, -7, 0, 26)
+    b.AnchorPoint = Vector2.new(1, 0.5)
+    b.Position = UDim2.new(1, -7, 0.5, 0)
+    return b
+end
+
+local help = label(pages.Icon, "R restores a control. Leave image fields blank to restore the original image.", 11)
+help.Size = UDim2.new(1, -6, 0, 32)
+help.TextColor3 = C.muted
+help.LayoutOrder = -1
+field("Icon", "Custom icon image", "customIconSource", "Asset ID, direct image URL, or local path")
+number("Icon", "Icon size (pixels)", "iconPixels", 4)
+number("Icon", "Corner radius", "iconRadius", 2)
+cycle("Icon", "Image fit", "iconFit", {"Fit", "Crop", "Stretch"})
+number("Icon", "Image padding", "iconPad", 0.02, true)
+field("Icon", "Image tint", "iconTint", "#FFFFFF")
+number("Icon", "Button opacity", "iconTransparency", 0.05, true, true)
+toggle("Icon", "Show native icon", "iconVisible")
+toggle("Icon", "Remember icon position", "saveIconPosition")
+action("Icon", "Icon off-screen?", "Center icon", function()
+    local r = state.refs
+    if r.icon then
+        set(r.icon, "Position", UDim2.fromScale(0.5, 0.25))
+        status("Icon moved back into view.")
+    end
+end)
+toggle("Icon", "Icon border", "iconBorder")
+toggle("Icon", "Rainbow border", "rgbIcon")
+number("Icon", "Border width", "iconBorderWidth", 0.5)
+number("Icon", "Rainbow speed", "rgbSpeed", 0.05)
+field("Icon", "Border color", "iconBorderColor", "#4FA4F2")
+
+field("Window", "Background image", "backgroundSource", "Asset ID, direct image URL, or local path")
+number("Window", "Image opacity", "backgroundTransparency", 0.05, true, true)
+cycle("Window", "Background fit", "backgroundFit", {"Crop", "Fit", "Stretch", "Tile"})
+field("Window", "Background tint", "backgroundTint", "#FFFFFF keeps the original colors")
+number("Window", "Panel transparency", "panelFade", 0.05, true)
+number("Window", "Window opacity", "windowTransparency", 0.05, true, true)
+number("Window", "Window size", "uiScale", 0.05, true)
+number("Window", "Corner radius", "cornerRadius", 2)
+field("Window", "Window title", "customTitle", "Arceus X")
+action("Window", "Window off-screen?", "Center window", function()
+    local r = state.refs
+    if r.main then set(r.main, "Position", UDim2.fromScale(0.5, 0.5)); apply() end
+end)
+action("Window", "Check the result", "Show Arceus", function()
+    if state.refs.main then state.refs.main.Visible = true; panel.Visible = false end
+end)
+
+field("Colors", "Accent color", "accentColor", "Native, or #4FA4F2 (blank for Native)")
+field("Colors", "Window and panel color", "windowColor", "Blank uses the native colors")
+field("Colors", "Text color", "textColor", "Blank uses the native colors")
+for _, preset in {{"Ocean", "#4FA4F2"}, {"Violet", "#AD8CFF"}, {"Rose", "#FF7AA5"}, {"Mint", "#66DDB0"}} do
+    action("Colors", preset[1] .. " accent", "Use", function() api.set("accentColor", preset[2]) end)
+end
+action("Colors", "Native accent", "Restore", function() api.set("accentColor", "") end)
+
+local pr, pl = row("Presets", "Preset name", 65)
+pl.Size = UDim2.new(1, -18, 0, 27)
+local nameBox = box(pr, "Default")
+nameBox.Name = "PresetName"
+nameBox.Position = UDim2.fromOffset(7, 29)
+nameBox.Size = UDim2.new(1, -14, 0, 28)
+action("Presets", "Browse saved presets", "Next preset", function()
+    local list = api.listPresets()
+    if #list == 0 then status("No presets saved yet."); return end
+    local i = table.find(list, nameBox.Text) or 0
+    nameBox.Text = list[i % #list + 1]
+    status("Selected: " .. nameBox.Text)
+end)
+action("Presets", "Save current appearance", "Save preset", function() api.savePreset(nameBox.Text) end)
+action("Presets", "Use saved appearance", "Load preset", function() api.loadPreset(nameBox.Text) end)
+action("Presets", "Remove saved preset", "Delete preset", function() api.deletePreset(nameBox.Text) end)
+toggle("Presets", "Floating Style shortcut", "shortcut")
+action("Presets", "Image link changed?", "Reload images", api.reloadImages)
+action("Presets", "Arceus UI reloaded?", "Reconnect", function() api.refresh() end)
+action("Presets", "Copy settings as JSON", "Copy", function()
+    if type(setclipboard) == "function" then setclipboard(Http:JSONEncode(cfg)); status("Settings copied.")
+    else status("Clipboard access is unavailable.", true) end
+end)
+action("Presets", "Original appearance", "Reset all", api.reset)
+action("Presets", "Restore UI and stop", "Unload", function() task.defer(api.unload) end)
+local hint = label(pages.Presets, "Open this panel from Arceus Settings, the Style shortcut, or Right Shift.", 11)
+hint.Size = UDim2.new(1, -6, 0, 34)
+hint.TextColor3 = C.muted
+hint.LayoutOrder = 999
+
+redraw = function()
+    for _, draw in draws do draw() end
+    selectTab(active)
+    launch.Visible = cfg.shortcut or not cfg.iconVisible
+end
+
+local pending = false
+local function queueApply()
+    if pending or state.busy or not state.alive then return end
+    pending = true
+    task.defer(function()
+        pending = false
+        if state.alive then apply() end
+    end)
+end
+
+local function owned(o)
+    while o and o ~= state.refs.gui do
+        if o:GetAttribute("ACX_Owned") then return true end
+        o = o.Parent
     end
     return false
 end
 
-local function ensureBackground()
-    local main = runtime.refs.main
-    if not main then
-        return nil
+local reconnect
+attach = function()
+    if not state.alive then return false end
+    local r, err = locate()
+    if not r then status(err, true); return false end
+    state.refs = r
+    for _, o in r.list do
+        if o == r.main or o:IsDescendantOf(r.main) or o == r.icon or o == r.art then scanNode(o) end
     end
-    if backgroundImage and backgroundImage.Parent == main then
-        return backgroundImage
-    end
-    backgroundImage = registerCustom(Instance.new("ImageLabel"))
-    backgroundImage.Name = "LT_ArceusBackground"
-    backgroundImage.AnchorPoint = Vector2.new(0, 0)
-    backgroundImage.Position = UDim2.fromScale(0, 0)
-    backgroundImage.Size = UDim2.fromScale(1, 1)
-    backgroundImage.BackgroundTransparency = 1
-    backgroundImage.BorderSizePixel = 0
-    backgroundImage.ScaleType = Enum.ScaleType.Crop
-    backgroundImage.ZIndex = 0
-    backgroundImage.Active = false
-    backgroundImage.Visible = false
-    local corner = Instance.new("UICorner")
-    corner.Name = "LT_ArceusBackgroundCorner"
-    corner.CornerRadius = runtime.refs.mainCorner and runtime.refs.mainCorner.CornerRadius or UDim.new(0, 12)
-    corner.Parent = backgroundImage
-    backgroundImage.Parent = main
-    return backgroundImage
-end
-
-local function applyBackground()
-    local image = ensureBackground()
-    if not image then
-        return false
-    end
-    local source = normalizeAssetSource(config.backgroundSource)
-    if source == "" then
-        image.Visible = false
-        return true
-    end
-    local asset = resolveAsset(source, "background")
-    if not asset then
-        image.Visible = false
-        return false
-    end
-    image.Image = asset
-    image.ImageColor3 = Color3.new(1, 1, 1)
-    image.ImageTransparency = math.clamp(tonumber(config.backgroundTransparency) or 0.3, 0, 0.95)
-    image.Visible = true
-    local corner = image:FindFirstChildWhichIsA("UICorner")
-    if corner and runtime.refs.mainCorner then
-        corner.CornerRadius = runtime.refs.mainCorner.CornerRadius
-    end
-    return true
-end
-
-local function applyAll()
-    applyAccentColor()
-    applyUiScale()
-    applyWindowTransparency()
-    applyWindowColor()
-    applyCornerRadius()
-    applyIconVisible()
-    applyIconSize()
-    applyIconShape()
-    applyRgbState()
-    applyIconPosition()
-    if normalizeAssetSource(config.customIconSource) ~= "" then
-        task.spawn(applyCustomIcon)
-    end
-    if normalizeAssetSource(config.backgroundSource) ~= "" then
-        task.spawn(applyBackground)
-    else
-        applyBackground()
-    end
-end
-
-local function makeCorner(parent, radius)
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, radius or 8)
-    corner.Parent = parent
-    return corner
-end
-
-local function makeStroke(parent, color)
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = color or Color3.fromRGB(60, 66, 80)
-    stroke.Thickness = 1
-    stroke.Transparency = 0.25
-    stroke.Parent = parent
-    return stroke
-end
-
-local function makeText(parent, text, size, bold)
-    local label = Instance.new("TextLabel")
-    label.BackgroundTransparency = 1
-    label.Text = text
-    label.TextColor3 = Color3.fromRGB(235, 239, 247)
-    label.TextSize = size or 13
-    label.Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.TextYAlignment = Enum.TextYAlignment.Center
-    label.Parent = parent
-    return label
-end
-
-local function makeButton(parent, text, width)
-    local button = Instance.new("TextButton")
-    button.AutoButtonColor = true
-    button.BackgroundColor3 = Color3.fromRGB(38, 43, 54)
-    button.BorderSizePixel = 0
-    button.Size = UDim2.fromOffset(width or 108, 28)
-    button.Text = text
-    button.TextColor3 = Color3.fromRGB(240, 244, 250)
-    button.TextSize = 12
-    button.Font = Enum.Font.GothamSemibold
-    button.Parent = parent
-    makeCorner(button, 7)
-    makeStroke(button, Color3.fromRGB(74, 87, 110))
-    return button
-end
-
-local function makeRow(parent, title, desc, height)
-    local row = Instance.new("Frame")
-    row.Name = "LT_Row"
-    row.BackgroundColor3 = Color3.fromRGB(24, 27, 34)
-    row.BorderSizePixel = 0
-    row.Size = UDim2.new(1, 0, 0, height or 54)
-    row.Parent = parent
-    makeCorner(row, 9)
-    makeStroke(row, Color3.fromRGB(54, 61, 75))
-    local titleLabel = makeText(row, title, 13, true)
-    titleLabel.Position = UDim2.new(0, 12, 0, 7)
-    titleLabel.Size = UDim2.new(0.58, -12, 0, 18)
-    local descLabel = makeText(row, desc or "", 10, false)
-    descLabel.TextColor3 = Color3.fromRGB(154, 162, 177)
-    descLabel.Position = UDim2.new(0, 12, 0, 26)
-    descLabel.Size = UDim2.new(0.58, -12, 0, 18)
-    descLabel.TextTruncate = Enum.TextTruncate.AtEnd
-    local control = Instance.new("Frame")
-    control.BackgroundTransparency = 1
-    control.AnchorPoint = Vector2.new(1, 0.5)
-    control.Position = UDim2.new(1, -10, 0.5, 0)
-    control.Size = UDim2.new(0.4, 0, 0, math.max(32, (height or 54) - 10))
-    control.Parent = row
-    return row, control
-end
-
-local function makeToggle(parent, getter, setter)
-    local button = makeButton(parent, "", 96)
-    button.AnchorPoint = Vector2.new(1, 0.5)
-    button.Position = UDim2.new(1, 0, 0.5, 0)
-    local function refresh()
-        local enabled = getter() == true
-        button.Text = enabled and "Enabled" or "Disabled"
-        button.BackgroundColor3 = enabled and accentColor() or Color3.fromRGB(38, 43, 54)
-    end
-    connect(button.Activated, function()
-        setter(not getter())
-        refresh()
-    end)
-    refresh()
-    return button, refresh
-end
-
-local function makeStepper(parent, getter, setter, min, max, step, formatter)
-    local wrap = Instance.new("Frame")
-    wrap.BackgroundTransparency = 1
-    wrap.AnchorPoint = Vector2.new(1, 0.5)
-    wrap.Position = UDim2.new(1, 0, 0.5, 0)
-    wrap.Size = UDim2.new(1, 0, 0, 28)
-    wrap.Parent = parent
-    local minus = makeButton(wrap, "-", 30)
-    minus.Position = UDim2.new(0, 0, 0, 0)
-    minus.Size = UDim2.new(0, 28, 1, 0)
-    local value = Instance.new("TextLabel")
-    value.BackgroundColor3 = Color3.fromRGB(30, 34, 43)
-    value.BorderSizePixel = 0
-    value.Position = UDim2.new(0, 32, 0, 0)
-    value.Size = UDim2.new(1, -64, 1, 0)
-    value.TextColor3 = Color3.fromRGB(235, 239, 247)
-    value.TextSize = 11
-    value.Font = Enum.Font.GothamSemibold
-    value.Parent = wrap
-    makeCorner(value, 7)
-    local plus = makeButton(wrap, "+", 30)
-    plus.AnchorPoint = Vector2.new(1, 0)
-    plus.Position = UDim2.new(1, 0, 0, 0)
-    plus.Size = UDim2.new(0, 28, 1, 0)
-    local function refresh()
-        local v = tonumber(getter()) or min
-        value.Text = formatter and formatter(v) or tostring(v)
-    end
-    local function bump(delta)
-        local v = tonumber(getter()) or min
-        v = math.clamp(v + delta, min, max)
-        v = math.floor(v / step + 0.5) * step
-        setter(v)
-        refresh()
-    end
-    connect(minus.Activated, function() bump(-step) end)
-    connect(plus.Activated, function() bump(step) end)
-    refresh()
-    return wrap, refresh
-end
-
-local function makeCycle(parent, getter, setter, values)
-    local button = makeButton(parent, "", 118)
-    button.AnchorPoint = Vector2.new(1, 0.5)
-    button.Position = UDim2.new(1, 0, 0.5, 0)
-    button.Size = UDim2.new(1, 0, 0, 28)
-    button.TextTruncate = Enum.TextTruncate.AtEnd
-    local function indexOf(value)
-        for i, item in ipairs(values) do
-            if item == value then
-                return i
-            end
-        end
-        return 1
-    end
-    local function refresh()
-        button.Text = tostring(getter())
-    end
-    connect(button.Activated, function()
-        local index = indexOf(getter()) + 1
-        if index > #values then index = 1 end
-        setter(values[index])
-        refresh()
-    end)
-    refresh()
-    return button, refresh
-end
-
-local function makeAssetInput(parent, initial, applyCallback, placeholder)
-    local box = Instance.new("TextBox")
-    box.BackgroundColor3 = Color3.fromRGB(30, 34, 43)
-    box.BorderSizePixel = 0
-    box.ClearTextOnFocus = false
-    box.PlaceholderText = placeholder or "asset id / URL / local path"
-    box.PlaceholderColor3 = Color3.fromRGB(120, 128, 145)
-    box.Text = initial or ""
-    box.TextColor3 = Color3.fromRGB(235, 239, 247)
-    box.TextSize = 10
-    box.Font = Enum.Font.Code
-    box.TextXAlignment = Enum.TextXAlignment.Left
-    box.AnchorPoint = Vector2.new(1, 0.5)
-    box.Position = UDim2.new(1, -54, 0.5, 0)
-    box.Size = UDim2.new(1, -58, 0, 30)
-    box.Parent = parent
-    makeCorner(box, 7)
-    makeStroke(box, Color3.fromRGB(58, 65, 80))
-    local button = makeButton(parent, "Apply", 50)
-    button.AnchorPoint = Vector2.new(1, 0.5)
-    button.Position = UDim2.new(1, 0, 0.5, 0)
-    connect(button.Activated, function()
-        applyCallback(box.Text)
-    end)
-    return box, button
-end
-
-local function updateCanvas()
-    local scroller = runtime.refs.settingsScroller
-    if not scroller or not settingsLayout then
-        return
-    end
-    local h = settingsLayout.AbsoluteContentSize.Y + 12
-    setTracked(scroller, "AutomaticCanvasSize", Enum.AutomaticSize.None)
-    setTracked(scroller, "CanvasSize", UDim2.fromOffset(0, h))
-end
-
-
-local function openCustomization()
-    local pageHost = runtime.refs.pageHost
-    local settingsPage = runtime.refs.settingsPage
-    local scroller = runtime.refs.settingsScroller
-    if not (pageHost and settingsPage and scroller) then
-        return
-    end
-    local pageLayout = pageHost:FindFirstChildWhichIsA("UIPageLayout")
-    if pageLayout then
-        pcall(function()
-            pageLayout:JumpTo(settingsPage)
-        end)
-    else
-        pcall(function()
-            settingsPage.Visible = true
-        end)
-    end
-    local function settleScroll()
-        if not (runtime.alive and settingsPanel and settingsPanel.Parent == scroller) then
-            return
-        end
-        local currentY = scroller.CanvasPosition.Y
-        local targetY = settingsPanel.AbsolutePosition.Y - scroller.AbsolutePosition.Y + currentY - 8
-        local maxY = math.max(0, scroller.AbsoluteCanvasSize.Y - scroller.AbsoluteWindowSize.Y)
-        scroller.CanvasPosition = Vector2.new(0, math.clamp(targetY, 0, maxY))
-    end
-    task.defer(settleScroll)
-    for _, delayTime in ipairs({ 0.18, 0.35, 0.6 }) do
-        task.delay(delayTime, settleScroll)
-    end
-end
-
-local hubProviders = { "RScripts", "ScriptBlox", "RobloxScripts", "HaxHell" }
-local hubFilters = { "all", "keyless", "key" }
-
-local function hubToast(message)
-    notify("Arceus Script Hub", tostring(message))
-end
-
-local function hubRequest(url, headers)
-    local body, status
-    if type(requestFn) == "function" then
-        local ok, response = pcall(requestFn, {
-            Url = url,
-            Method = "GET",
-            Headers = headers or { ["Accept"] = "application/json" },
-        })
-        if ok and type(response) == "table" then
-            body = response.Body or response.body
-            status = tonumber(response.StatusCode or response.Status or response.status_code) or 0
+    r.list = nil
+    r.scale = r.main:FindFirstChildWhichIsA("UIScale")
+    if not r.scale then r.scale = own(make("UIScale", {Name = "ACX_WindowScale", Scale = 1}, r.main)) end
+    r.scaleBase = r.scale.Scale
+    r.baseSize = r.main.AbsoluteSize
+    r.measure = own(make("Frame", {Name = "ACX_Measure", Visible = false,
+        BackgroundTransparency = 1, Size = r.main.Size, SizeConstraint = r.main.SizeConstraint}, r.gui))
+    r.measure:SetAttribute("ACX_Owned", true)
+    for _, c in r.main:GetChildren() do
+        local props
+        if c:IsA("UIAspectRatioConstraint") then props = {"AspectRatio", "AspectType", "DominantAxis"}
+        elseif c:IsA("UISizeConstraint") then props = {"MinSize", "MaxSize"} end
+        if props then
+            local copy = c:Clone()
+            copy.Name = "ACX_MeasureConstraint"
+            copy.Parent = r.measure
+            connect(c.Changed, function()
+                for _, key in props do if copy[key] ~= c[key] then copy[key] = c[key] end end
+                queueApply()
+            end, true)
         end
     end
-    if type(body) ~= "string" or body == "" then
-        local ok, result = pcall(function() return game:HttpGet(url) end)
-        if ok and type(result) == "string" and result ~= "" then
-            body = result
-            status = 0
-        end
-    end
-    if type(body) ~= "string" or body == "" then
-        return nil, status or 0, "No response from script provider"
-    end
-    local ok, decoded = pcall(HttpService.JSONDecode, HttpService, body)
-    if not ok or type(decoded) ~= "table" then
-        return nil, status or 0, "Provider returned invalid JSON"
-    end
-    return decoded, status or 0
-end
-
-local function hubGetText(url)
-    if type(requestFn) == "function" then
-        local ok, response = pcall(requestFn, {
-            Url = url,
-            Method = "GET",
-            Headers = { ["Accept"] = "text/plain" },
-        })
-        if ok and type(response) == "table" then
-            local body = response.Body or response.body
-            local status = tonumber(response.StatusCode or response.Status or response.status_code) or 0
-            if type(body) == "string" and body ~= "" and (status == 0 or status >= 200 and status < 300) then
-                return body
-            end
-        end
-    end
-    local ok, body = pcall(function() return game:HttpGet(url) end)
-    if ok and type(body) == "string" and body ~= "" then
-        return body
-    end
-    return nil
-end
-
-local function hubSource(entry, provider)
-    local source, isUrl
-    if provider == "RScripts" then
-        source = entry.rawScript or entry.scriptLink or entry.raw
-        isUrl = type(source) == "string" and source:match("^https?://") ~= nil
-    elseif provider == "RobloxScripts" then
-        source = entry.script
-        if type(source) == "string" and source ~= "" and not source:match("^https?://") then
-            return source, false
-        end
-        source = entry.rawScriptUrl or entry.scriptLink or entry.raw or source
-        isUrl = type(source) == "string" and source:match("^https?://") ~= nil
-    elseif provider == "HaxHell" then
-        local links = type(entry.links) == "table" and entry.links or {}
-        local sourceData = type(entry.source) == "table" and entry.source or {}
-        source = links.raw or sourceData.rawUrl or sourceData.code or entry.rawScriptUrl or entry.script
-        isUrl = type(source) == "string" and source:match("^https?://") ~= nil
-    else
-        source = entry.script or entry.rawScript or entry.scriptLink or entry.raw
-        isUrl = type(source) == "string" and source:match("^https?://") ~= nil
-    end
-    return type(source) == "string" and source or nil, isUrl == true
-end
-
-local function hubNeedsKey(entry, provider)
-    local value
-    if provider == "RScripts" then
-        value = entry.keySystem
-    elseif provider == "HaxHell" then
-        value = type(entry.flags) == "table" and entry.flags.keySystem
-    else
-        value = entry.key
-    end
-    if value == nil and type(entry.accessType) == "string" then
-        value = entry.accessType:lower() == "key"
-    end
-    if type(value) == "boolean" then return value end
-    if type(value) == "number" then return value ~= 0 end
-    if type(value) == "string" then
-        local normalized = value:lower()
-        return normalized ~= "" and normalized ~= "false" and normalized ~= "0"
-            and normalized ~= "none" and normalized ~= "n/a"
-            and not normalized:find("no key", 1, true) and not normalized:find("keyless", 1, true)
-    end
-    return value ~= nil and value ~= false
-end
-
-local function setHubStatus(message, color)
-    if hubStatus then
-        hubStatus.Text = tostring(message or "")
-        hubStatus.TextColor3 = color or Color3.fromRGB(154, 162, 177)
-        hubStatus.Visible = message ~= nil and message ~= ""
-    end
-end
-
-local function clearHubCards()
-    if not hubList then return end
-    for _, child in ipairs(hubList:GetChildren()) do
-        if child:IsA("GuiObject") and child.Name ~= "LT_HubLayout" then
-            child:Destroy()
-        end
-    end
-end
-
-local function makeHubButton(parent, label, x, width, callback, primary)
-    local button = Instance.new("TextButton")
-    button.Name = "LT_HubButton"
-    button.AnchorPoint = Vector2.new(1, 0.5)
-    button.Position = UDim2.new(1, x, 0.5, 0)
-    button.Size = UDim2.fromOffset(width, 30)
-    button.BackgroundColor3 = primary and accentColor() or Color3.fromRGB(36, 41, 51)
-    button.BorderSizePixel = 0
-    button.AutoButtonColor = true
-    button.Text = label
-    button.TextColor3 = Color3.fromRGB(248, 250, 253)
-    button.TextSize = 11
-    button.Font = Enum.Font.GothamSemibold
-    button.Parent = parent
-    if primary then button:SetAttribute("LT_AccentFill", true) end
-    makeCorner(button, 7)
-    makeStroke(button, primary and accentColor() or Color3.fromRGB(66, 74, 90))
-    if callback then connect(button.Activated, callback) end
-    return button
-end
-
-local function renderHubResults()
-    if not hubList then return end
-    clearHubCards()
-    local provider = tostring(config.hubProvider or "RScripts")
-    local filter = tostring(config.hubFilter or "all")
-    local count = 0
-    for _, entry in ipairs(hubResults) do
-        if type(entry) == "table" then
-            local key = hubNeedsKey(entry, provider)
-            local allowed = filter == "all" or (filter == "keyless" and not key) or (filter == "key" and key)
-            if allowed then
-                count += 1
-                local card = Instance.new("Frame")
-                card.Name = "LT_HubCard"
-                card.Size = UDim2.new(1, -8, 0, 92)
-                card.BackgroundColor3 = Color3.fromRGB(23, 27, 35)
-                card.BorderSizePixel = 0
-                card.LayoutOrder = count
-                card.Parent = hubList
-                makeCorner(card, 9)
-                makeStroke(card, Color3.fromRGB(53, 62, 78))
-
-                local title = makeText(card, tostring(entry.title or entry.name or "Untitled script"), 13, true)
-                title.Position = UDim2.fromOffset(12, 7)
-                title.Size = UDim2.new(1, -174, 0, 20)
-                title.TextTruncate = Enum.TextTruncate.AtEnd
-                local gameInfo = type(entry.game) == "table" and (entry.game.title or entry.game.name) or nil
-                local gameLabel = makeText(card, tostring(gameInfo or "Unknown game"), 11, true)
-                gameLabel.Name = "LT_HubAccent"
-                gameLabel.TextColor3 = accentColor()
-                gameLabel.Position = UDim2.fromOffset(12, 29)
-                gameLabel.Size = UDim2.new(1, -174, 0, 18)
-                gameLabel.TextTruncate = Enum.TextTruncate.AtEnd
-                local stats = type(entry.stats) == "table" and entry.stats or {}
-                local details = string.format("%s  •  Views %s  •  Likes %s",
-                    key and "Key required" or "Keyless",
-                    tostring(entry.views or entry.viewCount or stats.views or 0),
-                    tostring(entry.likes or entry.likeCount or stats.likes or 0))
-                local detail = makeText(card, details, 10, false)
-                detail.TextColor3 = Color3.fromRGB(154, 162, 177)
-                detail.Position = UDim2.fromOffset(12, 51)
-                detail.Size = UDim2.new(1, -174, 0, 18)
-                detail.TextTruncate = Enum.TextTruncate.AtEnd
-
-                local run = makeHubButton(card, "Run", -12, 64, function()
-                    local source, isUrl = hubSource(entry, provider)
-                    if not source or source == "" then
-                        hubToast("This entry does not include a script source.")
-                        return
-                    end
-                    task.spawn(function()
-                        local ok, err = pcall(function()
-                            if isUrl then
-                                source = hubGetText(source)
-                                if type(source) ~= "string" or source == "" then error("Could not download script source") end
-                            end
-                            local loader = getLoader()
-                            if type(loader) ~= "function" then error("loadstring is unavailable") end
-                            local chunk, compileError = loader(source, "@ArceusScriptHub")
-                            if type(chunk) ~= "function" then error(compileError or "Script compilation failed") end
-                            if type(__acm_boot.hostSetfenv) == "function" then
-                                pcall(__acm_boot.hostSetfenv, chunk, __acm_runtimeEnv)
-                            end
-                            chunk()
-                        end)
-                        hubToast(ok and "Script executed." or tostring(err))
-                    end)
-                end, true)
-                run.ZIndex = 2
-                local copy = makeHubButton(card, "Copy", -84, 64, function()
-                    local source, isUrl = hubSource(entry, provider)
-                    if type(setclipboard) ~= "function" then
-                        hubToast("Clipboard access is unavailable.")
-                        return
-                    end
-                    task.spawn(function()
-                        if isUrl then
-                            local result = hubGetText(source)
-                            if type(result) ~= "string" or result == "" then
-                                hubToast("Could not download the script source.")
-                                return
-                            end
-                            source = result
-                        end
-                        local ok = pcall(setclipboard, source)
-                        hubToast(ok and "Script source copied." or "Could not copy script source.")
-                    end)
-                end, false)
-                copy.ZIndex = 2
-            end
-        end
-    end
-    if count == 0 then
-        local label = makeText(hubList, #hubResults == 0 and "No scripts found." or "No scripts match this filter.", 12, true)
-        label.Name = "LT_HubEmpty"
-        label.Size = UDim2.new(1, -8, 0, 42)
-        label.TextColor3 = Color3.fromRGB(180, 188, 200)
-    end
-end
-
-local function fetchHubPage(page)
-    if hubBusy or not hubList or not HttpService then return end
-    local provider = tostring(config.hubProvider or "RScripts")
-    local query = hubSearch and hubSearch.Text or ""
-    query = query:gsub("^%s+", ""):gsub("%s+$", "")
-    page = math.max(tonumber(page) or 1, 1)
-    local encoded = HttpService:UrlEncode(query)
-    local url
-    if provider == "RScripts" then
-        url = string.format("https://rscripts.net/api/v2/scripts?page=%d&orderBy=date&sort=desc", page)
-        if query ~= "" then url = url .. "&q=" .. encoded end
-    elseif provider == "RobloxScripts" then
-        page = math.min(page, 200)
-        url = string.format("https://robloxscripts.com/api/v1/scripts?page=%d&limit=24&sort=newest", page)
-        if query ~= "" then url = url .. "&q=" .. encoded end
-    elseif provider == "HaxHell" then
-        if query == "" then
-            url = string.format("https://haxhell.com/api/v1/scripts?page=%d&limit=24&sort=latest", page)
-        else
-            url = string.format("https://haxhell.com/api/v1/search/scripts?q=%s&page=%d&limit=24&sort=latest", encoded, page)
-        end
-    else
-        url = query == "" and string.format("https://scriptblox.com/api/script/fetch?page=%d", page)
-            or string.format("https://scriptblox.com/api/script/search?q=%s&page=%d", encoded, page)
-    end
-    hubBusy = true
-    hubSearchGeneration += 1
-    local generation = hubSearchGeneration
-    if hubProviderButton then hubProviderButton.Active = false end
-    if hubFilterButton then hubFilterButton.Active = false end
-    if hubPrevButton then hubPrevButton.Active = false end
-    if hubNextButton then hubNextButton.Active = false end
-    clearHubCards()
-    setHubStatus("Loading " .. provider .. "…", accentColor())
-    task.spawn(function()
-        local decoded, status, err = hubRequest(url, { ["Accept"] = "application/json" })
-        if not runtime.alive or generation ~= hubSearchGeneration then return end
-        hubBusy = false
-        if hubProviderButton then hubProviderButton.Active = true end
-        if hubFilterButton then hubFilterButton.Active = true end
-        if hubPrevButton then hubPrevButton.Active = true end
-        if hubNextButton then hubNextButton.Active = true end
-        if not decoded or (status ~= 0 and (status < 200 or status >= 300)) then
-            setHubStatus(err or ("Request failed (" .. tostring(status) .. ")"), Color3.fromRGB(236, 119, 119))
-            return
-        end
-        local data, pages = {}, 1
-        if provider == "RScripts" then
-            data = decoded.scripts or {}
-            pages = tonumber(decoded.info and decoded.info.maxPages) or 1
-        elseif provider == "RobloxScripts" or provider == "HaxHell" then
-            data = decoded.data or {}
-            local pagination = decoded.pagination or {}
-            pages = tonumber(pagination.totalPages or pagination.pages or pagination.lastPage) or 1
-            local total = tonumber(pagination.total or pagination.totalItems)
-            local limit = tonumber(pagination.limit or pagination.perPage) or 24
-            if not pagination.totalPages and total then pages = math.ceil(total / math.max(1, limit)) end
-            page = tonumber(pagination.page or pagination.currentPage) or page
-        else
-            local result = decoded.result or {}
-            data = result.scripts or {}
-            pages = tonumber(result.totalPages) or 1
-        end
-        hubResults = type(data) == "table" and data or {}
-        hubCurrentPage = page
-        hubMaxPage = math.max(math.floor(pages), 1)
-        if hubPageLabel then hubPageLabel.Text = string.format("Page %d / %d", hubCurrentPage, hubMaxPage) end
-        setHubStatus(#hubResults > 0 and (tostring(#hubResults) .. " results · " .. provider) or "No scripts found.", nil)
-        renderHubResults()
-    end)
-end
-
-local function buildScriptHubPage()
-    local parent = runtime.refs.pageHost
-    if not parent then return false end
-    for _, child in ipairs(parent:GetChildren()) do
-        if child.Name == "LT_ArceusScriptHub" then pcall(function() child:Destroy() end) end
-    end
-    hubPage = registerCustom(Instance.new("Frame"))
-    hubPage.Name = "LT_ArceusScriptHub"
-    hubPage.BackgroundColor3 = Color3.fromRGB(16, 19, 25)
-    hubPage.BackgroundTransparency = 0.02
-    hubPage.BorderSizePixel = 0
-    hubPage.Size = UDim2.fromScale(1, 1)
-    hubPage.LayoutOrder = 900
-    hubPage.Visible = parent:FindFirstChildWhichIsA("UIPageLayout") ~= nil
-    hubPage.Parent = parent
-    makeCorner(hubPage, 12)
-    makeStroke(hubPage, Color3.fromRGB(55, 64, 80))
-    local pad = Instance.new("UIPadding")
-    pad.PaddingTop = UDim.new(0, 12)
-    pad.PaddingBottom = UDim.new(0, 10)
-    pad.PaddingLeft = UDim.new(0, 12)
-    pad.PaddingRight = UDim.new(0, 12)
-    pad.Parent = hubPage
-
-    local title = makeText(hubPage, "Script Hub", 17, true)
-    title.Position = UDim2.fromOffset(16, 11)
-    title.Size = UDim2.new(1, -32, 0, 24)
-    local subtitle = makeText(hubPage, "Search scripts from community providers. Review entries before running.", 10, false)
-    subtitle.TextColor3 = Color3.fromRGB(151, 161, 177)
-    subtitle.Position = UDim2.fromOffset(16, 34)
-    subtitle.Size = UDim2.new(1, -32, 0, 16)
-
-    local controls = Instance.new("Frame")
-    controls.BackgroundTransparency = 1
-    controls.Position = UDim2.fromOffset(14, 57)
-    controls.Size = UDim2.new(1, -28, 0, 74)
-    controls.Parent = hubPage
-    hubProviderButton = makeButton(controls, "RScripts", 128)
-    hubProviderButton.AnchorPoint = Vector2.new(0, 0)
-    hubProviderButton.Position = UDim2.fromOffset(0, 0)
-    connect(hubProviderButton.Activated, function()
-        local index = table.find(hubProviders, config.hubProvider) or 1
-        index = index % #hubProviders + 1
-        config.hubProvider = hubProviders[index]
-        hubProviderButton.Text = config.hubProvider
-        hubResults = {}
-        hubCurrentPage = 1
-        hubMaxPage = 1
-        if hubPageLabel then hubPageLabel.Text = "Page 1 / 1" end
-        clearHubCards()
-        setHubStatus("Press Search to load scripts from " .. config.hubProvider .. ".", nil)
-        saveConfig()
-    end)
-    hubFilterButton = makeButton(controls, "All", 82)
-    hubFilterButton.AnchorPoint = Vector2.new(1, 0)
-    hubFilterButton.Position = UDim2.new(1, 0, 0, 0)
-    local filterLabels = { all = "All", keyless = "Keyless", key = "Key required" }
-    hubFilterButton.Text = filterLabels[config.hubFilter] or "All"
-    connect(hubFilterButton.Activated, function()
-        local index = table.find(hubFilters, config.hubFilter) or 1
-        index = index % #hubFilters + 1
-        config.hubFilter = hubFilters[index]
-        hubFilterButton.Text = filterLabels[config.hubFilter]
-        saveConfig()
-        renderHubResults()
-    end)
-    hubSearch = Instance.new("TextBox")
-    hubSearch.Name = "LT_HubSearch"
-    hubSearch.BackgroundColor3 = Color3.fromRGB(29, 34, 43)
-    hubSearch.BorderSizePixel = 0
-    hubSearch.ClearTextOnFocus = false
-    hubSearch.PlaceholderText = "Search scripts…"
-    hubSearch.PlaceholderColor3 = Color3.fromRGB(130, 140, 157)
-    hubSearch.Text = ""
-    hubSearch.TextColor3 = Color3.fromRGB(236, 240, 247)
-    hubSearch.TextSize = 12
-    hubSearch.Font = Enum.Font.Gotham
-    hubSearch.TextXAlignment = Enum.TextXAlignment.Left
-    hubSearch.Position = UDim2.new(0, 0, 0, 38)
-    hubSearch.Size = UDim2.new(1, -82, 0, 32)
-    hubSearch.Parent = controls
-    makeCorner(hubSearch, 7)
-    makeStroke(hubSearch, Color3.fromRGB(57, 67, 83))
-    local searchButton = makeButton(controls, "Search", 74)
-    searchButton.AnchorPoint = Vector2.new(1, 0)
-    searchButton.Position = UDim2.new(1, 0, 0, 38)
-    connect(searchButton.Activated, function() fetchHubPage(1) end)
-    connect(hubSearch.FocusLost, function(enterPressed) if enterPressed then fetchHubPage(1) end end)
-
-    hubStatus = makeText(hubPage, "Choose a provider and search for scripts.", 10, false)
-    hubStatus.TextColor3 = Color3.fromRGB(151, 161, 177)
-    hubStatus.Position = UDim2.new(0, 16, 1, -27)
-    hubStatus.Size = UDim2.new(0.62, -16, 0, 18)
-    hubList = Instance.new("ScrollingFrame")
-    hubList.Name = "LT_HubResults"
-    hubList.BackgroundTransparency = 1
-    hubList.BorderSizePixel = 0
-    hubList.Position = UDim2.fromOffset(14, 139)
-    hubList.Size = UDim2.new(1, -28, 1, -174)
-    hubList.CanvasSize = UDim2.new()
-    hubList.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    hubList.ScrollBarThickness = 4
-    hubList.ScrollBarImageColor3 = accentColor()
-    hubList.Parent = hubPage
-    local layout = Instance.new("UIListLayout")
-    layout.Name = "LT_HubLayout"
-    layout.Padding = UDim.new(0, 7)
-    layout.SortOrder = Enum.SortOrder.LayoutOrder
-    layout.Parent = hubList
-
-    local pager = Instance.new("Frame")
-    pager.BackgroundTransparency = 1
-    pager.AnchorPoint = Vector2.new(1, 0)
-    pager.Position = UDim2.new(1, -12, 1, -30)
-    pager.Size = UDim2.new(0.36, 0, 0, 24)
-    pager.Parent = hubPage
-    hubNextButton = makeButton(pager, ">", 32)
-    hubNextButton.AnchorPoint = Vector2.new(1, 0)
-    hubNextButton.Position = UDim2.new(1, 0, 0, 0)
-    hubPrevButton = makeButton(pager, "<", 32)
-    hubPrevButton.AnchorPoint = Vector2.new(1, 0)
-    hubPrevButton.Position = UDim2.new(1, -38, 0, 0)
-    hubPageLabel = makeText(pager, "Page 1 / 1", 10, false)
-    hubPageLabel.TextXAlignment = Enum.TextXAlignment.Right
-    hubPageLabel.Position = UDim2.new(0, 0, 0, 0)
-    hubPageLabel.Size = UDim2.new(1, -78, 1, 0)
-    connect(hubPrevButton.Activated, function() if hubCurrentPage > 1 then fetchHubPage(hubCurrentPage - 1) end end)
-    connect(hubNextButton.Activated, function() if hubCurrentPage < hubMaxPage then fetchHubPage(hubCurrentPage + 1) end end)
-    setHubStatus("Choose a provider and search for scripts.", nil)
-    return true
-end
-
-local function openScriptHub()
-    local pageHost = runtime.refs.pageHost
-    if not (pageHost and hubPage and hubPage.Parent == pageHost) then return end
-    local pageLayout = pageHost:FindFirstChildWhichIsA("UIPageLayout")
-    if pageLayout then
-        pcall(function() pageLayout:JumpTo(hubPage) end)
-    else
-        for _, child in ipairs(pageHost:GetChildren()) do
-            if child:IsA("GuiObject") then child.Visible = child == hubPage end
-        end
-    end
-end
-
-local function findSidebarStates()
-    local main = runtime.refs.main
-    if not main then
-        return {}
-    end
-    local candidates = {}
-    for _, frame in ipairs(main:GetDescendants()) do
-        if frame:IsA("Frame") then
-            local buttons = {}
-            local layout = frame:FindFirstChildWhichIsA("UIListLayout")
-            if layout then
-                for _, child in ipairs(frame:GetChildren()) do
-                    if child:IsA("ImageButton") then
-                        buttons[#buttons + 1] = child
-                    end
-                end
-            end
-            if #buttons >= 5 and #buttons <= 7 then
-                table.sort(buttons, function(a, b)
-                    return a.LayoutOrder < b.LayoutOrder
-                end)
-                local template = buttons[#buttons]
-                local parent = frame.Parent
-                if template and parent and parent:IsA("Frame") then
-                    local rootSize = parent.Size
-                    if rootSize.X.Scale >= 0.8 and rootSize.Y.Scale >= 0.8 then
-                        candidates[#candidates + 1] = {
-                            frame = frame,
-                            layout = layout,
-                            template = template,
-                            maxOrder = template.LayoutOrder,
-                        }
-                    end
-                end
-            end
-        end
-    end
-    table.sort(candidates, function(a, b)
-        return a.frame.AbsolutePosition.X < b.frame.AbsolutePosition.X
-    end)
-    return candidates
-end
-
-local function buildSidebarButtons()
-    sidebarButtons = {}
-    local states = findSidebarStates()
-    for _, state in ipairs(states) do
-        local frame = state.frame
-        for _, child in ipairs(frame:GetChildren()) do
-            if child.Name == "LT_ArceusCustomizationSidebar" or child.Name == "LT_ArceusHubSidebar" then
-                pcall(function() child:Destroy() end)
-            end
-        end
-        local function addButton(name, badgeText, order, callback)
-            local button = registerCustom(state.template:Clone())
-            button.Name = name
-            button.LayoutOrder = order
-            button.Parent = frame
-            local badge = Instance.new("TextLabel")
-            badge.Name = "LT_CustomBadge"
-            badge.AnchorPoint = Vector2.new(1, 1)
-            badge.Position = UDim2.new(1, 1, 1, 1)
-            badge.Size = UDim2.fromOffset(12, 12)
-            badge.BackgroundColor3 = accentColor()
-            badge.BackgroundTransparency = 0
-            badge.BorderSizePixel = 0
-            badge.Text = badgeText
-            badge.TextColor3 = Color3.new(1, 1, 1)
-            badge.TextSize = 8
-            badge.Font = Enum.Font.GothamBold
-            badge.ZIndex = button.ZIndex + 2
-            badge.Parent = button
-            makeCorner(badge, 6)
-            connect(button.Activated, callback)
-            sidebarButtons[#sidebarButtons + 1] = button
-        end
-        addButton("LT_ArceusCustomizationSidebar", "S", state.maxOrder + 1, openCustomization)
-        addButton("LT_ArceusHubSidebar", "H", state.maxOrder + 2, openScriptHub)
-    end
-end
-
-local function buildSettingsPanel()
-    local scroller = runtime.refs.settingsScroller
-    if not scroller then
-        return
-    end
-    for _, child in ipairs(scroller:GetChildren()) do
-        if child.Name == "LT_ArceusCustomization" then
-            pcall(function() child:Destroy() end)
-        end
-    end
-    settingsPanel = registerCustom(Instance.new("Frame"))
-    settingsPanel.Name = "LT_ArceusCustomization"
-    settingsPanel.BackgroundTransparency = 1
-    settingsPanel.BorderSizePixel = 0
-    settingsPanel.LayoutOrder = 4
-    settingsPanel.Size = UDim2.new(0.986, 0, 0, 0)
-    settingsPanel.AutomaticSize = Enum.AutomaticSize.Y
-    settingsPanel.Parent = scroller
-
-    local panelLayout = Instance.new("UIListLayout")
-    panelLayout.Padding = UDim.new(0, 7)
-    panelLayout.SortOrder = Enum.SortOrder.LayoutOrder
-    panelLayout.Parent = settingsPanel
-    local panelPadding = Instance.new("UIPadding")
-    panelPadding.PaddingLeft = UDim.new(0, 3)
-    panelPadding.PaddingRight = UDim.new(0, 3)
-    panelPadding.Parent = settingsPanel
-
-    local header = Instance.new("Frame")
-    header.BackgroundColor3 = Color3.fromRGB(22, 25, 32)
-    header.BorderSizePixel = 0
-    header.Size = UDim2.new(1, 0, 0, 58)
-    header.LayoutOrder = 0
-    header.Parent = settingsPanel
-    makeCorner(header, 10)
-    makeStroke(header, Color3.fromRGB(69, 121, 178))
-    local grad = Instance.new("UIGradient")
-    grad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 47, 72)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 25, 32)),
-    })
-    grad.Rotation = 0
-    grad.Parent = header
-    local title = makeText(header, "Settings & Customization", 16, true)
-    title.Position = UDim2.new(0, 12, 0, 8)
-    title.Size = UDim2.new(1, -24, 0, 22)
-    local desc = makeText(header, "Extra Arceus X controls that survive randomized instance names", 10, false)
-    desc.TextColor3 = Color3.fromRGB(157, 170, 190)
-    desc.Position = UDim2.new(0, 12, 0, 30)
-    desc.Size = UDim2.new(1, -24, 0, 18)
-
-    local order = 1
-    local function row(titleText, descText, height)
-        local r, c = makeRow(settingsPanel, titleText, descText, height)
-        r.LayoutOrder = order
-        order += 1
-        return r, c
-    end
-
-    do
-        local _, c = row("Accent color", "Set a hex color for highlights and custom controls", 62)
-        makeAssetInput(c, config.accentColor, function(value)
-            local parsed = colorFromHex(value)
-            if not parsed then
-                notify("Arceus Customization", "Enter a six digit hex color, such as #4FA4F2.")
-                return
-            end
-            config.accentColor = string.format("#%02X%02X%02X", math.floor(parsed.R * 255 + 0.5), math.floor(parsed.G * 255 + 0.5), math.floor(parsed.B * 255 + 0.5))
-            applyAccentColor()
-            saveConfig()
-            notify("Arceus Customization", "Accent color updated.")
-        end, "#RRGGBB")
-    end
-
-    do
-        local _, c = row("Accent presets", "Quickly switch the UI highlight color")
-        makeCycle(c, function()
-            local colors = { "#4FA4F2", "#A875F5", "#38C995", "#F06474", "#F2A84F", "#E7EAF0" }
-            for _, value in ipairs(colors) do if value == config.accentColor then return value end end
-            return "Custom"
-        end, function(value)
-            if value == "Custom" then return end
-            config.accentColor = value
-            applyAccentColor()
-            saveConfig()
-        end, { "#4FA4F2", "#A875F5", "#38C995", "#F06474", "#F2A84F", "#E7EAF0" })
-    end
-
-    do
-        local _, c = row("Window color", "Set the main window color; blank + Apply restores native", 62)
-        makeAssetInput(c, config.windowColor, function(value)
-            value = tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", "")
-            if value ~= "" and not colorFromHex(value) then
-                notify("Arceus Customization", "Enter a six digit hex color, such as #171A21.")
-                return
-            end
-            config.windowColor = value == "" and "" or ("#" .. value:gsub("^#", ""):upper())
-            applyWindowColor()
-            saveConfig()
-        end, "#RRGGBB or blank")
-    end
-
-    do
-        local _, c = row("UI scale", "Resize the Arceus window without relying on its randomized names")
-        makeStepper(c, function() return config.uiScale end, function(v)
-            config.uiScale = v
-            applyUiScale()
-            saveConfig()
-        end, 0.65, 1.35, 0.05, function(v) return string.format("%.2fx", v) end)
-    end
-
-    do
-        local _, c = row("Window transparency", "-1 keeps the native Arceus value")
-        makeStepper(c, function() return config.windowTransparency end, function(v)
-            config.windowTransparency = v
-            applyWindowTransparency()
-            saveConfig()
-        end, -0.05, 0.9, 0.05, function(v)
-            if v < 0 then return "Native" end
-            return string.format("%d%%", math.floor(v * 100 + 0.5))
-        end)
-    end
-
-    do
-        local _, c = row("Window corner radius", "Change the outer Arceus window rounding")
-        makeStepper(c, function() return config.cornerRadius end, function(v)
-            config.cornerRadius = v
-            applyCornerRadius()
-            applyBackground()
-            saveConfig()
-        end, -2, 30, 2, function(v)
-            if v < 0 then return "Native" end
-            return tostring(math.floor(v + 0.5)) .. "px"
-        end)
-    end
-
-    do
-        local _, c = row("Floating icon", "Show or hide the Arceus floating launcher")
-        makeToggle(c, function() return config.iconVisible end, function(v)
-            config.iconVisible = v
-            applyIconVisible()
-            saveConfig()
-        end)
-    end
-
-    do
-        local _, c = row("Floating icon size", "Scale the launcher while keeping its current behavior")
-        makeStepper(c, function() return config.iconSize end, function(v)
-            config.iconSize = v
-            applyIconSize()
-            saveConfig()
-        end, 0.5, 2.5, 0.1, function(v) return string.format("%.1fx", v) end)
-    end
-
-    do
-        local _, c = row("Floating icon shape", "Cycle between native, rounded, square and circle")
-        makeCycle(c, function() return config.iconShape end, function(v)
-            config.iconShape = v
-            applyIconShape()
-            saveConfig()
-        end, { "Default", "Rounded", "Square", "Circle" })
-    end
-
-    do
-        local _, c = row("RGB icon outline", "Animated outline around the Arceus floating icon")
-        makeToggle(c, function() return config.rgbIcon end, function(v)
-            config.rgbIcon = v
-            applyRgbState()
-            saveConfig()
-        end)
-    end
-
-    do
-        local _, c = row("RGB speed", "Adjust icon outline hue cycle speed")
-        makeStepper(c, function() return config.rgbSpeed end, function(v)
-            config.rgbSpeed = v
-            saveConfig()
-        end, 0.05, 1.5, 0.05, function(v) return string.format("%.2f", v) end)
-    end
-
-    do
-        local _, c = row("Save icon position", "Restore the floating icon to its last position")
-        makeToggle(c, function() return config.saveIconPosition end, function(v)
-            config.saveIconPosition = v
-            if v then
-                saveIconPosition()
-            else
-                config.iconPosition = nil
-                saveConfig()
-            end
-        end)
-    end
-
-    do
-        local _, c = row("Custom floating icon", "Blank + Apply restores the native icon", 62)
-        makeAssetInput(c, config.customIconSource, function(value)
-            config.customIconSource = normalizeAssetSource(value)
-            local ok = applyCustomIcon()
-            saveConfig()
-            notify("Arceus Customization", ok and "Floating icon updated." or "Could not load that icon asset.")
-        end, "asset id / URL / local file")
-    end
-
-    do
-        local _, c = row("Background image", "Blank + Apply disables the custom background", 62)
-        makeAssetInput(c, config.backgroundSource, function(value)
-            config.backgroundSource = normalizeAssetSource(value)
-            local ok = applyBackground()
-            saveConfig()
-            notify("Arceus Customization", ok and "Background updated." or "Could not load that background asset.")
-        end, "asset id / URL / local file")
-    end
-
-    do
-        local _, c = row("Background transparency", "Control the custom background image opacity")
-        makeStepper(c, function() return config.backgroundTransparency end, function(v)
-            config.backgroundTransparency = v
-            if backgroundImage then
-                backgroundImage.ImageTransparency = math.clamp(v, 0, 0.95)
-            end
-            saveConfig()
-        end, 0, 0.9, 0.05, function(v) return string.format("%d%%", math.floor(v * 100 + 0.5)) end)
-    end
-
-    do
-        local _, c = row("Unload customization", "Restore every Arceus property changed by this module")
-        local button = makeButton(c, "Unload", 118)
-        button.AnchorPoint = Vector2.new(1, 0.5)
-        button.Position = UDim2.new(1, 0, 0.5, 0)
-        button.BackgroundColor3 = Color3.fromRGB(117, 43, 49)
-        connect(button.Activated, function()
-            task.defer(runtime.stop)
-        end)
-    end
-
-    settingsLayout = scroller:FindFirstChildWhichIsA("UIListLayout")
-    if settingsLayout then
-        connect(settingsLayout:GetPropertyChangedSignal("AbsoluteContentSize"), function()
-            task.defer(updateCanvas)
-        end)
-    end
-    task.defer(updateCanvas)
-end
-
-local function bindDynamicBehavior()
-    local main = runtime.refs.main
-    local icon = runtime.refs.icon
-    local gui = runtime.refs.gui
-    if gui then
-        connect(gui.DescendantAdded, function(object)
-            task.defer(function()
-                if runtime.alive then applyAccentToObject(object) end
-            end)
-        end)
-    end
-    if main then
-        connect(main.AncestryChanged, function(_, parent)
-            if runtime.alive and parent == nil then
-                task.delay(0.35, function()
-                    if runtime.alive then
-                        runtime.refresh()
-                    end
-                end)
-            end
-        end)
-    end
-    if icon then
-        local saveStamp = 0
-        connect(icon:GetPropertyChangedSignal("Position"), function()
-            if config.saveIconPosition ~= true then
-                return
-            end
-            saveStamp += 1
-            local stamp = saveStamp
-            task.delay(0.2, function()
-                if runtime.alive and stamp == saveStamp then
-                    saveIconPosition()
-                end
-            end)
-        end)
-    end
-end
-
-local function locate()
-    local gui = findArceusGui()
-    if not gui then
-        return false, "Arceus ScreenGui not found"
-    end
-    local main = findMainFrame(gui)
-    if not main then
-        return false, "Arceus main frame not found"
-    end
-    local pageHost = findPageHost(main)
-    if not pageHost then
-        return false, "Arceus page host not found"
-    end
-    local settingsPage = findSettingsPage(pageHost)
-    if not settingsPage then
-        return false, "Arceus settings page not found"
-    end
-    local settingsScroller = findSettingsScroller(settingsPage)
-    if not settingsScroller then
-        return false, "Arceus settings scroller not found"
-    end
-    local icon = findFloatingIcon(gui)
-    local iconImage = findIconImage(icon)
-    runtime.refs.gui = gui
-    runtime.refs.main = main
-    runtime.refs.pageHost = pageHost
-    runtime.refs.settingsPage = settingsPage
-    runtime.refs.settingsScroller = settingsScroller
-    runtime.refs.icon = icon
-    runtime.refs.iconImage = iconImage
-    runtime.refs.mainCorner = main:FindFirstChildWhichIsA("UICorner")
-    runtime.refs.iconCorner = icon and icon:FindFirstChildWhichIsA("UICorner") or nil
-    return true
-end
-
-local function captureBases()
-    local main = runtime.refs.main
-    local icon = runtime.refs.icon
-    local mainCorner = runtime.refs.mainCorner
-    local iconCorner = runtime.refs.iconCorner
-    local iconImage = runtime.refs.iconImage
-    if main then
-        remember(main, "BackgroundTransparency")
-        remember(main, "BackgroundColor3")
-    end
-    if mainCorner then
-        mainCornerBase = mainCorner.CornerRadius
-        remember(mainCorner, "CornerRadius")
-        if tonumber(config.cornerRadius) == -1 then
-            config.cornerRadius = -1
-        end
-    end
-    if icon then
-        remember(icon, "Visible")
-        remember(icon, "Position")
-    end
-    if iconCorner then
-        iconCornerBase = iconCorner.CornerRadius
-        remember(iconCorner, "CornerRadius")
-    end
-    if iconImage then
-        iconImageBase = iconImage.Image
-        remember(iconImage, "Image")
-        remember(iconImage, "ImageColor3")
-    end
-    local scroller = runtime.refs.settingsScroller
-    if scroller then
-        remember(scroller, "CanvasSize")
-        remember(scroller, "AutomaticCanvasSize")
-    end
-end
-
-local function restore()
-    for i = #runtime.custom, 1, -1 do
-        local object = runtime.custom[i]
-        if object then
+    r.corner = r.main:FindFirstChildWhichIsA("UICorner")
+        or own(make("UICorner", {CornerRadius = UDim.new()}, r.main))
+    r.icoCorner = r.icon:FindFirstChildWhichIsA("UICorner")
+        or own(make("UICorner", {CornerRadius = UDim.new()}, r.icon))
+    r.artCorner = r.art:FindFirstChildWhichIsA("UICorner")
+        or own(make("UICorner", {CornerRadius = UDim.new()}, r.art))
+    r.stroke = own(make("UIStroke", {Name = "ACX_IconBorder", Enabled = false,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = C.accent, Thickness = 1.5}, r.icon))
+    r.bg = own(make("ImageLabel", {Name = "ACX_Background", BackgroundTransparency = 1,
+        BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), Image = "", Active = false,
+        Visible = false, ZIndex = -100, ScaleType = Enum.ScaleType.Crop}, r.main))
+    r.bg:SetAttribute("ACX_Owned", true)
+    r.bgCorner = corner(r.bg, 0)
+    if loaded and loaded.schema ~= 1 then
+        if type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function" then
             pcall(function()
-                object:Destroy()
+                if not isfile(dir .. "/Settings.legacy.json") then writefile(dir .. "/Settings.legacy.json", readfile(path)) end
             end)
         end
-        runtime.custom[i] = nil
-    end
-    for object, properties in pairs(runtime.originals) do
-        if object then
-            for property, wrapped in pairs(properties) do
-                pcall(function()
-                    object[property] = wrapped.value
-                end)
-            end
+        if type(loaded.iconSize) == "number" then
+            cfg.iconPixels = math.clamp(math.floor(r.icon.AbsoluteSize.X * loaded.iconSize + 0.5), 24, 180)
         end
+        if loaded.iconShape == "Rounded" then cfg.iconRadius = 6
+        elseif loaded.iconShape == "Square" then cfg.iconRadius = 0
+        elseif loaded.iconShape == "Circle" then cfg.iconRadius = (cfg.iconPixels > 0 and cfg.iconPixels or r.icon.AbsoluteSize.X) * 0.5 end
+        loaded = nil
+        laterSave()
     end
-end
-
-runtime.stop = function()
-    if not runtime.alive then
-        return
+    local entry = own(make("Frame", {Name = "ACX_SettingsEntry", BackgroundColor3 = C.row,
+        BorderSizePixel = 0, Size = UDim2.new(0.986, 0, 0, 62), LayoutOrder = -100}, nil))
+    entry:SetAttribute("ACX_Owned", true)
+    corner(entry)
+    local l = label(entry, "Appearance", 14)
+    l.Position = UDim2.fromOffset(10, 5)
+    l.Size = UDim2.new(1, -100, 0, 24)
+    local desc = label(entry, "Icon, window, images and presets", 11)
+    desc.Position = UDim2.fromOffset(10, 30)
+    desc.Size = UDim2.new(1, -100, 0, 24)
+    desc.TextColor3 = C.muted
+    local open = make("TextButton", {Name = "Open", BackgroundColor3 = C.accent, BorderSizePixel = 0,
+        Font = Enum.Font.GothamMedium, Text = "Customize", TextSize = 11, TextColor3 = C.text,
+        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
+        Size = UDim2.fromOffset(82, 30)}, entry)
+    corner(open)
+    connect(open.Activated, api.open, true)
+    entry.Parent = r.scroll
+    set(r.scroll, "AutomaticCanvasSize", Enum.AutomaticSize.Y)
+    set(r.scroll, "CanvasSize", UDim2.new())
+    connect(r.main:GetPropertyChangedSignal("Visible"), queueApply, true)
+    connect(r.main:GetPropertyChangedSignal("Size"), function()
+        if r.measure.Size ~= r.main.Size then r.measure.Size = r.main.Size end
+        queueApply()
+    end, true)
+    connect(r.main:GetPropertyChangedSignal("SizeConstraint"), function()
+        if r.measure.SizeConstraint ~= r.main.SizeConstraint then r.measure.SizeConstraint = r.main.SizeConstraint end
+        queueApply()
+    end, true)
+    connect(r.measure:GetPropertyChangedSignal("AbsoluteSize"), queueApply, true)
+    connect(r.main:GetPropertyChangedSignal("AbsoluteSize"), queueApply, true)
+    connect(r.gui:GetPropertyChangedSignal("AbsoluteSize"), queueApply, true)
+    connect(r.icon:GetPropertyChangedSignal("Size"), function()
+        if cfg.iconPixels > 0 and r.icon.Size ~= UDim2.fromOffset(cfg.iconPixels, cfg.iconPixels) then queueApply() end
+    end, true)
+    connect(r.art:GetPropertyChangedSignal("Image"), function()
+        local asset = state.assets.customIconSource
+        if asset and asset ~= "" and r.art.Image ~= asset then queueApply() end
+    end, true)
+    local posPending = false
+    connect(r.icon:GetPropertyChangedSignal("Position"), function()
+        if state.busy or posPending then return end
+        posPending = true
+        task.delay(0.2, function()
+            posPending = false
+            if not state.alive or state.refs ~= r or not r.icon.Parent then return end
+            clampObj(r.icon, r.gui)
+            if cfg.saveIconPosition then
+                local p = r.icon.Position
+                cfg.iconPosition = {xScale = p.X.Scale, xOffset = p.X.Offset, yScale = p.Y.Scale, yOffset = p.Y.Offset}
+                laterSave()
+            end
+        end)
+    end, true)
+    connect(r.gui.DescendantAdded, function(o)
+        if owned(o) or not o:IsDescendantOf(r.main) then return end
+        scanNode(o)
+        local n = state.nodes[o]
+        if n then themeNode(n) end
+    end, true)
+    connect(r.gui.DescendantRemoving, function(o)
+        local props = state.orig[o]
+        if props and o.Parent then
+            for k, v in props do pcall(function() if o[k] ~= v[1] then o[k] = v[1] end end) end
+        end
+        state.orig[o], state.nodes[o], state.seen[o] = nil, nil, nil
+    end, true)
+    connect(r.main.Destroying, function() if state.alive then reconnect() end end, true)
+    connect(r.gui.Destroying, function() if state.alive then reconnect() end end, true)
+    if cfg.saveIconPosition and type(cfg.iconPosition) == "table" then
+        local p = cfg.iconPosition
+        set(r.icon, "Position", UDim2.new(p.xScale, p.xOffset, p.yScale, p.yOffset))
     end
-    runtime.alive = false
-    clearConnections()
-    restore()
-    if __acm_env.__ArceusCustomizationRuntime == runtime then
-        __acm_env.__ArceusCustomizationRuntime = nil
-    end
-    if __acm_env.ArceusCustomization and __acm_env.ArceusCustomization.runtime == runtime then
-        __acm_env.ArceusCustomization = nil
-    end
-    notify("Arceus Customization", "Customization unloaded and native properties restored.")
-end
-
-runtime.refresh = function()
-    if not runtime.alive then
-        return false
-    end
-    clearConnections()
-    restore()
-    runtime.originals = setmetatable({}, { __mode = "k" })
-    runtime.custom = {}
-    runtime.refs = {}
-    iconStroke = nil
-    backgroundImage = nil
-    settingsPanel = nil
-    settingsLayout = nil
-    hubPage = nil
-    hubList = nil
-    hubStatus = nil
-    hubSearch = nil
-    hubProviderButton = nil
-    hubFilterButton = nil
-    hubPrevButton = nil
-    hubNextButton = nil
-    hubPageLabel = nil
-    hubResults = {}
-    hubBusy = false
-    hubSearchGeneration += 1
-    sidebarButtons = {}
-    mainScale = nil
-    mainCornerBase = nil
-    iconScale = nil
-    iconCornerBase = nil
-    iconImageBase = nil
-    local ok, reason = locate()
-    if not ok then
-        return false, reason
-    end
-    captureBases()
-            buildSettingsPanel()
-            buildScriptHubPage()
-            buildSidebarButtons()
-    bindDynamicBehavior()
-    applyAll()
+    apply()
+    redraw()
+    status("Connected. Changes save automatically.")
     return true
 end
 
-local ok, reason = locate()
-if not ok then
-    runtime.alive = false
-    __acm_env.__ArceusCustomizationRuntime = nil
-    notify("Arceus Customization", reason)
-    return
+function api.refresh()
+    if not state.alive then return false end
+    state.attachId += 1
+    clearNative()
+    return attach()
 end
 
-captureBases()
-buildSettingsPanel()
-buildScriptHubPage()
-buildSidebarButtons()
-bindDynamicBehavior()
-applyAll()
-
-if RunService then
-    connect(RunService.Heartbeat, function()
-        if not runtime.alive or config.rgbIcon ~= true then
-            return
-        end
-        local stroke = ensureIconStroke()
-        if not stroke or not stroke.Parent then
-            return
-        end
-        local speed = math.clamp(tonumber(config.rgbSpeed) or 0.2, 0.05, 1.5)
-        stroke.Color = Color3.fromHSV((os.clock() * speed) % 1, 0.82, 1)
-    end)
-end
-
-connect(runtime.refs.gui.AncestryChanged, function(_, parent)
-    if runtime.alive and parent == nil then
-        task.delay(0.5, function()
-            if not runtime.alive then
-                return
-            end
-            for _ = 1, 20 do
-                local refreshed = runtime.refresh()
-                if refreshed then
-                    return
-                end
-                task.wait(0.5)
-            end
-        end)
+reconnect = function()
+    state.attachId += 1
+    local ticket = state.attachId
+    local function attempt(n)
+        if not state.alive or ticket ~= state.attachId then return end
+        clearNative()
+        if attach() or n >= 20 then return end
+        task.delay(0.5, function() attempt(n + 1) end)
     end
-end)
+    task.delay(0.25, function() attempt(1) end)
+end
 
-__acm_env.ArceusCustomization = {
-    runtime = runtime,
-    settings = config,
-    unload = runtime.stop,
-    refresh = runtime.refresh,
-    save = saveConfig,
-}
+local watched = {}
+local function watchRoot(root, depth)
+    if watched[root] or depth > 2 then return end
+    watched[root] = true
+    connect(root.ChildAdded, function(o)
+        if not state.alive or o == screen then return end
+        if o:IsA("Folder") then watchRoot(o, depth + 1) end
+        if not state.refs.main and (o:IsA("ScreenGui") or o:IsA("Folder")) then reconnect() end
+    end)
+    for _, o in root:GetChildren() do if o:IsA("Folder") then watchRoot(o, depth + 1) end end
+end
+for _, root in roots() do watchRoot(root, 0) end
 
-notify("Arceus Customization", "Loaded. Use the S button in the sidebar to open settings.")
-return __acm_env.ArceusCustomization
+redraw()
+fitPanel()
+task.defer(fitPanel)
+if not attach() then reconnect() end
+for k in sources do if cfg[k] ~= "" then source(k, cfg[k], false) end end
+return api

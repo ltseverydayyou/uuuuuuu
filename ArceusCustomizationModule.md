@@ -2,6 +2,8 @@
 
 Run `ArceusCustomizationModule.luau` in Arceus X. Press the labeled **Customize** button in the executor title bar, or **Customize** in the floating icon's button wheel. You can also use **Settings → Customize → Open**, or **Right Shift** on a keyboard.
 
+The wheel entry follows Arceus's button positions as the wheel moves or rearranges, and uses a free spot beside the native buttons.
+
 Tested on Arceus X 2.3.8 for Android. Arceus updates that replace its UI may need a compatibility update.
 
 - **Icon:** custom image, size in pixels, corner radius, image fit, padding, tint, opacity, border, rainbow border, and saved position.

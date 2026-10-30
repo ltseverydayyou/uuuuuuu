@@ -290,16 +290,7 @@ local function clearNative()
     for _, item in state.notices do notices[#notices + 1] = item end
     for _, item in notices do item.close() end
     local r = state.refs
-    if r.wheel then
-        local open = false
-        for _, b in r.wheel do if b.Parent and b.Visible then open = true; break end end
-        if not open then
-            for _, b in r.wheel do
-                local props = state.orig[b]
-                if props and props.Position then props.Position[1] = UDim2.fromScale(0.5, 0.5) end
-            end
-        end
-    end
+    if r.releaseWheel then r.releaseWheel() end
     if state.rgb then state.rgb:Disconnect(); state.rgb = nil end
     for _, o in state.owned do pcall(function() o:Destroy() end) end
     for o, props in state.orig do
@@ -739,10 +730,11 @@ function api.status()
         extra += #item.conns
         for _, conns in item.labels do extra += #conns end
     end
+    for _, conns in state.refs.wheelConns or {} do extra += #conns end
     for _ in state.tweens do tweens += 1 end
     return {alive = state.alive, attached = state.refs.main ~= nil,
         connections = #state.conns + #state.binds + extra + (state.rgb and 1 or 0),
-        notices = count, tweens = tweens, styled = n, error = state.error, version = "1.2.0"}
+        notices = count, tweens = tweens, styled = n, error = state.error, version = "1.2.1"}
 end
 
 local function profilePath(name)
@@ -1610,92 +1602,151 @@ local function watchNotice(o)
 end
 
 local function bindWheel(r)
-    local list = {}
-    for _, b in r.icon:GetChildren() do
-        if b:IsA("TextButton") then
-            local image = b:FindFirstChildWhichIsA("ImageLabel")
-            if image and image.Image ~= r.art.Image then list[#list + 1] = b end
-        end
-    end
-    if #list < 2 then return end
-    r.wheel = list
-    local template = list[1]
-    local b = own(button(r.icon, utf8.char(0x2699), api.toggle, true))
+    local wrapper = own(make("Frame", {Name = "ACX_WheelEntry", BackgroundTransparency = 1,
+        BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(32, 32),
+        Visible = false, ZIndex = r.icon.ZIndex + 1}, r.gui))
+    wrapper:SetAttribute("ACX_Owned", true)
+    local b = button(wrapper, utf8.char(0x2699), api.toggle, true)
     r.wheelButton = b
     b.Name = "ACX_WheelCustomize"
-    b:SetAttribute("ACX_Owned", true)
-    b.Size = template.Size
-    b.AnchorPoint = template.AnchorPoint
+    b.Size = UDim2.fromScale(1, 1)
+    b.AnchorPoint = Vector2.new(0.5, 0.5)
     b.Position = UDim2.fromScale(0.5, 0.5)
     b.BackgroundColor3 = hex(cfg.accentColor) or C.accent
     b.TextSize = 24
     b.Font = Enum.Font.SourceSansBold
-    b.Visible = false
-    local baseCorner = template:FindFirstChildWhichIsA("UICorner")
-    if baseCorner then b.UICorner.CornerRadius = baseCorner.CornerRadius end
     local caption = label(b, "Customize", 9)
     caption.TextXAlignment = Enum.TextXAlignment.Center
     caption.AnchorPoint = Vector2.new(0.5, 0)
     caption.Position = UDim2.new(0.5, 0, 1, 2)
     caption.Size = UDim2.fromOffset(64, 15)
     caption.TextTransparency = 1
-    local queued, forced = false, false
-    local function sync(force)
+    local records = {}
+    r.wheelConns = records
+    local queued, alive, offset = false, true, nil
+    local update, queue
+    update = function()
         queued = false
-        if not state.alive or state.refs ~= r or not r.icon.Parent then return end
-        local open = false
-        for _, v in list do if v.Parent and v.Visible then open = true; break end end
-        if r.wheelOpen == open and (not open or not force) then return end
-        local first = r.wheelOpen ~= open
-        r.wheelOpen = open
-        if open then
-            b.Visible = true
-            if first then b.BackgroundTransparency = 1; b.TextTransparency = 1 end
-            local count = #list + 1
-            local extraTarget
-            local size, area = r.icon.AbsoluteSize, r.gui.AbsoluteSize
-            local half = template.AbsoluteSize * 0.5
-            local radius = math.max(0.5, math.min(1.25,
-                (area.X - half.X * 2 - 16) / math.max(size.X * 2, 1),
-                (area.Y - half.Y * 2 - 32) / math.max(size.Y * 2, 1)))
-            local center = r.icon.AbsolutePosition + size * 0.5 - r.gui.AbsolutePosition
-            local ex, ey = size.X * radius + half.X + 8, size.Y * radius + half.Y + 16
-            local x = math.clamp(center.X, math.min(ex, area.X * 0.5), math.max(area.X - ex, area.X * 0.5))
-            local y = math.clamp(center.Y, math.min(ey, area.Y * 0.5), math.max(area.Y - ey, area.Y * 0.5))
-            local cx, cy = 0.5 + (x - center.X) / math.max(size.X, 1), 0.5 + (y - center.Y) / math.max(size.Y, 1)
-            for i = 1, count do
-                local angle = (-math.pi / 6) + (i - 1) * (math.pi * 2 / count)
-                local target = UDim2.fromScale(cx + math.cos(angle) * radius, cy + math.sin(angle) * radius)
-                local item = list[i] or b
-                if item ~= b then remember(item, "Position"); animate(item, 0.24, {Position = target})
-                else extraTarget = target end
+        if not alive or not state.alive or state.refs ~= r or not wrapper.Parent then return end
+        local rects, sum, template = {}, Vector2.zero, nil
+        for v in records do
+            if v.Parent == r.icon and v.Visible and v.AbsoluteSize.X > 1 then
+                local p, s = v.AbsolutePosition, v.AbsoluteSize
+                rects[#rects + 1] = {x0 = p.X, y0 = p.Y, x1 = p.X + s.X, y1 = p.Y + s.Y, center = p + s * 0.5}
+                sum += p + s * 0.5
+                template = template or v
             end
-            animate(b, 0.24, {Position = extraTarget, BackgroundTransparency = 0.12, TextTransparency = 0})
-            animate(caption, 0.24, {TextTransparency = 0})
-        else
-            animate(caption, 0.16, {TextTransparency = 1}, Enum.EasingStyle.Quad)
-            animate(b, 0.17, {Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, TextTransparency = 1}, Enum.EasingStyle.Quad, function()
-                if not r.wheelOpen then b.Visible = false end
-            end)
+        end
+        local open = #rects > 0 and r.icon.Visible and r.gui.Enabled
+        if not open then
+            if r.wheelOpen then
+                r.wheelOpen = false
+                b.Interactable = false
+                animate(caption, 0.15, {TextTransparency = 1}, Enum.EasingStyle.Quad)
+                animate(b, 0.16, {BackgroundTransparency = 1, TextTransparency = 1}, Enum.EasingStyle.Quad, function()
+                    if not r.wheelOpen then wrapper.Visible = false end
+                end)
+            end
+            offset = nil
+            return
+        end
+        local center = sum / #rects
+        local bw, bh = template.AbsoluteSize.X, template.AbsoluteSize.Y
+        local corner = template:FindFirstChildWhichIsA("UICorner")
+        if corner then b.UICorner.CornerRadius = corner.CornerRadius end
+        local radius = 0
+        for _, rect in rects do radius += (rect.center - center).Magnitude end
+        radius = math.max(radius / #rects, math.max(bw, bh) * 0.95)
+        local ip, size = r.icon.AbsolutePosition, r.icon.AbsoluteSize
+        rects[#rects + 1] = {x0 = ip.X, y0 = ip.Y, x1 = ip.X + size.X, y1 = ip.Y + size.Y}
+        local start, area = r.gui.AbsolutePosition, r.gui.AbsoluteSize
+        if area.X < 40 or area.Y < 40 then return end
+        local captionWidth = math.min(64, math.max(36, caption.TextBounds.X))
+        local width = math.max(bw, captionWidth)
+        local minX, maxX = start.X + width * 0.5 + 6, start.X + area.X - width * 0.5 - 6
+        local minY, maxY = start.Y + bh * 0.5 + 6, start.Y + area.Y - bh * 0.5 - 23
+        maxX, maxY = math.max(minX, maxX), math.max(minY, maxY)
+        local previous = center + (offset or Vector2.new(0, -radius * 1.6))
+        local best, cost
+        local function consider(point)
+            local x, y = math.clamp(point.X, minX, maxX), math.clamp(point.Y, minY, maxY)
+            local x0, x1, y0, y1 = x - bw * 0.5 - 4, x + bw * 0.5 + 4, y - bh * 0.5 - 4, y + bh * 0.5 + 4
+            local overlap = 0
+            for _, rect in rects do
+                local dx = math.max(0, math.min(x1, rect.x1 + 4) - math.max(x0, rect.x0 - 4))
+                local dy = math.max(0, math.min(y1, rect.y1 + 4) - math.max(y0, rect.y0 - 4))
+                local tx = math.max(0, math.min(x + captionWidth * 0.5 + 3, rect.x1 + 4) - math.max(x - captionWidth * 0.5 - 3, rect.x0 - 4))
+                local ty = math.max(0, math.min(y + bh * 0.5 + 19, rect.y1 + 4) - math.max(y + bh * 0.5, rect.y0 - 4))
+                overlap += dx * dy + tx * ty
+            end
+            local point2 = Vector2.new(x, y)
+            local dist, movement = (point2 - center).Magnitude, (point2 - previous).Magnitude
+            local score = dist * dist + movement * movement * 0.08
+            if overlap > 0 then score += 1e12 + overlap * 1e6 end
+            if not cost or score < cost then best, cost = point2, score end
+        end
+        consider(previous)
+        for _, scale in {0.9, 1.25, 1.6, 2.1} do
+            for i = 0, 23 do
+                local angle = i * (math.pi / 12)
+                consider(center + Vector2.new(math.cos(angle), math.sin(angle)) * (radius * scale))
+            end
+        end
+        offset = best - center
+        local pos = UDim2.fromScale((best.X - start.X) / area.X, (best.Y - start.Y) / area.Y)
+        local targetSize = UDim2.fromScale(bw / area.X, bh / area.Y)
+        if wrapper.Position ~= pos then wrapper.Position = pos end
+        if wrapper.Size ~= targetSize then wrapper.Size = targetSize end
+        if wrapper.ZIndex ~= r.icon.ZIndex + 1 then wrapper.ZIndex = r.icon.ZIndex + 1 end
+        if not r.wheelOpen then
+            r.wheelOpen = true
+            b.Interactable = true
+            wrapper.Visible = true
+            b.BackgroundTransparency, b.TextTransparency = 1, 1
+            animate(b, 0.18, {BackgroundTransparency = 0.12, TextTransparency = 0})
+            animate(caption, 0.18, {TextTransparency = 0})
         end
     end
-    local function queue(force)
-            forced = forced or force
-            if queued then return end
-            queued = true
-            task.defer(function()
-                local force = forced
-                forced = false
-                sync(force)
-            end)
+    queue = function()
+        if queued or not alive then return end
+        queued = true
+        task.defer(update)
     end
-    for _, v in list do
-        connect(v:GetPropertyChangedSignal("Visible"), function() queue(false) end, true)
+    local function unwatch(v)
+        local conns = records[v]
+        if not conns then return end
+        records[v] = nil
+        disconnect(conns)
+        queue()
     end
-    connect(r.icon:GetPropertyChangedSignal("AbsoluteSize"), function() queue(true) end, true)
-    connect(r.icon:GetPropertyChangedSignal("Position"), function() queue(true) end, true)
-    connect(r.gui:GetPropertyChangedSignal("AbsoluteSize"), function() queue(true) end, true)
-    sync(false)
+    local function watch(v)
+        if records[v] or not v:IsA("TextButton") then return end
+        local image = v:FindFirstChildWhichIsA("ImageLabel")
+        if not image or image.Image == r.art.Image then return end
+        records[v] = {
+            v:GetPropertyChangedSignal("Position"):Connect(queue),
+            v:GetPropertyChangedSignal("Visible"):Connect(queue),
+            v:GetPropertyChangedSignal("AbsoluteSize"):Connect(queue),
+        }
+        queue()
+    end
+    r.releaseWheel = function()
+        alive = false
+        for _, conns in records do disconnect(conns) end
+        table.clear(records)
+    end
+    connect(r.icon.ChildAdded, watch, true)
+    connect(r.icon.ChildRemoved, unwatch, true)
+    connect(r.icon.DescendantAdded, function(v)
+        if v:IsA("ImageLabel") and v.Parent and v.Parent.Parent == r.icon then watch(v.Parent) end
+    end, true)
+    connect(r.icon:GetPropertyChangedSignal("Position"), queue, true)
+    connect(r.icon:GetPropertyChangedSignal("AbsoluteSize"), queue, true)
+    connect(r.icon:GetPropertyChangedSignal("Visible"), queue, true)
+    connect(r.gui:GetPropertyChangedSignal("AbsoluteSize"), queue, true)
+    connect(r.gui:GetPropertyChangedSignal("Enabled"), queue, true)
+    for _, v in r.icon:GetChildren() do watch(v) end
+    update()
 end
 
 local reconnect

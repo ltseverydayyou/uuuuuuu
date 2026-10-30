@@ -1,10 +1,46 @@
-local Core = cloneref(game:GetService("CoreGui"))
-local Http = cloneref(game:GetService("HttpService"))
-local Run = cloneref(game:GetService("RunService"))
-local Input = cloneref(game:GetService("UserInputService"))
-local Content = cloneref(game:GetService("ContentProvider"))
-local Tween = cloneref(game:GetService("TweenService"))
-local home = type(gethui) == "function" and gethui() or Core
+local function loadHelper(name)
+    local ok, mod = pcall(function()
+        return loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/" .. name))()
+    end)
+    if ok and type(mod) == "table" then return mod end
+    warn("[Arceus Customizer] " .. name .. " unavailable: " .. tostring(mod))
+end
+
+local SR = loadHelper("ServiceResolver.luau")
+local UIP = loadHelper("UIprotector.luau")
+
+local function svc(name)
+    if SR and type(SR.cs) == "function" then
+        local ok, service = pcall(SR.cs, name, cloneref)
+        if ok and typeof(service) == "Instance" then return service end
+    end
+    local ok, service = pcall(function()
+        return type(cloneref) == "function" and cloneref(game:GetService(name)) or game:GetService(name)
+    end)
+    if ok and typeof(service) == "Instance" then return service end
+    return game:GetService(name)
+end
+
+local Core = svc("CoreGui")
+local Http = svc("HttpService")
+local Run = svc("RunService")
+local Input = svc("UserInputService")
+local Content = svc("ContentProvider")
+local Tween = svc("TweenService")
+
+local function uiRoot()
+    if UIP and type(UIP.parent) == "function" then
+        local ok, root = pcall(UIP.parent)
+        if ok and typeof(root) == "Instance" then return root end
+    end
+    if type(gethui) == "function" then
+        local ok, root = pcall(gethui)
+        if ok and typeof(root) == "Instance" then return root end
+    end
+    return Core
+end
+
+local home = uiRoot()
 local old = home:FindFirstChild("ACX_Customizer")
 if not old then
     local function find(root, depth)
@@ -486,7 +522,11 @@ local function roots()
     local function add(r)
         if typeof(r) == "Instance" and not seen[r] then seen[r] = true; out[#out + 1] = r end
     end
-    if type(gethui) == "function" then local ok, r = pcall(gethui); if ok then add(r) end end
+    add(uiRoot())
+    if UIP and type(UIP.rawHuiGrabber) == "function" then
+        local ok, root = pcall(UIP.rawHuiGrabber)
+        if ok then add(root) end
+    end
     add(home)
     add(Core)
     return out
@@ -837,7 +877,10 @@ function api.unload()
     end
     clearNative()
     table.clear(state.cache)
-    if screen then screen:Destroy() end
+    if screen then
+        if UIP and type(UIP.cleanup) == "function" then pcall(UIP.cleanup, screen) end
+        screen:Destroy()
+    end
     table.clear(state.uiTexts)
     table.clear(state.uiScrolls)
 end
@@ -2178,6 +2221,26 @@ reconnect = function()
         task.delay(0.5, function() attempt(n + 1) end)
     end
     task.delay(0.25, function() attempt(1) end)
+end
+
+if UIP and type(UIP.protectUI) == "function" then
+    local ok, result = pcall(UIP.protectUI, screen, {
+        name = "ACX_Customizer",
+        keepName = true,
+        harden = true,
+        deep = false,
+        watch = false,
+        rename = false,
+    })
+    if ok and result == screen then
+        if screen.ZIndexBehavior ~= Enum.ZIndexBehavior.Sibling then
+            screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        end
+        if screen.DisplayOrder ~= 100000 then screen.DisplayOrder = 100000 end
+    else
+        warn("[Arceus Customizer] UI protection unavailable: " .. tostring(result))
+        if screen.Parent ~= home then screen.Parent = home end
+    end
 end
 
 local watched = {}

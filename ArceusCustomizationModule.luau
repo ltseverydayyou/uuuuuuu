@@ -5,6 +5,24 @@ local Input = cloneref and cloneref(game:GetService("UserInputService")) or game
 local Content = cloneref and cloneref(game:GetService("ContentProvider")) or game:GetService("ContentProvider")
 local home = type(gethui) == "function" and gethui() or Core
 local old = home:FindFirstChild("ACX_Customizer")
+if not old then
+    local function find(root, depth)
+        if depth > 3 then return nil end
+        for _, child in root:GetChildren() do
+            if child.Name == "ACX_Customizer" then return child end
+            if child:IsA("Folder") or child:IsA("ScreenGui") then
+                local found = find(child, depth + 1)
+                if found then return found end
+            end
+        end
+    end
+    old = find(Core, 0)
+end
+if not old then
+    for _, child in Core:GetDescendants() do
+        if child.Name == "ACX_Customizer" then old = child; break end
+    end
+end
 if old then
     local stop = old:FindFirstChild("Runtime")
     if stop and stop:IsA("BindableFunction") then
@@ -26,6 +44,7 @@ local defs = {
     textColor = "",
     customTitle = "",
     backgroundSource = "",
+    windowMode = "Default",
     backgroundTransparency = 0.15,
     backgroundFit = "Crop",
     backgroundTint = "#FFFFFF",
@@ -33,6 +52,7 @@ local defs = {
     iconRadius = -1,
     iconTransparency = -1,
     customIconSource = "",
+    iconMode = "Default",
     iconFit = "Fit",
     iconPad = 0,
     iconTint = "#FFFFFF",
@@ -44,7 +64,6 @@ local defs = {
     rgbSpeed = 0.2,
     saveIconPosition = false,
     iconPosition = false,
-    shortcut = true,
 }
 local limits = {
     uiScale = {0.5, 1.6}, windowTransparency = {-1, 1}, cornerRadius = {-1, 40},
@@ -60,7 +79,7 @@ local state = {alive = true, conns = {}, binds = {}, owned = {}, refs = {},
     orig = {}, nodes = {}, seen = {}, cache = {}, assets = {}, loads = {},
     saveId = 0, attachId = 0, busy = false, error = "", rgb = nil}
 local api = {}
-local screen, panel, notice, launch, redraw, apply, attach, fitPanel
+local screen, panel, notice, redraw, apply, attach, fitPanel, openColor, stopDrag, closeColor
 
 local function trim(v)
     return v:match("^%s*(.-)%s*$")
@@ -105,6 +124,9 @@ local function valid(k, v)
     if k == "backgroundFit" or k == "iconFit" then
         if not table.find({"Crop", "Fit", "Stretch", "Tile"}, v) then return nil, "Invalid image fit." end
     end
+    if (k == "iconMode" or k == "windowMode") and v ~= "Default" and v ~= "Custom" then
+        return nil, "Choose Default or Custom."
+    end
     if sources[k] then
         v = trim(v)
         if #v > 2048 then return nil, "That image path is too long." end
@@ -123,6 +145,8 @@ local function clean(data)
             if value ~= nil then out[k] = value end
         end
     end
+    if data.iconMode == nil and out.customIconSource ~= "" then out.iconMode = "Custom" end
+    if data.windowMode == nil and out.backgroundSource ~= "" then out.windowMode = "Custom" end
     return out
 end
 
@@ -420,7 +444,7 @@ local function source(k, src, persist, force)
         apply()
         if redraw then redraw() end
         if persist then laterSave() end
-        status(src == "" and "Original image restored." or "Image applied.")
+        status(src == "" and "Default image" or "Image loaded")
     end
     if src == "" then finish(""); return end
     status("Loading image...")
@@ -501,7 +525,8 @@ apply = function()
         else restore(r.icoCorner, "CornerRadius") end
         if cfg.iconTransparency >= 0 then set(ico, "BackgroundTransparency", cfg.iconTransparency)
         else restore(ico, "BackgroundTransparency") end
-        local art, asset = r.art, state.assets.customIconSource
+        local art = r.art
+        local asset = cfg.iconMode == "Custom" and state.assets.customIconSource or nil
         if asset and asset ~= "" then
             set(art, "Image", asset)
             set(art, "ImageColor3", hex(cfg.iconTint))
@@ -522,7 +547,7 @@ apply = function()
         if not cfg.rgbIcon then r.stroke.Color = hex(cfg.iconBorderColor) end
         local bg = r.bg
         bg.Image = state.assets.backgroundSource or ""
-        bg.Visible = bg.Image ~= ""
+        bg.Visible = cfg.windowMode == "Custom" and bg.Image ~= ""
         bg.ImageTransparency = cfg.backgroundTransparency
         bg.ImageColor3 = hex(cfg.backgroundTint)
         bg.ScaleType = Enum.ScaleType[cfg.backgroundFit]
@@ -537,7 +562,6 @@ apply = function()
         bg.Position = UDim2.fromOffset(-l, -t)
         bg.Size = UDim2.new(1, l + rr, 1, t + b)
         rgb()
-        if launch then launch.Visible = cfg.shortcut or not cfg.iconVisible end
     end)
     state.busy = false
     if not ok then status("Could not apply customization: " .. tostring(err), true) end
@@ -550,8 +574,17 @@ function api.set(k, v)
     if not state.alive then return false, "Customization has been unloaded." end
     local value, err = valid(k, v)
     if value == nil then status(err, true); return false, err end
-    if sources[k] then source(k, value, true); return true end
+    if sources[k] then
+        cfg[k == "customIconSource" and "iconMode" or "windowMode"] = value ~= "" and "Custom" or "Default"
+        source(k, value, true)
+        if redraw then redraw() end
+        return true
+    end
     cfg[k] = value
+    if (k == "iconMode" or k == "windowMode") and value == "Custom" then
+        local key = k == "iconMode" and "customIconSource" or "backgroundSource"
+        if cfg[key] ~= "" and not state.assets[key] then source(key, cfg[key], false) end
+    end
     if k == "saveIconPosition" and value and state.refs.icon then
         local p = state.refs.icon.Position
         cfg.iconPosition = {xScale = p.X.Scale, xOffset = p.X.Offset, yScale = p.Y.Scale, yOffset = p.Y.Offset}
@@ -559,7 +592,7 @@ function api.set(k, v)
     apply()
     if redraw then redraw() end
     laterSave()
-    status("Changes saved automatically.")
+    status("Saved")
     return true
 end
 
@@ -575,6 +608,7 @@ end
 
 function api.reset()
     if not state.alive then return end
+    if closeColor then closeColor() end
     for k in sources do state.loads[k] = (state.loads[k] or 0) + 1 end
     cfg = table.clone(defs)
     table.clear(state.assets)
@@ -588,6 +622,8 @@ end
 
 function api.unload()
     if not state.alive then return end
+    if closeColor then closeColor() end
+    if stopDrag then stopDrag() end
     save()
     state.alive = false
     state.saveId += 1
@@ -603,6 +639,8 @@ function api.open()
 end
 
 function api.close()
+    if closeColor then closeColor() end
+    if stopDrag then stopDrag() end
     if panel then panel.Visible = false end
 end
 
@@ -611,7 +649,7 @@ function api.status()
     for _ in state.nodes do n += 1 end
     return {alive = state.alive, attached = state.refs.main ~= nil,
         connections = #state.conns + #state.binds + (state.rgb and 1 or 0),
-        styled = n, error = state.error, version = "1.0.0"}
+        styled = n, error = state.error, version = "1.1.0"}
 end
 
 local function profilePath(name)
@@ -633,11 +671,14 @@ function api.loadPreset(name)
     local p = profilePath(name)
     local data = p and readJson(p)
     if not data then status("That preset could not be read.", true); return false end
+    if closeColor then closeColor() end
     for k in sources do state.loads[k] = (state.loads[k] or 0) + 1 end
     cfg = clean(data)
     table.clear(state.assets)
     apply()
-    for k in sources do source(k, cfg[k], false) end
+    for k in sources do
+        if cfg[k == "customIconSource" and "iconMode" or "windowMode"] == "Custom" then source(k, cfg[k], false) end
+    end
     if cfg.saveIconPosition and type(cfg.iconPosition) == "table" and state.refs.icon then
         local p2 = cfg.iconPosition
         set(state.refs.icon, "Position", UDim2.new(p2.xScale, p2.xOffset, p2.yScale, p2.yOffset))
@@ -674,12 +715,11 @@ function api.reloadImages()
     for k in sources do source(k, cfg[k], false, true) end
 end
 
-local C = {bg = Color3.fromRGB(22, 25, 31), row = Color3.fromRGB(32, 36, 44),
-    input = Color3.fromRGB(43, 48, 58), text = Color3.fromRGB(237, 242, 247),
-    muted = Color3.fromRGB(149, 161, 178), accent = Color3.fromRGB(79, 164, 242)}
+local C = {bg = Color3.fromRGB(25, 25, 27), row = Color3.fromRGB(31, 31, 34),
+    input = Color3.fromRGB(43, 43, 47), text = Color3.fromRGB(235, 235, 238),
+    muted = Color3.fromRGB(150, 150, 158), accent = Color3.fromRGB(50, 164, 242)}
 local draws = {}
 local uiOrder = 0
-
 local function make(class, props, parent)
     local o = Instance.new(class)
     for k, v in props do o[k] = v end
@@ -688,20 +728,20 @@ local function make(class, props, parent)
 end
 
 local function corner(o, radius)
-    return make("UICorner", {CornerRadius = UDim.new(0, radius or 6)}, o)
+    return make("UICorner", {CornerRadius = UDim.new(0, radius or 4)}, o)
 end
 
 local function label(parent, text, size)
-    return make("TextLabel", {BackgroundTransparency = 1, Text = text, TextSize = size or 13,
-        Font = Enum.Font.GothamMedium, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left,
+    return make("TextLabel", {BackgroundTransparency = 1, Text = text, TextSize = size or 12,
+        Font = Enum.Font.Gotham, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Center, TextWrapped = true, BorderSizePixel = 0,
         Size = UDim2.fromScale(1, 1)}, parent)
 end
 
 local function button(parent, text, fn)
     local o = make("TextButton", {BackgroundColor3 = C.input, BorderSizePixel = 0,
-        Font = Enum.Font.GothamMedium, Text = text, TextSize = 12, TextColor3 = C.text,
-        AutoButtonColor = true, Size = UDim2.fromOffset(68, 28)}, parent)
+        Font = Enum.Font.Gotham, Text = text, TextSize = 11, TextColor3 = C.text,
+        AutoButtonColor = true, Size = UDim2.fromOffset(62, 24)}, parent)
     corner(o)
     connect(o.Activated, fn)
     return o
@@ -709,11 +749,11 @@ end
 
 local function box(parent, text)
     local o = make("TextBox", {BackgroundColor3 = C.input, BorderSizePixel = 0,
-        Font = Enum.Font.Gotham, Text = text or "", TextSize = 12, TextColor3 = C.text,
-        PlaceholderColor3 = C.muted, PlaceholderText = "Native", ClearTextOnFocus = false,
-        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.fromOffset(150, 28)}, parent)
+        Font = Enum.Font.Gotham, Text = text or "", TextSize = 11, TextColor3 = C.text,
+        PlaceholderColor3 = C.muted, ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left,
+        Size = UDim2.fromOffset(100, 24)}, parent)
     corner(o)
-    make("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, o)
+    make("UIPadding", {PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6)}, o)
     return o
 end
 
@@ -727,37 +767,33 @@ end
 
 panel = make("Frame", {Name = "Panel", BackgroundColor3 = C.bg, BorderSizePixel = 0,
     AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
-    Size = UDim2.fromOffset(392, 440), Active = true}, screen)
-corner(panel, 8)
-make("UIStroke", {Color = Color3.fromRGB(66, 78, 94), Thickness = 1, Transparency = 0.2}, panel)
+    Size = UDim2.fromOffset(366, 432), Active = true, Visible = false}, screen)
+corner(panel, 6)
+make("UIStroke", {Color = Color3.fromRGB(65, 65, 70), Thickness = 1}, panel)
 local head = make("Frame", {Name = "Header", BackgroundTransparency = 1,
-    Size = UDim2.new(1, -20, 0, 44), Position = UDim2.fromOffset(10, 0), Active = true}, panel)
-local title = label(head, "Arceus appearance", 16)
-title.Size = UDim2.new(1, -124, 1, 0)
-local show = button(head, "Preview", api.close)
-show.Size = UDim2.fromOffset(68, 28)
-show.AnchorPoint = Vector2.new(1, 0.5)
-show.Position = UDim2.new(1, -34, 0.5, 0)
+    Size = UDim2.new(1, -20, 0, 34), Position = UDim2.fromOffset(10, 0), Active = true}, panel)
+local title = label(head, "Customize", 14)
+title.Font = Enum.Font.GothamMedium
+title.Size = UDim2.new(1, -74, 1, 0)
 local close = button(head, "X", api.close)
-close.Size = UDim2.fromOffset(28, 28)
+close.Size = UDim2.fromOffset(24, 22)
 close.AnchorPoint = Vector2.new(1, 0.5)
 close.Position = UDim2.new(1, 0, 0.5, 0)
-launch = button(screen, "Style", function() panel.Visible = not panel.Visible; fitPanel() end)
-launch.Name = "Shortcut"
-launch.Size = UDim2.fromOffset(52, 28)
-launch.AnchorPoint = Vector2.new(1, 0)
-launch.Position = UDim2.new(1, -12, 0, 110)
-notice = label(panel, "Changes save automatically.", 11)
+local preview = button(head, "Hide", api.close)
+preview.Size = UDim2.fromOffset(36, 22)
+preview.AnchorPoint = Vector2.new(1, 0.5)
+preview.Position = UDim2.new(1, -28, 0.5, 0)
+notice = label(panel, "", 10)
 notice.Name = "Status"
-notice.Position = UDim2.new(0, 12, 1, -42)
-notice.Size = UDim2.new(1, -24, 0, 34)
+notice.Position = UDim2.new(0, 10, 1, -26)
+notice.Size = UDim2.new(1, -20, 0, 21)
 notice.TextColor3 = C.muted
 
 fitPanel = function()
     if not state.alive or not screen.Parent then return end
     local area = screen.AbsoluteSize
     if area.X < 1 or area.Y < 1 then return end
-    panel.Size = UDim2.fromOffset(math.min(392, area.X - 16), math.min(480, area.Y - 18))
+    panel.Size = UDim2.fromOffset(math.max(220, math.min(366, area.X - 16)), math.min(452, area.Y - 18))
     local p, size = panel.AbsolutePosition - screen.AbsolutePosition, panel.AbsoluteSize
     local x = math.clamp(p.X, 8, math.max(8, area.X - size.X - 8))
     local y = math.clamp(p.Y, 8, math.max(8, area.Y - size.Y - 8))
@@ -766,103 +802,172 @@ fitPanel = function()
     end
 end
 
-local drag
+local drag, sliding
+stopDrag = function()
+    if sliding then
+        local old = sliding
+        sliding = nil
+        if old.scroll and old.scroll.Parent then old.scroll.ScrollingEnabled = old.scrollOn end
+        if old.finish then old.finish() end
+    end
+    drag = nil
+end
+
+local function bindDrag(o, move, finish)
+    connect(o.InputBegan, function(input)
+        if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+        stopDrag()
+        local scroll = o:FindFirstAncestorWhichIsA("ScrollingFrame")
+        sliding = {input = input, move = move, finish = finish, scroll = scroll, scrollOn = scroll and scroll.ScrollingEnabled}
+        if scroll then scroll.ScrollingEnabled = false end
+        move(input.Position)
+    end)
+end
+
 connect(head.InputBegan, function(input)
     if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        if Input:GetFocusedTextBox() then return end
         drag = {input = input, start = input.Position, pos = panel.Position}
     end
 end)
 connect(Input.InputChanged, function(input)
-    if not drag then return end
-    if input == drag.input or input.UserInputType == Enum.UserInputType.MouseMovement then
+    if sliding and (input == sliding.input or input.UserInputType == Enum.UserInputType.MouseMovement) then
+        sliding.move(input.Position)
+    elseif drag and (input == drag.input or input.UserInputType == Enum.UserInputType.MouseMovement) then
         local d, p = input.Position - drag.start, drag.pos
         panel.Position = UDim2.new(p.X.Scale, p.X.Offset + d.X, p.Y.Scale, p.Y.Offset + d.Y)
         fitPanel()
     end
 end)
 connect(Input.InputEnded, function(input)
+    if sliding and (input == sliding.input or input.UserInputType == Enum.UserInputType.MouseButton1) then stopDrag() end
     if drag and (input == drag.input or input.UserInputType == Enum.UserInputType.MouseButton1) then drag = nil end
 end)
 connect(Input.InputBegan, function(input, used)
-    if not used and input.KeyCode == Enum.KeyCode.RightShift then panel.Visible = not panel.Visible; fitPanel() end
+    if not used and input.KeyCode == Enum.KeyCode.RightShift then
+        if panel.Visible then api.close() else api.open() end
+    end
 end)
 connect(screen:GetPropertyChangedSignal("AbsoluteSize"), fitPanel)
 
-local tabHost = make("Frame", {BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 44),
-    Size = UDim2.new(1, -20, 0, 31)}, panel)
-make("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4),
-    SortOrder = Enum.SortOrder.LayoutOrder}, tabHost)
+local tabHost = make("Frame", {BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 35),
+    Size = UDim2.new(1, -20, 0, 27)}, panel)
+make("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder}, tabHost)
 local pages, tabs = {}, {}
 local active = "Icon"
 local function selectTab(name)
+    stopDrag()
     active = name
     for key, page in pages do page.Visible = key == name end
-    for key, tab in tabs do tab.BackgroundColor3 = key == name and (hex(cfg.accentColor) or C.accent) or C.input end
+    for key, tab in tabs do
+        local chosen = key == name
+        tab.TextColor3 = chosen and C.text or C.muted
+        tab.Line.Visible = chosen
+        tab.Line.BackgroundColor3 = hex(cfg.accentColor) or C.accent
+    end
 end
-for i, name in {"Icon", "Window", "Colors", "Presets"} do
+for i, name in {"Icon", "Window", "Colors", "Profiles"} do
     local page = make("ScrollingFrame", {Name = name, BackgroundTransparency = 1, BorderSizePixel = 0,
-        Position = UDim2.fromOffset(10, 82), Size = UDim2.new(1, -20, 1, -130),
+        Position = UDim2.fromOffset(10, 69), Size = UDim2.new(1, -20, 1, -98),
         CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        ScrollBarThickness = 3, ScrollBarImageColor3 = C.accent,
+        ScrollBarThickness = 2, ScrollBarImageColor3 = C.muted,
         ScrollingDirection = Enum.ScrollingDirection.Y, Visible = i == 1}, panel)
-    make("UIListLayout", {Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder}, page)
-    make("UIPadding", {PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 5)}, page)
+    make("UIListLayout", {Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder}, page)
+    make("UIPadding", {PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 4)}, page)
     pages[name] = page
     local tab = button(tabHost, name, function() selectTab(name) end)
-    tab.Size = UDim2.new(0.25, -3, 1, 0)
+    tab.BackgroundTransparency = 1
+    tab.Size = UDim2.new(0.25, 0, 1, 0)
     tab.LayoutOrder = i
+    make("Frame", {Name = "Line", BackgroundColor3 = C.accent, BorderSizePixel = 0,
+        Position = UDim2.new(0, 6, 1, -2), Size = UDim2.new(1, -12, 0, 2)}, tab)
     tabs[name] = tab
 end
 
 local function row(page, text, height)
     uiOrder += 1
-    local r = make("Frame", {BackgroundColor3 = C.row, BorderSizePixel = 0, LayoutOrder = uiOrder,
-        Size = UDim2.new(1, 0, 0, height or 38)}, pages[page])
-    corner(r)
-    local l = label(r, text, 12)
-    l.Position = UDim2.fromOffset(9, 0)
-    l.Size = UDim2.new(0.48, -12, 1, 0)
+    local r = make("Frame", {BackgroundTransparency = 1, BorderSizePixel = 0, LayoutOrder = uiOrder,
+        Size = UDim2.new(1, 0, 0, height or 30)}, pages[page])
+    local l = label(r, text, 11)
+    l.Position = UDim2.fromOffset(2, 0)
+    l.Size = UDim2.new(0.54, -4, 1, 0)
     return r, l
+end
+
+local function section(page, text)
+    local r, l = row(page, text, 25)
+    l.TextColor3 = C.muted
+    l.Size = UDim2.new(1, 0, 1, 0)
+    l.TextSize = 10
+    make("Frame", {BackgroundColor3 = C.input, BorderSizePixel = 0,
+        Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 1)}, r)
 end
 
 local function toggle(page, text, key)
     local r = row(page, text)
     local b = button(r, "", function() api.set(key, not cfg[key]) end)
-    b.Size = UDim2.fromOffset(72, 26)
+    b.Name = key
+    b.Size = UDim2.fromOffset(46, 20)
     b.AnchorPoint = Vector2.new(1, 0.5)
-    b.Position = UDim2.new(1, -7, 0.5, 0)
+    b.Position = UDim2.new(1, -1, 0.5, 0)
     draws[#draws + 1] = function()
         b.Text = cfg[key] and "On" or "Off"
         b.BackgroundColor3 = cfg[key] and (hex(cfg.accentColor) or C.accent) or C.input
     end
 end
 
+local function rail(parent, name, y, change)
+    local zone = make("TextButton", {Name = name, Text = "", BackgroundTransparency = 1,
+        BorderSizePixel = 0, Position = UDim2.fromOffset(4, y), Size = UDim2.new(1, -8, 0, 20),
+        AutoButtonColor = false}, parent)
+    local bar = make("Frame", {BackgroundColor3 = Color3.fromRGB(60, 60, 65), BorderSizePixel = 0,
+        Position = UDim2.new(0, 0, 0.5, -2), Size = UDim2.new(1, 0, 0, 4)}, zone)
+    corner(bar, 2)
+    local fill = make("Frame", {Name = "Fill", BackgroundColor3 = C.accent, BorderSizePixel = 0,
+        Size = UDim2.new(0, 0, 1, 0)}, bar)
+    corner(fill, 2)
+    local knob = make("Frame", {Name = "Knob", BackgroundColor3 = C.text, BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromOffset(9, 9)}, bar)
+    corner(knob, 5)
+    bindDrag(zone, function(pos)
+        if zone.AbsoluteSize.X > 0 then change(math.clamp((pos.X - zone.AbsolutePosition.X) / zone.AbsoluteSize.X, 0, 1)) end
+    end)
+    return function(t, color)
+        t = math.clamp(t, 0, 1)
+        fill.Size = UDim2.new(t, 0, 1, 0)
+        knob.Position = UDim2.fromScale(t, 0.5)
+        if color then fill.BackgroundColor3 = color end
+    end, bar
+end
+
 local function number(page, text, key, step, pct, reverse)
-    local r = row(page, text)
-    local ctrl = make("Frame", {BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.new(0.52, 0, 0, 26)}, r)
-    local function adjust(dir2)
-        local v = cfg[key]
-        if v < 0 then v = (key == "cornerRadius" or key == "iconRadius") and 6 or 0 end
-        if key == "iconPixels" and v == 0 then v = 64 end
-        api.set(key, math.floor((v + step * dir2 * (reverse and -1 or 1)) * 10000 + 0.5) / 10000)
-    end
-    local minus = button(ctrl, "-", function() adjust(-1) end)
-    minus.Size = UDim2.new(0.18, -2, 1, 0)
-    local value = box(ctrl)
+    local r, l = row(page, text, 45)
+    l.Size = UDim2.new(1, -114, 0, 23)
+    local value = box(r)
+    value.Name = key .. "Value"
     value.TextXAlignment = Enum.TextXAlignment.Center
-    value.Position = UDim2.new(0.18, 0, 0, 0)
-    value.Size = UDim2.new(0.46, -3, 1, 0)
-    local plus = button(ctrl, "+", function() adjust(1) end)
-    plus.Position = UDim2.new(0.64, 0, 0, 0)
-    plus.Size = UDim2.new(0.18, -2, 1, 0)
-    local reset = button(ctrl, "R", function() api.set(key, defs[key]) end)
-    reset.Position = UDim2.new(0.82, 0, 0, 0)
-    reset.Size = UDim2.new(0.18, 0, 1, 0)
+    value.AnchorPoint = Vector2.new(1, 0)
+    value.Position = UDim2.new(1, -42, 0, 1)
+    value.Size = UDim2.fromOffset(63, 21)
+    local reset = button(r, "Reset", function() api.set(key, defs[key]) end)
+    reset.Size = UDim2.fromOffset(38, 21)
+    reset.AnchorPoint = Vector2.new(1, 0)
+    reset.Position = UDim2.new(1, 0, 0, 1)
+    local min, max = limits[key][1], limits[key][2]
+    if min < 0 then min = 0 end
+    if key == "iconPixels" then min = 24 end
+    local drawRail = rail(r, key .. "Slider", 24, function(t)
+        if reverse then t = 1 - t end
+        local v = min + (max - min) * t
+        v = math.clamp(math.floor(v / step + 0.5) * step, min, max)
+        api.set(key, v)
+    end)
     local function draw()
-        if value:IsFocused() then return end
         local v = cfg[key]
-        if v < 0 or (key == "iconPixels" and v == 0) then value.Text = "Native"
+        local t = (math.clamp(v, min, max) - min) / (max - min)
+        drawRail(reverse and 1 - t or t, hex(cfg.accentColor) or C.accent)
+        if value:IsFocused() then return end
+        if v < 0 or (key == "iconPixels" and v == 0) then value.Text = "Default"
         else
             if reverse then v = 1 - v end
             if pct then v *= 100 end
@@ -873,26 +978,26 @@ local function number(page, text, key, step, pct, reverse)
     connect(value.FocusLost, function()
         local raw = trim(value.Text):gsub("%%", "")
         local v = tonumber(raw)
-        if raw == "" or raw:lower() == "native" then v = defs[key]
+        if raw == "" or raw:lower() == "default" or raw:lower() == "native" then v = defs[key]
         elseif v then if pct then v /= 100 end; if reverse then v = 1 - v end end
-        if v then api.set(key, v) else status("Enter a number or Native.", true) end
+        if v then api.set(key, v) else status("Enter a number", true) end
         draw()
     end)
 end
 
 local function field(page, text, key, hint)
-    local r, l = row(page, text, 65)
-    l.Size = UDim2.new(1, -18, 0, 27)
+    local r, l = row(page, text, 53)
+    l.Size = UDim2.new(1, -4, 0, 23)
     local value = box(r, cfg[key])
     value.Name = key
-    value.PlaceholderText = hint or "Native"
-    value.Position = UDim2.fromOffset(7, 29)
-    value.Size = UDim2.new(1, -78, 0, 28)
+    value.PlaceholderText = hint or ""
+    value.Position = UDim2.fromOffset(1, 25)
+    value.Size = UDim2.new(1, -48, 0, 24)
     local function commit() api.set(key, value.Text) end
-    local b = button(r, "Apply", commit)
-    b.Size = UDim2.fromOffset(60, 28)
+    local b = button(r, "Set", commit)
+    b.Size = UDim2.fromOffset(42, 24)
     b.AnchorPoint = Vector2.new(1, 0)
-    b.Position = UDim2.new(1, -7, 0, 29)
+    b.Position = UDim2.new(1, 0, 0, 25)
     connect(value.FocusLost, function(enter) if enter then commit() end end)
     draws[#draws + 1] = function() if not value:IsFocused() then value.Text = cfg[key] end end
 end
@@ -903,106 +1008,338 @@ local function cycle(page, text, key, values)
         local i = table.find(values, cfg[key]) or 0
         api.set(key, values[i % #values + 1])
     end)
-    b.Size = UDim2.new(0.5, -7, 0, 26)
+    b.Size = UDim2.new(0.44, 0, 0, 21)
     b.AnchorPoint = Vector2.new(1, 0.5)
-    b.Position = UDim2.new(1, -7, 0.5, 0)
+    b.Position = UDim2.new(1, 0, 0.5, 0)
     draws[#draws + 1] = function() b.Text = cfg[key] end
 end
 
 local function action(page, text, caption, fn)
     local r = row(page, text)
     local b = button(r, caption, fn)
-    b.Size = UDim2.new(0.5, -7, 0, 26)
+    b.Size = UDim2.new(0.44, 0, 0, 21)
     b.AnchorPoint = Vector2.new(1, 0.5)
-    b.Position = UDim2.new(1, -7, 0.5, 0)
+    b.Position = UDim2.new(1, 0, 0.5, 0)
     return b
 end
 
-local help = label(pages.Icon, "R restores a control. Leave image fields blank to restore the original image.", 11)
-help.Size = UDim2.new(1, -6, 0, 32)
-help.TextColor3 = C.muted
-help.LayoutOrder = -1
-field("Icon", "Custom icon image", "customIconSource", "Asset ID, direct image URL, or local path")
-number("Icon", "Icon size (pixels)", "iconPixels", 4)
-number("Icon", "Corner radius", "iconRadius", 2)
-cycle("Icon", "Image fit", "iconFit", {"Fit", "Crop", "Stretch"})
-number("Icon", "Image padding", "iconPad", 0.02, true)
-field("Icon", "Image tint", "iconTint", "#FFFFFF")
-number("Icon", "Button opacity", "iconTransparency", 0.05, true, true)
-toggle("Icon", "Show native icon", "iconVisible")
-toggle("Icon", "Remember icon position", "saveIconPosition")
-action("Icon", "Icon off-screen?", "Center icon", function()
-    local r = state.refs
-    if r.icon then
-        set(r.icon, "Position", UDim2.fromScale(0.5, 0.25))
-        status("Icon moved back into view.")
+local function imageMode(page, key)
+    local r = row(page, "Image", 29)
+    for i, name in {"Default", "Custom"} do
+        local b = button(r, name, function() api.set(key, name) end)
+        b.Name = key .. name
+        b.AnchorPoint = Vector2.new(1, 0.5)
+        b.Position = UDim2.new(1, i == 1 and -75 or 0, 0.5, 0)
+        b.Size = UDim2.fromOffset(71, 22)
+        draws[#draws + 1] = function()
+            b.BackgroundColor3 = cfg[key] == name and (hex(cfg.accentColor) or C.accent) or C.input
+        end
     end
-end)
-toggle("Icon", "Icon border", "iconBorder")
-toggle("Icon", "Rainbow border", "rgbIcon")
-number("Icon", "Border width", "iconBorderWidth", 0.5)
-number("Icon", "Rainbow speed", "rgbSpeed", 0.05)
-field("Icon", "Border color", "iconBorderColor", "#4FA4F2")
-
-field("Window", "Background image", "backgroundSource", "Asset ID, direct image URL, or local path")
-number("Window", "Image opacity", "backgroundTransparency", 0.05, true, true)
-cycle("Window", "Background fit", "backgroundFit", {"Crop", "Fit", "Stretch", "Tile"})
-field("Window", "Background tint", "backgroundTint", "#FFFFFF keeps the original colors")
-number("Window", "Panel transparency", "panelFade", 0.05, true)
-number("Window", "Window opacity", "windowTransparency", 0.05, true, true)
-number("Window", "Window size", "uiScale", 0.05, true)
-number("Window", "Corner radius", "cornerRadius", 2)
-field("Window", "Window title", "customTitle", "Arceus X")
-action("Window", "Window off-screen?", "Center window", function()
-    local r = state.refs
-    if r.main then set(r.main, "Position", UDim2.fromScale(0.5, 0.5)); apply() end
-end)
-action("Window", "Check the result", "Show Arceus", function()
-    if state.refs.main then state.refs.main.Visible = true; panel.Visible = false end
-end)
-
-field("Colors", "Accent color", "accentColor", "Native, or #4FA4F2 (blank for Native)")
-field("Colors", "Window and panel color", "windowColor", "Blank uses the native colors")
-field("Colors", "Text color", "textColor", "Blank uses the native colors")
-for _, preset in {{"Ocean", "#4FA4F2"}, {"Violet", "#AD8CFF"}, {"Rose", "#FF7AA5"}, {"Mint", "#66DDB0"}} do
-    action("Colors", preset[1] .. " accent", "Use", function() api.set("accentColor", preset[2]) end)
 end
-action("Colors", "Native accent", "Restore", function() api.set("accentColor", "") end)
 
-local pr, pl = row("Presets", "Preset name", 65)
-pl.Size = UDim2.new(1, -18, 0, 27)
+local function colorRow(page, text, key)
+    local r = row(page, text)
+    local b = button(r, "", function() openColor(key, text) end)
+    b.Name = key .. "Picker"
+    b.Size = UDim2.new(0.44, 0, 0, 21)
+    b.AnchorPoint = Vector2.new(1, 0.5)
+    b.Position = UDim2.new(1, 0, 0.5, 0)
+    local chip = make("Frame", {Name = "Swatch", BackgroundColor3 = C.accent, BorderSizePixel = 0,
+        Position = UDim2.fromOffset(4, 4), Size = UDim2.fromOffset(13, 13)}, b)
+    corner(chip, 3)
+    local value = label(b, "", 10)
+    value.Position = UDim2.fromOffset(22, 0)
+    value.Size = UDim2.new(1, -25, 1, 0)
+    draws[#draws + 1] = function()
+        value.Text = cfg[key] == "" and "Default" or cfg[key]
+        chip.BackgroundColor3 = hex(cfg[key]) or C.accent
+    end
+end
+
+imageMode("Icon", "iconMode")
+field("Icon", "Image ID, URL or file", "customIconSource", "Saved custom image")
+number("Icon", "Size", "iconPixels", 1)
+number("Icon", "Corners", "iconRadius", 1)
+cycle("Icon", "Image fit", "iconFit", {"Fit", "Crop", "Stretch"})
+number("Icon", "Padding", "iconPad", 0.01, true)
+number("Icon", "Opacity", "iconTransparency", 0.01, true, true)
+colorRow("Icon", "Image color", "iconTint")
+section("Icon", "Border")
+toggle("Icon", "Border", "iconBorder")
+colorRow("Icon", "Color", "iconBorderColor")
+number("Icon", "Width", "iconBorderWidth", 0.1)
+toggle("Icon", "Rainbow", "rgbIcon")
+number("Icon", "Speed", "rgbSpeed", 0.01)
+section("Icon", "Position")
+toggle("Icon", "Show icon", "iconVisible")
+toggle("Icon", "Save position", "saveIconPosition")
+action("Icon", "Position", "Center", function()
+    if state.refs.icon then set(state.refs.icon, "Position", UDim2.fromScale(0.5, 0.25)) end
+end)
+
+imageMode("Window", "windowMode")
+field("Window", "Background ID, URL or file", "backgroundSource", "Saved custom background")
+number("Window", "Image opacity", "backgroundTransparency", 0.01, true, true)
+cycle("Window", "Image fit", "backgroundFit", {"Crop", "Fit", "Stretch", "Tile"})
+colorRow("Window", "Image color", "backgroundTint")
+section("Window", "Window")
+number("Window", "Panel transparency", "panelFade", 0.01, true)
+number("Window", "Opacity", "windowTransparency", 0.01, true, true)
+number("Window", "Size", "uiScale", 0.01, true)
+number("Window", "Corners", "cornerRadius", 1)
+field("Window", "Title", "customTitle", "Arceus X")
+action("Window", "Position", "Center", function()
+    if state.refs.main then set(state.refs.main, "Position", UDim2.fromScale(0.5, 0.5)); apply() end
+end)
+
+colorRow("Colors", "Accent", "accentColor")
+colorRow("Colors", "Window", "windowColor")
+colorRow("Colors", "Text", "textColor")
+colorRow("Colors", "Background image", "backgroundTint")
+colorRow("Colors", "Icon image", "iconTint")
+colorRow("Colors", "Icon border", "iconBorderColor")
+
+local pr, pl = row("Profiles", "Name", 53)
+pl.Size = UDim2.new(1, -4, 0, 23)
 local nameBox = box(pr, "Default")
 nameBox.Name = "PresetName"
-nameBox.Position = UDim2.fromOffset(7, 29)
-nameBox.Size = UDim2.new(1, -14, 0, 28)
-action("Presets", "Browse saved presets", "Next preset", function()
+nameBox.Position = UDim2.fromOffset(1, 25)
+nameBox.Size = UDim2.new(1, -1, 0, 24)
+action("Profiles", "Saved profiles", "Browse", function()
     local list = api.listPresets()
-    if #list == 0 then status("No presets saved yet."); return end
+    if #list == 0 then status("No saved profiles"); return end
     local i = table.find(list, nameBox.Text) or 0
     nameBox.Text = list[i % #list + 1]
-    status("Selected: " .. nameBox.Text)
 end)
-action("Presets", "Save current appearance", "Save preset", function() api.savePreset(nameBox.Text) end)
-action("Presets", "Use saved appearance", "Load preset", function() api.loadPreset(nameBox.Text) end)
-action("Presets", "Remove saved preset", "Delete preset", function() api.deletePreset(nameBox.Text) end)
-toggle("Presets", "Floating Style shortcut", "shortcut")
-action("Presets", "Image link changed?", "Reload images", api.reloadImages)
-action("Presets", "Arceus UI reloaded?", "Reconnect", function() api.refresh() end)
-action("Presets", "Copy settings as JSON", "Copy", function()
-    if type(setclipboard) == "function" then setclipboard(Http:JSONEncode(cfg)); status("Settings copied.")
-    else status("Clipboard access is unavailable.", true) end
+action("Profiles", "Save current settings", "Save", function() api.savePreset(nameBox.Text) end)
+action("Profiles", "Load settings", "Load", function() api.loadPreset(nameBox.Text) end)
+action("Profiles", "Delete profile", "Delete", function() api.deletePreset(nameBox.Text) end)
+section("Profiles", "Other")
+action("Profiles", "Refresh images", "Reload", api.reloadImages)
+action("Profiles", "Find Arceus UI", "Reconnect", function() api.refresh() end)
+action("Profiles", "Copy settings", "Copy", function()
+    if type(setclipboard) == "function" then setclipboard(Http:JSONEncode(cfg)); status("Copied") end
 end)
-action("Presets", "Original appearance", "Reset all", api.reset)
-action("Presets", "Restore UI and stop", "Unload", function() task.defer(api.unload) end)
-local hint = label(pages.Presets, "Open this panel from Arceus Settings, the Style shortcut, or Right Shift.", 11)
-hint.Size = UDim2.new(1, -6, 0, 34)
-hint.TextColor3 = C.muted
-hint.LayoutOrder = 999
+action("Profiles", "Default settings", "Reset all", api.reset)
+action("Profiles", "Remove customization", "Unload", function() task.defer(api.unload) end)
+
+local picker = {h = 0, s = 1, v = 1, key = nil, token = 0, pending = false}
+local pop = make("Frame", {Name = "ColorPicker", BackgroundColor3 = C.bg, BorderSizePixel = 0,
+    Size = UDim2.fromOffset(300, 414), AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5), Visible = false, ZIndex = 20, Active = true}, screen)
+corner(pop, 6)
+make("UIStroke", {Color = Color3.fromRGB(82, 82, 88), Thickness = 1}, pop)
+local pickName = label(pop, "Color", 13)
+pickName.Font = Enum.Font.GothamMedium
+pickName.Position = UDim2.fromOffset(10, 0)
+pickName.Size = UDim2.new(1, -42, 0, 30)
+local body = make("ScrollingFrame", {Name = "Controls", BackgroundTransparency = 1, BorderSizePixel = 0,
+    Position = UDim2.fromOffset(10, 32), Size = UDim2.new(1, -20, 1, -70), ScrollBarThickness = 2,
+    CanvasSize = UDim2.fromOffset(0, 334), ScrollingDirection = Enum.ScrollingDirection.Y}, pop)
+local wheel = make("Frame", {Name = "Wheel", BackgroundTransparency = 1, BorderSizePixel = 0,
+    Position = UDim2.fromOffset(2, 1), Size = UDim2.fromOffset(136, 136)}, body)
+for i = 0, 127 do
+    local y = (i + 0.5) / 64 - 1
+    local edge = math.sqrt(math.max(0, 1 - y * y))
+    local points = {}
+    for j = 0, 14 do
+        local t = j / 14
+        local x = (t * 2 - 1) * edge
+        local h = (math.atan2(-y, x) / (math.pi * 2)) % 1
+        points[#points + 1] = ColorSequenceKeypoint.new(t, Color3.fromHSV(h, math.min(1, math.sqrt(x * x + y * y)), 1))
+    end
+    local line = make("Frame", {BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
+        Position = UDim2.fromScale((1 - edge) * 0.5, i / 128), Size = UDim2.fromScale(edge, 1 / 128)}, wheel)
+    make("UIGradient", {Color = ColorSequence.new(points)}, line)
+end
+local shade = make("Frame", {BackgroundColor3 = Color3.new(), BackgroundTransparency = 1,
+    BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 2}, wheel)
+make("UICorner", {CornerRadius = UDim.new(0.5, 0)}, shade)
+local cursor = make("Frame", {Name = "Cursor", BackgroundTransparency = 1, BorderSizePixel = 0,
+    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(1, 0.5), Size = UDim2.fromOffset(9, 9), ZIndex = 3}, wheel)
+make("UICorner", {CornerRadius = UDim.new(0.5, 0)}, cursor)
+make("UIStroke", {Color = Color3.new(1, 1, 1), Thickness = 2}, cursor)
+local hit = make("TextButton", {Name = "WheelInput", Text = "", BackgroundTransparency = 1,
+    BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 4}, wheel)
+local swatch = make("Frame", {Name = "Preview", BackgroundColor3 = C.accent, BorderSizePixel = 0,
+    Position = UDim2.fromOffset(154, 4), Size = UDim2.fromOffset(110, 40)}, body)
+corner(swatch, 4)
+local hexBox = box(body)
+hexBox.Name = "Hex"
+hexBox.Position = UDim2.fromOffset(154, 52)
+hexBox.Size = UDim2.fromOffset(110, 25)
+local changeColor, drawColor, endColor
+local defaults = button(body, "Default", function()
+    local key = picker.key
+    endColor()
+    if key then api.set(key, defs[key]) end
+end)
+defaults.Position = UDim2.fromOffset(154, 85)
+defaults.Size = UDim2.fromOffset(110, 24)
+local valLabel = label(body, "RGB / HSV", 10)
+valLabel.TextColor3 = C.muted
+valLabel.Position = UDim2.fromOffset(154, 114)
+valLabel.Size = UDim2.fromOffset(110, 20)
+
+local channels = {}
+for i, name in {"H", "S", "V", "R", "G", "B"} do
+    local y = 143 + (i - 1) * 31
+    local r = make("Frame", {BackgroundTransparency = 1, Size = UDim2.new(1, -5, 0, 30),
+        Position = UDim2.fromOffset(0, y)}, body)
+    local l = label(r, name, 10)
+    l.Size = UDim2.fromOffset(15, 15)
+    local val = box(r)
+    val.Name = name .. "Value"
+    val.Position = UDim2.new(1, -49, 0, 0)
+    val.Size = UDim2.fromOffset(45, 18)
+    val.TextXAlignment = Enum.TextXAlignment.Center
+    local drawRail, colorBar = rail(r, name .. "Slider", 9, function(t)
+        if name == "H" then picker.h = t == 1 and 0.999999 or t
+        elseif name == "S" then picker.s = t
+        elseif name == "V" then picker.v = t
+        else
+            local c = Color3.fromHSV(picker.h, picker.s, picker.v)
+            local rgb2 = {R = c.R, G = c.G, B = c.B}
+            rgb2[name] = t
+            picker.h, picker.s, picker.v = Color3.new(rgb2.R, rgb2.G, rgb2.B):ToHSV()
+        end
+        changeColor()
+    end)
+    colorBar.BackgroundColor3 = Color3.new(1, 1, 1)
+    colorBar.Fill.Visible = false
+    local grad = make("UIGradient", {}, colorBar)
+    r[name .. "Slider"].Position = UDim2.fromOffset(20, 10)
+    r[name .. "Slider"].Size = UDim2.new(1, -78, 0, 20)
+    connect(val.FocusLost, function()
+        local n = tonumber(val.Text)
+        if not n or n ~= n or math.abs(n) == math.huge then drawColor(); return end
+        local max = name == "H" and 360 or ((name == "S" or name == "V") and 100 or 255)
+        local t = math.clamp(n / max, 0, 1)
+        if name == "H" then picker.h = t % 1
+        elseif name == "S" then picker.s = t
+        elseif name == "V" then picker.v = t
+        else
+            local c = Color3.fromHSV(picker.h, picker.s, picker.v)
+            local rgb2 = {R = c.R, G = c.G, B = c.B}
+            rgb2[name] = t
+            picker.h, picker.s, picker.v = Color3.new(rgb2.R, rgb2.G, rgb2.B):ToHSV()
+        end
+        changeColor()
+    end)
+    channels[name] = {draw = drawRail, val = val, grad = grad}
+end
+
+local function flushColor()
+    if picker.key and state.alive then api.set(picker.key, "#" .. Color3.fromHSV(picker.h, picker.s, picker.v):ToHex():upper()) end
+end
+drawColor = function()
+    local c = Color3.fromHSV(picker.h, picker.s, picker.v)
+    swatch.BackgroundColor3 = c
+    shade.BackgroundTransparency = picker.v
+    local angle = picker.h * (math.pi * 2)
+    cursor.Position = UDim2.fromScale(0.5 + math.cos(angle) * picker.s * 0.5, 0.5 - math.sin(angle) * picker.s * 0.5)
+    if not hexBox:IsFocused() then hexBox.Text = "#" .. c:ToHex():upper() end
+    local values = {H = picker.h, S = picker.s, V = picker.v, R = c.R, G = c.G, B = c.B}
+    for name, ch in channels do
+        ch.draw(values[name], name == "R" and Color3.fromRGB(235, 85, 85)
+            or name == "G" and Color3.fromRGB(85, 210, 110) or name == "B" and Color3.fromRGB(85, 145, 235) or C.accent)
+        if name == "H" then
+            local points = {}
+            for i = 0, 6 do points[#points + 1] = ColorSequenceKeypoint.new(i / 6, Color3.fromHSV(i / 6, 1, 1)) end
+            ch.grad.Color = ColorSequence.new(points)
+        elseif name == "S" then ch.grad.Color = ColorSequence.new(Color3.fromHSV(picker.h, 0, picker.v), Color3.fromHSV(picker.h, 1, picker.v))
+        elseif name == "V" then ch.grad.Color = ColorSequence.new(Color3.new(), Color3.fromHSV(picker.h, picker.s, 1))
+        else
+            local a, b = {R = c.R, G = c.G, B = c.B}, {R = c.R, G = c.G, B = c.B}
+            a[name], b[name] = 0, 1
+            ch.grad.Color = ColorSequence.new(Color3.new(a.R, a.G, a.B), Color3.new(b.R, b.G, b.B))
+        end
+        if not ch.val:IsFocused() then
+            local max = name == "H" and 360 or ((name == "S" or name == "V") and 100 or 255)
+            ch.val.Text = tostring(math.floor(values[name] * max + 0.5))
+        end
+    end
+end
+changeColor = function()
+    drawColor()
+    if picker.pending then return end
+    picker.pending = true
+    local token = picker.token
+    task.delay(1 / 30, function()
+        if token ~= picker.token then return end
+        picker.pending = false
+        if state.alive then flushColor() end
+    end)
+end
+endColor = function()
+    stopDrag()
+    if picker.pending then flushColor() end
+    picker.token += 1
+    picker.pending = false
+    picker.key = nil
+    pop.Visible = false
+end
+closeColor = endColor
+bindDrag(hit, function(pos)
+    local d = Vector2.new(pos.X - hit.AbsolutePosition.X, pos.Y - hit.AbsolutePosition.Y) - hit.AbsoluteSize * 0.5
+    picker.h = (math.atan2(-d.Y, d.X) / (math.pi * 2)) % 1
+    picker.s = math.clamp(d.Magnitude / (hit.AbsoluteSize.X * 0.5), 0, 1)
+    changeColor()
+end, flushColor)
+connect(hexBox.FocusLost, function()
+    local c = hex(hexBox.Text)
+    if c then picker.h, picker.s, picker.v = c:ToHSV(); changeColor()
+    else drawColor() end
+end)
+local done = button(pop, "Done", function() flushColor(); endColor() end)
+done.Name = "Done"
+done.Size = UDim2.fromOffset(75, 24)
+done.AnchorPoint = Vector2.new(1, 1)
+done.Position = UDim2.new(1, -10, 1, -8)
+local cancel = button(pop, "Cancel", function()
+    local key, before = picker.key, picker.before
+    endColor()
+    if key then api.set(key, before) end
+end)
+cancel.Size = UDim2.fromOffset(75, 24)
+cancel.AnchorPoint = Vector2.new(1, 1)
+cancel.Position = UDim2.new(1, -91, 1, -8)
+local pickClose = button(pop, "X", function() flushColor(); endColor() end)
+pickClose.Size = UDim2.fromOffset(22, 21)
+pickClose.AnchorPoint = Vector2.new(1, 0)
+pickClose.Position = UDim2.new(1, -8, 0, 5)
+openColor = function(key, text)
+    endColor()
+    picker.key, picker.before = key, cfg[key]
+    local color = hex(cfg[key])
+    if not color then
+        if key == "windowColor" and state.refs.main then color = state.refs.main.BackgroundColor3
+        elseif key == "textColor" then color = C.text
+        else color = C.accent end
+    end
+    picker.h, picker.s, picker.v = color:ToHSV()
+    pickName.Text = text or "Color"
+    local area = screen.AbsoluteSize
+    pop.Size = UDim2.fromOffset(math.min(300, area.X - 16), math.min(414, area.Y - 16))
+    pop.Position = UDim2.fromScale(0.5, 0.5)
+    pop.Visible = true
+    drawColor()
+end
+function api.color(key)
+    if not colors[key] then return false, "Unknown color" end
+    local names = {accentColor = "Accent", windowColor = "Window", textColor = "Text",
+        backgroundTint = "Background image", iconTint = "Icon image", iconBorderColor = "Icon border"}
+    openColor(key, names[key])
+    return true
+end
 
 redraw = function()
     for _, draw in draws do draw() end
-    selectTab(active)
-    launch.Visible = cfg.shortcut or not cfg.iconVisible
+    for key, tab in tabs do
+        tab.Line.BackgroundColor3 = hex(cfg.accentColor) or C.accent
+        tab.Line.Visible = key == active
+        tab.TextColor3 = key == active and C.text or C.muted
+    end
 end
 
 local pending = false
@@ -1082,21 +1419,31 @@ attach = function()
         loaded = nil
         laterSave()
     end
+    local badge
+    for _, o in r.title.Parent:GetChildren() do
+        if o:IsA("TextLabel") and o.Text:lower() == "neo" then badge = o; break end
+    end
+    if badge then
+        set(badge, "Visible", false)
+        local gear = own(make("TextButton", {Name = "ACX_Open", Text = utf8.char(0x2699),
+            BackgroundTransparency = 1, BorderSizePixel = 0, TextColor3 = C.text,
+            Font = Enum.Font.SourceSansBold, TextScaled = true, Size = badge.Size,
+            LayoutOrder = badge.LayoutOrder, ZIndex = badge.ZIndex + 1}, r.title.Parent))
+        gear:SetAttribute("ACX_Owned", true)
+        make("UITextSizeConstraint", {MinTextSize = 10, MaxTextSize = 24}, gear)
+        connect(gear.Activated, api.open, true)
+    end
     local entry = own(make("Frame", {Name = "ACX_SettingsEntry", BackgroundColor3 = C.row,
-        BorderSizePixel = 0, Size = UDim2.new(0.986, 0, 0, 62), LayoutOrder = -100}, nil))
+        BorderSizePixel = 0, Size = UDim2.new(0.986, 0, 0, 36), LayoutOrder = -100}, nil))
     entry:SetAttribute("ACX_Owned", true)
     corner(entry)
-    local l = label(entry, "Appearance", 14)
-    l.Position = UDim2.fromOffset(10, 5)
-    l.Size = UDim2.new(1, -100, 0, 24)
-    local desc = label(entry, "Icon, window, images and presets", 11)
-    desc.Position = UDim2.fromOffset(10, 30)
-    desc.Size = UDim2.new(1, -100, 0, 24)
-    desc.TextColor3 = C.muted
+    local l = label(entry, "Customize", 12)
+    l.Position = UDim2.fromOffset(9, 0)
+    l.Size = UDim2.new(1, -94, 1, 0)
     local open = make("TextButton", {Name = "Open", BackgroundColor3 = C.accent, BorderSizePixel = 0,
-        Font = Enum.Font.GothamMedium, Text = "Customize", TextSize = 11, TextColor3 = C.text,
+        Font = Enum.Font.Gotham, Text = "Open", TextSize = 11, TextColor3 = C.text,
         AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
-        Size = UDim2.fromOffset(82, 30)}, entry)
+        Size = UDim2.fromOffset(64, 24)}, entry)
     corner(open)
     connect(open.Activated, api.open, true)
     entry.Parent = r.scroll
@@ -1119,7 +1466,7 @@ attach = function()
     end, true)
     connect(r.art:GetPropertyChangedSignal("Image"), function()
         local asset = state.assets.customIconSource
-        if asset and asset ~= "" and r.art.Image ~= asset then queueApply() end
+        if cfg.iconMode == "Custom" and asset and asset ~= "" and r.art.Image ~= asset then queueApply() end
     end, true)
     local posPending = false
     connect(r.icon:GetPropertyChangedSignal("Position"), function()
@@ -1157,7 +1504,7 @@ attach = function()
     end
     apply()
     redraw()
-    status("Connected. Changes save automatically.")
+    status("")
     return true
 end
 
@@ -1197,5 +1544,7 @@ redraw()
 fitPanel()
 task.defer(fitPanel)
 if not attach() then reconnect() end
-for k in sources do if cfg[k] ~= "" then source(k, cfg[k], false) end end
+for k in sources do
+    if cfg[k] ~= "" and cfg[k == "customIconSource" and "iconMode" or "windowMode"] == "Custom" then source(k, cfg[k], false) end
+end
 return api

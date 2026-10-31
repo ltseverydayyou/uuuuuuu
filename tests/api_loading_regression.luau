@@ -1,1 +1,161 @@
-bG9jYWwgZ29vZCA9ICd7IkNsYXNzZXMiOlt7Ik5hbWUiOiJJbnN0YW5jZSIsIlN1cGVyY2xhc3MiOiI8PDxST09UPj4+IiwiTWVtYmVycyI6W119XSwiRW51bXMiOlt7Ik5hbWUiOiJUZXN0IiwiSXRlbXMiOltdfV19Jw0KbG9jYWwgYm9tID0gIlwyMzlcMTg3XDE5MSINCmxvY2FsIGFwaVBhdGggPSAiRGV4UGx1c1BsdXMvcmJ4X2FwaS5kYXQiDQpsb2NhbCB2ZXJQYXRoID0gIkRleFBsdXNQbHVzL2RlcHNfdmVyc2lvbi5kYXQiDQpsb2NhbCBjb3VudCA9IDANCg0KbG9jYWwgZnVuY3Rpb24gbWFrZShjZmcpDQoJbG9jYWwgbm93LCBjYWxscywgd3JpdGVzLCBhbGVydHMsIHdhaXRzID0gMCwge30sIHt9LCB7fSwge30NCglsb2NhbCByb290ID0gY29yb3V0aW5lLnJ1bm5pbmcoKQ0KCWxvY2FsIGZ1bmN0aW9uIHJlc3VtZShjbykNCgkJbG9jYWwgb2ssIHNwYW4gPSBjb3JvdXRpbmUucmVzdW1lKGNvKQ0KCQlhc3NlcnQob2ssIHRvc3RyaW5nKHNwYW4pKQ0KCQl3YWl0c1tjb10gPSBjb3JvdXRpbmUuc3RhdHVzKGNvKSA9PSAic3VzcGVuZGVkIiBhbmQgbm93ICsgKHNwYW4gb3IgMCkgb3IgbmlsDQoJZW5kDQoJbG9jYWwgdGFzayA9IHt9DQoJdGFzay5zcGF3biA9IGZ1bmN0aW9uKGZuKQ0KCQlsb2NhbCBjbyA9IGNvcm91dGluZS5jcmVhdGUoZm4pDQoJCXJlc3VtZShjbykNCgkJcmV0dXJuIGNvDQoJZW5kDQoJdGFzay5jYW5jZWwgPSBmdW5jdGlvbihjbykNCgkJd2FpdHNbY29dID0gbmlsDQoJCWNvcm91dGluZS5jbG9zZShjbykNCgllbmQNCgl0YXNrLndhaXQgPSBmdW5jdGlvbihzcGFuKQ0KCQlpZiBjb3JvdXRpbmUucnVubmluZygpIH49IHJvb3QgdGhlbiByZXR1cm4gY29yb3V0aW5lLnlpZWxkKHNwYW4pIGVuZA0KCQlsb2NhbCB0YXJnZXQgPSBub3cgKyBzcGFuDQoJCXdoaWxlIHRydWUgZG8NCgkJCWxvY2FsIG5leHRDbywgZHVlDQoJCQlmb3IgY28sIGF0IGluIHdhaXRzIGRvDQoJCQkJaWYgYXQgPD0gdGFyZ2V0IGFuZCAobm90IGR1ZSBvciBhdCA8IGR1ZSkgdGhlbiBuZXh0Q28sIGR1ZSA9IGNvLCBhdCBlbmQNCgkJCWVuZA0KCQkJaWYgbm90IG5leHRDbyB0aGVuIGJyZWFrIGVuZA0KCQkJbm93ID0gZHVlDQoJCQl3YWl0c1tuZXh0Q29dID0gbmlsDQoJCQlyZXN1bWUobmV4dENvKQ0KCQllbmQNCgkJbm93ID0gdGFyZ2V0DQoJZW5kDQoJbG9jYWwgZmlsZXMgPSB7W2FwaVBhdGhdID0gY2ZnLmNhY2hlLCBbdmVyUGF0aF0gPSBjZmcubWV0YX0NCglsb2NhbCBjdHggPSBzZXRtZXRhdGFibGUoew0KCQlNYWluID0ge0VsZXZhdGVkID0gY2ZnLmVsZXYgfj0gZmFsc2UsIENsaWVudFZlcnNpb24gPSAiY2xpZW50IiwgUm9ibG94VmVyc2lvbiA9IGNmZy5ub1ZlciBhbmQgbmlsIG9yICJ2ZXJzaW9uLXRlc3QiLCBEZXBzVmVyc2lvbkRhdGEgPSBjZmcuZnJlc2ggYW5kIHsiY2xpZW50IiwgInZlcnNpb24tdGVzdCJ9IG9yIG5pbH0sDQoJCUxpYiA9IHtSZWFkRmlsZSA9IGZ1bmN0aW9uKHBhdGgpDQoJCQlpZiBjZmcucmVhZEVyciBhbmQgcGF0aCA9PSBhcGlQYXRoIHRoZW4gZXJyb3IoInJlYWQgZmFpbGVkIikgZW5kDQoJCQlyZXR1cm4gZmlsZXNbcGF0aF0NCgkJZW5kfSwNCgkJc2VydmljZSA9IHtIdHRwU2VydmljZSA9IHtKU09ORGVjb2RlID0gZnVuY3Rpb24oXywgYm9keSkNCgkJCWlmIGJvZHkgPT0gZ29vZCB0aGVuDQoJCQkJcmV0dXJuIHtDbGFzc2VzID0ge3tOYW1lID0gIkluc3RhbmNlIiwgU3VwZXJjbGFzcyA9ICI8PDxST09UPj4+IiwgTWVtYmVycyA9IHt9fX0sIEVudW1zID0ge3tOYW1lID0gIlRlc3QiLCBJdGVtcyA9IHt9fX19DQoJCQllbHNlaWYgYm9keSA9PSAne30nIHRoZW4gcmV0dXJuIHt9DQoJCQllbHNlaWYgYm9keSA9PSAneyJDbGFzc2VzIjpbXSwiRW51bXMiOltdfScgdGhlbiByZXR1cm4ge0NsYXNzZXMgPSB7fSwgRW51bXMgPSB7fX0gZW5kDQoJCQllcnJvcigiQ2FuJ3QgcGFyc2UgSlNPTiIpDQoJCWVuZH19LA0KCQlnYW1lID0ge30sDQoJCW9sZGdhbWUgPSB7SHR0cEdldCA9IGZ1bmN0aW9uKF8sIHVybCkNCgkJCWNhbGxzWyNjYWxscyArIDFdID0gdXJsDQoJCQlpZiB1cmw6ZmluZCgiRnVsbCUtQVBJJS1EdW1wIikgdGhlbiByZXR1cm4gZ29vZCBlbmQNCgkJCWlmIHVybDpmaW5kKCJjbGllbnRzZXR0aW5ncyIsIDEsIHRydWUpIHRoZW4NCgkJCQlpZiBjZmcudmVyRXJyIHRoZW4gZXJyb3IoInZlcnNpb24gdW5hdmFpbGFibGUiKSBlbmQNCgkJCQlyZXR1cm4gY2ZnLnZlckJvZHkgb3IgJ3siY2xpZW50VmVyc2lvblVwbG9hZCI6InZlcnNpb24tdGVzdCJ9Jw0KCQkJZW5kDQoJCQlpZiBjZmcuaGFuZyB0aGVuIHRhc2sud2FpdCgxMDAwKSBlbmQNCgkJCWlmIGNmZy5yZXBseSB0aGVuIHJldHVybiBjZmcucmVwbHkodXJsLCAjY2FsbHMpIGVuZA0KCQkJcmV0dXJuIGdvb2QNCgkJZW5kfSwNCgkJc2NyaXB0ID0ge0FQSSA9IHt9LCBGaW5kRmlyc3RDaGlsZCA9IGZ1bmN0aW9uKCkgcmV0dXJuIGNmZy5lbWJlZGRlZCBlbmR9LA0KCQlyZXF1aXJlID0gZnVuY3Rpb24oKSByZXR1cm4gY2ZnLmVtYmVkZGVkIGVuZCwNCgkJZW52ID0ge3dyaXRlZmlsZSA9IGZ1bmN0aW9uKHBhdGgsIGJvZHkpDQoJCQlpZiBjZmcud3JpdGVFcnIgYW5kIHBhdGggPT0gYXBpUGF0aCB0aGVuIGVycm9yKCJ3cml0ZSBmYWlsZWQiKSBlbmQNCgkJCWZpbGVzW3BhdGhdID0gYm9keQ0KCQkJd3JpdGVzWyN3cml0ZXMgKyAxXSA9IHBhdGgNCgkJZW5kfSwNCgkJdGFzayA9IHRhc2ssDQoJCW9zID0ge2Nsb2NrID0gZnVuY3Rpb24oKSByZXR1cm4gbm93IGVuZH0sDQoJCXZlcnNpb24gPSBmdW5jdGlvbigpIHJldHVybiAiY2xpZW50IiBlbmQsDQoJCXdhcm4gPSBmdW5jdGlvbihtc2cpIGFsZXJ0c1sjYWxlcnRzICsgMV0gPSBtc2cgZW5kLA0KCX0sIHtfX2luZGV4ID0gZ2V0ZmVudigpfSkNCglpZiBjZmcubm9WZXIgdGhlbiBjdHguTWFpbi5Sb2Jsb3hWZXJzaW9uID0gbmlsIGVuZA0KCWxvY2FsIG1haW4gPSBmYWN0b3J5KGN0eCkNCglyZXR1cm4gbWFpbiwge2NhbGxzID0gY2FsbHMsIHdyaXRlcyA9IHdyaXRlcywgZmlsZXMgPSBmaWxlcywgd2FpdHMgPSB3YWl0cywgYWxlcnRzID0gYWxlcnRzLCB0aW1lID0gZnVuY3Rpb24oKSByZXR1cm4gbm93IGVuZH0NCmVuZA0KDQpsb2NhbCBmdW5jdGlvbiBydW4obmFtZSwgY2ZnLCBjaGVjaykNCglsb2NhbCBtYWluLCBzdGF0ZSA9IG1ha2UoY2ZnKQ0KCWxvY2FsIGFwaSA9IG1haW4uRmV0Y2hBUEkoKQ0KCWFzc2VydChuZXh0KHN0YXRlLndhaXRzKSA9PSBuaWwsIG5hbWUuLiI6IHRhc2sgbGVmdCBydW5uaW5nIikNCgljaGVjayhtYWluLCBzdGF0ZSwgYXBpKQ0KCWNvdW50ICs9IDENCmVuZA0KDQpsb2NhbCBmdW5jdGlvbiB2YWxpZChtYWluLCBzdGF0ZSwgYXBpKQ0KCWFzc2VydChub3QgYXBpLlNraXBwZWQgYW5kIGFwaS5DbGFzc2VzLkluc3RhbmNlIGFuZCBhcGkuRW51bXMuVGVzdCkNCglhc3NlcnQobWFpbi5SYXdBUEkgPT0gZ29vZCkNCglhc3NlcnQoI2FwaS5HZXRNZW1iZXIoIkluc3RhbmNlIiwgIlByb3BlcnRpZXMiKSA9PSAwKQ0KZW5kDQoNCnJ1bigidmFsaWQgY2FjaGUiLCB7ZnJlc2ggPSB0cnVlLCBjYWNoZSA9IGdvb2R9LCBmdW5jdGlvbihtYWluLCBzdGF0ZSwgYXBpKQ0KCXZhbGlkKG1haW4sIHN0YXRlLCBhcGkpDQoJYXNzZXJ0KCNzdGF0ZS5jYWxscyA9PSAxIGFuZCBzdGF0ZS5jYWxsc1sxXTpmaW5kKCJGdWxsJS1BUEklLUR1bXAiKSkNCmVuZCkNCg0KZm9yIF8sIGJvZHkgaW4geyIiLCAiICIsICI8aHRtbD5Gb3JiaWRkZW48L2h0bWw+IiwgIjw/eG1sIHZlcnNpb249JzEuMCc/PjxFcnJvci8+IiwgInsiLCAne30nLCAneyJDbGFzc2VzIjpbXSwiRW51bXMiOltdfSd9IGRvDQoJcnVuKCJpbnZhbGlkIGNhY2hlOiAiLi5ib2R5LCB7ZnJlc2ggPSB0cnVlLCBjYWNoZSA9IGJvZHl9LCBmdW5jdGlvbihtYWluLCBzdGF0ZSwgYXBpKQ0KCQl2YWxpZChtYWluLCBzdGF0ZSwgYXBpKQ0KCQlhc3NlcnQobWFpbi5EZXBzVmVyc2lvbkRhdGFbMV0gPT0gIiIpDQoJCWFzc2VydChzdGF0ZS5jYWxsc1sxXTpmaW5kKCJodHRwczovL3NldHVwLnJieGNkbi5jb20vIiwgMSwgdHJ1ZSkgPT0gMSkNCgkJbWFpbi5TYXZlRGVwcygpDQoJCWFzc2VydChzdGF0ZS5maWxlc1thcGlQYXRoXSA9PSBnb29kIGFuZCBzdGF0ZS53cml0ZXNbI3N0YXRlLndyaXRlc10gPT0gdmVyUGF0aCkNCgllbmQpDQplbmQNCg0KcnVuKCJjYWNoZSByZWFkIGZhaWx1cmUiLCB7ZnJlc2ggPSB0cnVlLCByZWFkRXJyID0gdHJ1ZX0sIHZhbGlkKQ0KcnVuKCJCT00gY2FjaGUiLCB7ZnJlc2ggPSB0cnVlLCBjYWNoZSA9IGJvbS4uZ29vZH0sIHZhbGlkKQ0KcnVuKCJIVFRQUyBmYWxsYmFjayIsIHtyZXBseSA9IGZ1bmN0aW9uKF8sIGkpIHJldHVybiBpID09IDEgYW5kICI8aHRtbD5VbmF2YWlsYWJsZTwvaHRtbD4iIG9yIGdvb2QgZW5kfSwgZnVuY3Rpb24obWFpbiwgc3RhdGUsIGFwaSkNCgl2YWxpZChtYWluLCBzdGF0ZSwgYXBpKQ0KCWFzc2VydChzdGF0ZS5jYWxsc1syXTpmaW5kKCJodHRwczovL3NldHVwLnJvYmxveC5jb20vIiwgMSwgdHJ1ZSkgPT0gMSkNCmVuZCkNCnJ1bigidHJhY2tlciBmYWxsYmFjayIsIHtyZXBseSA9IGZ1bmN0aW9uKHVybCkgcmV0dXJuIHVybDpmaW5kKCJyYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tIiwgMSwgdHJ1ZSkgYW5kIGdvb2Qgb3IgInsiIGVuZH0sIGZ1bmN0aW9uKG1haW4sIHN0YXRlLCBhcGkpDQoJdmFsaWQobWFpbiwgc3RhdGUsIGFwaSkNCglhc3NlcnQoc3RhdGUuY2FsbHNbM106ZmluZCgiQVBJJS1EdW1wLmpzb24kIikpDQplbmQpDQpydW4oIm1pc3NpbmcgdmVyc2lvbiIsIHtub1ZlciA9IHRydWV9LCBmdW5jdGlvbihtYWluLCBzdGF0ZSwgYXBpKQ0KCXZhbGlkKG1haW4sIHN0YXRlLCBhcGkpDQoJYXNzZXJ0KHN0YXRlLmNhbGxzWzFdOmZpbmQoInJhdy5naXRodWJ1c2VyY29udGVudC5jb20iLCAxLCB0cnVlKSkNCgltYWluLlNhdmVEZXBzKCkNCglhc3NlcnQoc3RhdGUuZmlsZXNbdmVyUGF0aF0gPT0gImNsaWVudFxuIikNCmVuZCkNCnJ1bigiYWxsIG1hbGZvcm1lZCIsIHtyZXBseSA9IGZ1bmN0aW9uKCkgcmV0dXJuICJ7IiBlbmR9LCBmdW5jdGlvbihtYWluLCBzdGF0ZSwgYXBpKQ0KCWFzc2VydChhcGkuU2tpcHBlZCBhbmQgbWFpbi5SYXdBUEkgPT0gbmlsIGFuZCAjc3RhdGUuY2FsbHMgPT0gMykNCglhc3NlcnQodHlwZShhcGkuSGlkZGVuUHJvcGVydGllcykgPT0gInRhYmxlIiBhbmQgI2FwaS5HZXRNZW1iZXIoKSA9PSAwKQ0KCW1haW4uU2F2ZURlcHMoKQ0KCWFzc2VydCgjc3RhdGUud3JpdGVzID09IDApDQplbmQpDQpydW4oImFsbCBIVFRQIGVycm9ycyIsIHtyZXBseSA9IGZ1bmN0aW9uKCkgZXJyb3IoIkhUVFAgNDAzIikgZW5kfSwgZnVuY3Rpb24obWFpbiwgc3RhdGUsIGFwaSkNCglhc3NlcnQoYXBpLlNraXBwZWQgYW5kIG1haW4uUmF3QVBJID09IG5pbCBhbmQgI3N0YXRlLmNhbGxzID09IDMpDQplbmQpDQpydW4oImFsbCB0aW1lb3V0cyIsIHtoYW5nID0gdHJ1ZX0sIGZ1bmN0aW9uKG1haW4sIHN0YXRlLCBhcGkpDQoJYXNzZXJ0KGFwaS5Ta2lwcGVkIGFuZCBtYWluLlJhd0FQSSA9PSBuaWwgYW5kIHN0YXRlLnRpbWUoKSA9PSAzMCkNCmVuZCkNCnJ1bigiZmFpbGVkIGNhY2hlIHdyaXRlIiwge3dyaXRlRXJyID0gdHJ1ZX0sIGZ1bmN0aW9uKG1haW4sIHN0YXRlLCBhcGkpDQoJdmFsaWQobWFpbiwgc3RhdGUsIGFwaSkNCgltYWluLlNhdmVEZXBzKCkNCglhc3NlcnQoc3RhdGUuZmlsZXNbdmVyUGF0aF0gPT0gbmlsKQ0KZW5kKQ0KcnVuKCJ2YWxpZCBlbWJlZGRlZCBBUEkiLCB7ZWxldiA9IGZhbHNlLCBlbWJlZGRlZCA9IGdvb2R9LCB2YWxpZCkNCnJ1bigiaW52YWxpZCBlbWJlZGRlZCBBUEkiLCB7ZWxldiA9IGZhbHNlLCBlbWJlZGRlZCA9ICJ7In0sIGZ1bmN0aW9uKG1haW4sIHN0YXRlLCBhcGkpDQoJYXNzZXJ0KGFwaS5Ta2lwcGVkIGFuZCAjc3RhdGUuY2FsbHMgPT0gMCBhbmQgbWFpbi5SYXdBUEkgPT0gbmlsKQ0KZW5kKQ0KcnVuKCJtaXNzaW5nIGVtYmVkZGVkIEFQSSIsIHtlbGV2ID0gZmFsc2V9LCBmdW5jdGlvbihtYWluLCBzdGF0ZSwgYXBpKQ0KCWFzc2VydChhcGkuU2tpcHBlZCBhbmQgI3N0YXRlLmNhbGxzID09IDApDQplbmQpDQoNCmZvciBfLCBjZmcgaW4ge3ttZXRhID0gImNsaWVudFxyXG52ZXJzaW9uLWNhY2hlZFxyXG4iLCBleHBlY3RlZCA9ICJ2ZXJzaW9uLWNhY2hlZCJ9LCB7bWV0YSA9ICJjbGllbnRcbmludmFsaWQiLCBleHBlY3RlZCA9ICJ2ZXJzaW9uLXRlc3QifSwge3ZlckVyciA9IHRydWV9LCB7dmVyQm9keSA9ICI8aHRtbD5CYWQgZ2F0ZXdheTwvaHRtbD4ifX0gZG8NCglsb2NhbCBtYWluLCBzdGF0ZSA9IG1ha2UoY2ZnKQ0KCW1haW4uUm9ibG94VmVyc2lvbiA9IG5pbA0KCW1haW4uQ2hlY2tWZXJzaW9uKCkNCglhc3NlcnQobWFpbi5Sb2Jsb3hWZXJzaW9uID09IGNmZy5leHBlY3RlZCwgInZlcnNpb24gcmVjb3ZlcnkgZmFpbGVkIikNCgljb3VudCArPSAxDQplbmQNCg0KcHJpbnQoIlBBU1M6ICIuLmNvdW50Li4iIEFQSSBsb2FkaW5nIHJlZ3Jlc3Npb24gY2FzZXMiKQ0K
+local good = '{"Classes":[{"Name":"Instance","Superclass":"<<<ROOT>>>","Members":[]}],"Enums":[{"Name":"Test","Items":[]}]}'
+local bom = "\239\187\191"
+local apiPath = "DexPlusPlus/rbx_api.dat"
+local verPath = "DexPlusPlus/deps_version.dat"
+local count = 0
+
+local function make(cfg)
+	local now, calls, writes, alerts, waits = 0, {}, {}, {}, {}
+	local root = coroutine.running()
+	local function resume(co)
+		local ok, span = coroutine.resume(co)
+		assert(ok, tostring(span))
+		waits[co] = coroutine.status(co) == "suspended" and now + (span or 0) or nil
+	end
+	local task = {}
+	task.spawn = function(fn)
+		local co = coroutine.create(fn)
+		resume(co)
+		return co
+	end
+	task.cancel = function(co)
+		waits[co] = nil
+		coroutine.close(co)
+	end
+	task.wait = function(span)
+		if coroutine.running() ~= root then return coroutine.yield(span) end
+		local target = now + span
+		while true do
+			local nextCo, due
+			for co, at in waits do
+				if at <= target and (not due or at < due) then nextCo, due = co, at end
+			end
+			if not nextCo then break end
+			now = due
+			waits[nextCo] = nil
+			resume(nextCo)
+		end
+		now = target
+	end
+	local files = {[apiPath] = cfg.cache, [verPath] = cfg.meta}
+	local ctx = setmetatable({
+		Main = {Elevated = cfg.elev ~= false, ClientVersion = "client", RobloxVersion = cfg.noVer and nil or "version-test", DepsVersionData = cfg.fresh and {"client", "version-test"} or nil},
+		Lib = {ReadFile = function(path)
+			if cfg.readErr and path == apiPath then error("read failed") end
+			return files[path]
+		end},
+		service = {HttpService = {JSONDecode = function(_, body)
+			if body == good then
+				return {Classes = {{Name = "Instance", Superclass = "<<<ROOT>>>", Members = {}}}, Enums = {{Name = "Test", Items = {}}}}
+			elseif body == '{}' then return {}
+			elseif body == '{"Classes":[],"Enums":[]}' then return {Classes = {}, Enums = {}} end
+			error("Can't parse JSON")
+		end}},
+		game = {},
+		oldgame = {HttpGet = function(_, url)
+			calls[#calls + 1] = url
+			if url:find("Full%-API%-Dump") then return good end
+			if url:find("clientsettings", 1, true) then
+				if cfg.verErr then error("version unavailable") end
+				return cfg.verBody or '{"clientVersionUpload":"version-test"}'
+			end
+			if cfg.hang then task.wait(1000) end
+			if cfg.reply then return cfg.reply(url, #calls) end
+			return good
+		end},
+		script = {API = {}, FindFirstChild = function() return cfg.embedded end},
+		require = function() return cfg.embedded end,
+		env = {writefile = function(path, body)
+			if cfg.writeErr and path == apiPath then error("write failed") end
+			files[path] = body
+			writes[#writes + 1] = path
+		end},
+		task = task,
+		os = {clock = function() return now end},
+		version = function() return "client" end,
+		warn = function(msg) alerts[#alerts + 1] = msg end,
+	}, {__index = getfenv()})
+	if cfg.noVer then ctx.Main.RobloxVersion = nil end
+	local main = factory(ctx)
+	return main, {calls = calls, writes = writes, files = files, waits = waits, alerts = alerts, time = function() return now end}
+end
+
+local function run(name, cfg, check)
+	local main, state = make(cfg)
+	local api = main.FetchAPI()
+	assert(next(state.waits) == nil, name..": task left running")
+	check(main, state, api)
+	count += 1
+end
+
+local function valid(main, state, api)
+	assert(not api.Skipped and api.Classes.Instance and api.Enums.Test)
+	assert(main.RawAPI == good)
+	assert(#api.GetMember("Instance", "Properties") == 0)
+end
+
+run("valid cache", {fresh = true, cache = good}, function(main, state, api)
+	valid(main, state, api)
+	assert(#state.calls == 1 and state.calls[1]:find("Full%-API%-Dump"))
+end)
+
+for _, body in {"", " ", "<html>Forbidden</html>", "<?xml version='1.0'?><Error/>", "{", '{}', '{"Classes":[],"Enums":[]}'} do
+	run("invalid cache: "..body, {fresh = true, cache = body}, function(main, state, api)
+		valid(main, state, api)
+		assert(main.DepsVersionData[1] == "")
+		assert(state.calls[1]:find("https://setup.rbxcdn.com/", 1, true) == 1)
+		main.SaveDeps()
+		assert(state.files[apiPath] == good and state.writes[#state.writes] == verPath)
+	end)
+end
+
+run("cache read failure", {fresh = true, readErr = true}, valid)
+run("BOM cache", {fresh = true, cache = bom..good}, valid)
+run("HTTPS fallback", {reply = function(_, i) return i == 1 and "<html>Unavailable</html>" or good end}, function(main, state, api)
+	valid(main, state, api)
+	assert(state.calls[2]:find("https://setup.roblox.com/", 1, true) == 1)
+end)
+run("tracker fallback", {reply = function(url) return url:find("raw.githubusercontent.com", 1, true) and good or "{" end}, function(main, state, api)
+	valid(main, state, api)
+	assert(state.calls[3]:find("API%-Dump.json$"))
+end)
+run("missing version", {noVer = true}, function(main, state, api)
+	valid(main, state, api)
+	assert(state.calls[1]:find("raw.githubusercontent.com", 1, true))
+	main.SaveDeps()
+	assert(state.files[verPath] == "client\n")
+end)
+run("all malformed", {reply = function() return "{" end}, function(main, state, api)
+	assert(api.Skipped and main.RawAPI == nil and #state.calls == 3)
+	assert(type(api.HiddenProperties) == "table" and #api.GetMember() == 0)
+	main.SaveDeps()
+	assert(#state.writes == 0)
+end)
+run("all HTTP errors", {reply = function() error("HTTP 403") end}, function(main, state, api)
+	assert(api.Skipped and main.RawAPI == nil and #state.calls == 3)
+end)
+run("all timeouts", {hang = true}, function(main, state, api)
+	assert(api.Skipped and main.RawAPI == nil and state.time() == 30)
+end)
+run("failed cache write", {writeErr = true}, function(main, state, api)
+	valid(main, state, api)
+	main.SaveDeps()
+	assert(state.files[verPath] == nil)
+end)
+run("valid embedded API", {elev = false, embedded = good}, valid)
+run("invalid embedded API", {elev = false, embedded = "{"}, function(main, state, api)
+	assert(api.Skipped and #state.calls == 0 and main.RawAPI == nil)
+end)
+run("missing embedded API", {elev = false}, function(main, state, api)
+	assert(api.Skipped and #state.calls == 0)
+end)
+
+for _, cfg in {{meta = "client\r\nversion-cached\r\n", expected = "version-cached"}, {meta = "client\ninvalid", expected = "version-test"}, {verErr = true}, {verBody = "<html>Bad gateway</html>"}} do
+	local main, state = make(cfg)
+	main.RobloxVersion = nil
+	main.CheckVersion()
+	assert(main.RobloxVersion == cfg.expected, "version recovery failed")
+	count += 1
+end
+
+print("PASS: "..count.." API loading regression cases")

@@ -1,1 +1,35 @@
-aW1wb3J0IGFyZ3BhcnNlCmltcG9ydCBzdWJwcm9jZXNzCmltcG9ydCB0ZW1wZmlsZQpmcm9tIHBhdGhsaWIgaW1wb3J0IFBhdGgKClJPT1QgPSBQYXRoKF9fZmlsZV9fKS5yZXNvbHZlKCkucGFyZW50c1sxXQoKCmRlZiBzZWN0aW9uKHRleHQsIGZpcnN0LCBsYXN0KToKICAgIHN0YXJ0ID0gdGV4dC5pbmRleChmaXJzdCkKICAgIHJldHVybiB0ZXh0W3N0YXJ0OnRleHQuaW5kZXgobGFzdCwgc3RhcnQpXQoKCmRlZiBtYWluKCk6CiAgICBwYXJzZXIgPSBhcmdwYXJzZS5Bcmd1bWVudFBhcnNlcigpCiAgICBwYXJzZXIuYWRkX2FyZ3VtZW50KCItLWx1YXUiLCBkZWZhdWx0PSJsdWF1IikKICAgIGFyZ3MgPSBwYXJzZXIucGFyc2VfYXJncygpCiAgICB0ZXh0ID0gKFJPT1QgLyAiRGV4UGx1c0JhY2t1cC5sdWF1IikucmVhZF90ZXh0KGVuY29kaW5nPSJ1dGYtOCIpCiAgICBmZXRjaCA9IHNlY3Rpb24odGV4dCwgIlx0TWFpbi5GZXRjaEFQSSA9IGZ1bmN0aW9uIiwgIlx0TWFpbi5GZXRjaFJNRCA9IGZ1bmN0aW9uIikKICAgIGxvY2FsID0gc2VjdGlvbih0ZXh0LCAiXHRNYWluLkxvY2FsRGVwc1VwVG9EYXRlID0gZnVuY3Rpb24iLCAiXHRNYWluLkluaXQgPSBmdW5jdGlvbiIpCiAgICB2ZXIgPSBzZWN0aW9uKHRleHQsICdcdFx0aWYgTWFpbi5FbGV2YXRlZCB0aGVuXG5cdFx0XHRsb2NhbCBmaWxlVmVyJywgJ1x0XHQtLSBGZXRjaCBleHRlcm5hbCBkZXBzJykKICAgIHNhdmUgPSBzZWN0aW9uKHRleHQsICdcdFx0aWYgTWFpbi5FbGV2YXRlZCBhbmQgZW52LndyaXRlZmlsZSBhbmQgbm90IE1haW4uTG9jYWxEZXBzVXBUb0RhdGUoKSB0aGVuJywgJ1x0XHQtLSBMb2FkIG90aGVyIG1vZHVsZXMnKQogICAgY29kZSA9ICJyZXR1cm4gZnVuY3Rpb24oY3R4KVxuc2V0ZmVudigxLCBjdHgpXG4iICsgbG9jYWwgKyBmZXRjaAogICAgY29kZSArPSAiTWFpbi5DaGVja1ZlcnNpb24gPSBmdW5jdGlvbigpXG4iICsgdmVyICsgImVuZFxuIgogICAgY29kZSArPSAiTWFpbi5TYXZlRGVwcyA9IGZ1bmN0aW9uKClcbiIgKyBzYXZlICsgImVuZFxucmV0dXJuIE1haW5cbmVuZFxuIgogICAgd2l0aCB0ZW1wZmlsZS5UZW1wb3JhcnlEaXJlY3RvcnkocHJlZml4PSJkZXgtYXBpLSIpIGFzIHRlbXA6CiAgICAgICAgYmFzZSA9IFBhdGgodGVtcCkKICAgICAgICAoYmFzZSAvICJydW50aW1lLmx1YXUiKS53cml0ZV90ZXh0KGNvZGUsIGVuY29kaW5nPSJ1dGYtOCIpCiAgICAgICAgdGVzdCA9ICdsb2NhbCBmYWN0b3J5ID0gcmVxdWlyZSgiLi9ydW50aW1lIilcbicgKyAoUk9PVCAvICJ0ZXN0cy9hcGlfbG9hZGluZ19yZWdyZXNzaW9uLmx1YXUiKS5yZWFkX3RleHQoZW5jb2Rpbmc9InV0Zi04IikKICAgICAgICAoYmFzZSAvICJ0ZXN0Lmx1YXUiKS53cml0ZV90ZXh0KHRlc3QsIGVuY29kaW5nPSJ1dGYtOCIpCiAgICAgICAgc3VicHJvY2Vzcy5ydW4oW2FyZ3MubHVhdSwgc3RyKGJhc2UgLyAidGVzdC5sdWF1IildLCBjaGVjaz1UcnVlKQoKCmlmIF9fbmFtZV9fID09ICJfX21haW5fXyI6CiAgICBtYWluKCkK
+import argparse
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def section(text, first, last):
+    start = text.index(first)
+    return text[start:text.index(last, start)]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--luau", default="luau")
+    args = parser.parse_args()
+    text = (ROOT / "DexPlusBackup.luau").read_text(encoding="utf-8")
+    fetch = section(text, "\tMain.FetchAPI = function", "\tMain.FetchRMD = function")
+    local = section(text, "\tMain.LocalDepsUpToDate = function", "\tMain.Init = function")
+    ver = section(text, '\t\tif Main.Elevated then\n\t\t\tlocal fileVer', '\t\t-- Fetch external deps')
+    save = section(text, '\t\tif Main.Elevated and env.writefile and not Main.LocalDepsUpToDate() then', '\t\t-- Load other modules')
+    code = "return function(ctx)\nsetfenv(1, ctx)\n" + local + fetch
+    code += "Main.CheckVersion = function()\n" + ver + "end\n"
+    code += "Main.SaveDeps = function()\n" + save + "end\nreturn Main\nend\n"
+    with tempfile.TemporaryDirectory(prefix="dex-api-") as temp:
+        base = Path(temp)
+        (base / "runtime.luau").write_text(code, encoding="utf-8")
+        test = 'local factory = require("./runtime")\n' + (ROOT / "tests/api_loading_regression.luau").read_text(encoding="utf-8")
+        (base / "test.luau").write_text(test, encoding="utf-8")
+        subprocess.run([args.luau, str(base / "test.luau")], check=True)
+
+
+if __name__ == "__main__":
+    main()

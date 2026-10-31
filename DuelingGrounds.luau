@@ -161,7 +161,11 @@ function App:boot()
     UI.lib.NotifyOnError = true
     UI.lib:OnUnload(function() self:cleanup() end)
     self:makeUI()
-    self:startMusic()
+    local music = pcall(self.startMusic, self)
+    if not music then
+        pcall(self.stopMusic, self)
+        self:note("Music overrides are unavailable in this area.")
+    end
     self:bind()
     self:scan()
     self:link(Tags:GetInstanceAddedSignal("CustomCharacter"), function(model) self:add(model) end)
@@ -441,9 +445,13 @@ function App:musicSource(key, original)
     if value == "Muted" and original then
         if not audio.muted[original] then
             local source = original:Clone()
-            source.Volume = 0
+            if source:IsA("Sound") or source:IsA("AudioPlayer") or source:IsA("AudioFader") then
+                source.Volume = 0
+            end
             for _, child in source:GetDescendants() do
-                if child:IsA("Sound") then child.Volume = 0 end
+                if child:IsA("Sound") or child:IsA("AudioPlayer") or child:IsA("AudioFader") then
+                    child.Volume = 0
+                end
             end
             audio.muted[original] = source
         end
@@ -490,9 +498,19 @@ end
 function App:refreshLobbyMusic()
     local audio = S.music
     local current = audio.current
-    if not current or current.kind ~= "Lobby" or not current.track or not current.track.Parent then return end
+    if not current or current.kind ~= "Lobby" or typeof(current.track) ~= "Instance"
+        or not current.track.Parent or audio.controller.CurrentMusic ~= current.track then return end
+    local track = current.track
+    if track:IsA("AudioFader") then
+        local layer = track:GetAttribute("DefaultLayer")
+        local clock = type(layer) == "string" and track:FindFirstChild(layer)
+        if not clock or not clock:IsA("AudioPlayer") then
+            clock = track:FindFirstChildWhichIsA("AudioPlayer")
+        end
+        track = clock
+    end
     local options = table.clone(current.options or {})
-    options.StartTime = current.track.TimePosition
+    options.StartTime = track and (track:IsA("Sound") or track:IsA("AudioPlayer")) and track.TimePosition or 0
     return self:call(audio.controller.PlayMusic, audio.controller, audio.controller.LobbyMusic, options)
 end
 
@@ -533,8 +551,12 @@ function App:startMusic()
     audio.lobby, audio.appliedLobby = controller.LobbyMusic, controller.LobbyMusic
     local current = controller.CurrentMusic
     local group = game:GetService("SoundService"):FindFirstChild("LobbyMusic")
-    if current and current.SoundGroup == group then
-        audio.current = { kind = "Lobby", track = current, options = { SoundGroup = group, FadeOutTime = 1 } }
+    if typeof(current) == "Instance" and group and (current:IsA("Sound") and current.SoundGroup == group
+        or current:IsA("AudioFader") and current:GetAttribute("LayeredMusic") == true
+            and audio.lobby and current.Name == audio.lobby.Name) then
+        audio.current = { kind = "Lobby", track = current, options = {
+            SoundGroup = group, FadeOutTime = 1, FadeInTime = audio.lobby and audio.lobby:GetAttribute("FadeInTime"),
+        } }
     end
     audio.playWrapper = function(manager, source, options, ...)
         local kind = "Other"

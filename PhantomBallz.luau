@@ -529,11 +529,21 @@ do
 end
 
 local br
+local isClash
 do
 	local bf = TSFolder and TSFolder:FindFirstChild("BallReplicator")
 	local mod = bf and safeReq(bf:FindFirstChild("BallReplicator"))
 	if mod and mod.BallReplicator then
 		br = mod.BallReplicator
+	end
+	local folder = TSFolder and TSFolder:FindFirstChild("Gameplay")
+	local gm = folder and safeReq(folder:FindFirstChild("GameBall"))
+	local obj = gm and gm.GameBall
+	if obj and type(obj.IsInClash) == "function" then
+		isClash = function()
+			local ok, result = pcall(obj.IsInClash, obj, lp)
+			return ok and result == true
+		end
 	end
 end
 
@@ -764,7 +774,7 @@ local function bind(ch)
 	end
 
 	local myId = bindId
-	local hrp = ch:FindFirstChild("HumanoidRootPart") or ch:WaitForChild("HumanoidRootPart", 9e9)
+	local hrp = ch:FindFirstChild("HumanoidRootPart") or ch:WaitForChild("HumanoidRootPart", 10)
 	if myId ~= bindId or not (hrp and hrp.Parent) then
 		return
 	end
@@ -780,10 +790,13 @@ local function bind(ch)
 	local lastTargeted = false
 	local ping = 0
 	local pingAt = 0
+	local lastHit = 0
+	local clashAt = 0
+	local clash = false
 
 	local ball
 	local ballAt = 0
-	local ballCd = 0.03
+	local ballCd = 0.12
 
 	local sig = stepSig()
 	if not sig then
@@ -853,9 +866,21 @@ local function bind(ch)
 		local hrpPos = hrp.Position
 		local off = hrpPos - bp
 		local distance = off.Magnitude
-		local speed = vel.Magnitude
+		local sd = br and br.syncData
+		local syncSpeed = sd and sd.Speed
+		local speed = math.max(vel.Magnitude, type(syncSpeed) == "number" and syncSpeed or 0)
+		if vel.Magnitude < speed * 0.15 and br and type(br.baseSnap) == "table" then
+			local dir = br.baseSnap.direction
+			if typeof(dir) == "Vector3" and dir.Magnitude > 0.1 then
+				vel = dir.Unit * speed
+			end
+		end
 		local targeted = tgtOn()
-		local approaching = distance > 0 and vel:Dot(off) > 0
+		local approaching = distance > 0.1 and vel:Dot(off.Unit) > 2
+		if now - clashAt > 0.12 then
+			clashAt = now
+			clash = isClash and isClash() or false
+		end
 
 		if not targeted then
 			armed = true
@@ -864,9 +889,9 @@ local function bind(ch)
 		end
 		lastTargeted = targeted
 
-		local leadTime = math.clamp(0.20 + ping * 0.5, 0.24, 0.42)
-		leadTime = math.floor(leadTime * 100 + 0.5) / 100
-		local parryRadius = math.clamp(speed * leadTime + 9.25, 12, 240)
+		local display = br and type(br.displayDelay) == "number" and br.displayDelay or 0
+		local lead = math.clamp(0.10 + ping * 1.5 + display * 0.3 + (cfg.fast and 0.06 or 0), 0.115, 0.40)
+		local parryRadius = math.clamp(speed * lead + 8.5, 11, 220)
 
 		ring.Size = Vector3.new(parryRadius * 2, parryRadius * 2, parryRadius * 2)
 		ring.CFrame = CFrame.new(hrpPos)
@@ -883,10 +908,23 @@ local function bind(ch)
 			ring.Color = yellow
 		end
 
-		if armed and targeted and approaching and speed > 5 and distance <= parryRadius then
-			armed = false
-			flashT = now
-			task.defer(sendParry)
+		if targeted and approaching and speed > 5 and distance <= parryRadius then
+			if cfg.auto and armed and now - lastHit > 0.095 then
+				armed = false
+				lastHit = now
+				flashT = now
+				sendParry()
+			elseif cfg.auto and cfg.clash and clash and now - lastHit > 0.12 then
+				lastHit = now
+				flashT = now
+				sendParry()
+			elseif cfg.auto and not armed and distance < parryRadius * 0.65 and now - lastHit > 0.22 then
+				lastHit = now
+				flashT = now
+				sendParry()
+			end
+		elseif not approaching and now - lastHit > 0.08 then
+			armed = true
 		end
 	end)
 

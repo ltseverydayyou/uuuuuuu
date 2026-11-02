@@ -323,11 +323,11 @@ do
 	local main = lob and lob:FindFirstChild("Main")
 
 	if mus and gam and main then
+		local saved = {}
 		for _, v in gam:GetChildren() do
 			if v:IsA("Sound") then
-				pcall(function()
-					v:Destroy()
-				end)
+				saved[v] = v.Volume
+				v.Volume = 0
 			end
 		end
 
@@ -433,6 +433,28 @@ do
 
 		local rng = Random.new()
 		local cur, curI, con, tok = nil, nil, nil, 0
+		musicStop = function()
+			tok += 1
+			if con then
+				con:Disconnect()
+				con = nil
+			end
+			for _, tween in tws do
+				pcall(function() tween:Cancel() end)
+			end
+			table.clear(tws)
+			for _, sound in vars do
+				if sound.Parent then
+					sound:Stop()
+					sound:Destroy()
+				end
+			end
+			for sound, volume in saved do
+				if sound.Parent then
+					sound.Volume = volume
+				end
+			end
+		end
 
 		local function clearEnded()
 			if con then

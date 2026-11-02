@@ -170,8 +170,7 @@ local PNotif = __lt.cm("ReplicatedStorage", "FindFirstChild", "PromptNotificatio
 local cleanup
 local notify
 local parryRemote
-local parryPacket = buffer.create(1)
-buffer.writeu8(parryPacket, 0, 1)
+local lastSend = 0
 
 local function isParryRemote(v)
 	return typeof(v) == "Instance" and v:IsA("RemoteEvent") and v.Parent ~= nil
@@ -501,8 +500,13 @@ do
 end
 
 local cfg = {
+	auto = true,
+	clash = true,
 	spam = false,
+	aim = false,
+	fast = false,
 	vis = true,
+	esp = true,
 	fx = true
 }
 
@@ -517,7 +521,7 @@ local spamConn
 local spamAcc = 0
 local spamLast = 0
 local spamStep = 1 / 20
-local spamBurst = 4
+local spamBurst = 1
 local ancConn
 local charConn
 local fxConn
@@ -526,6 +530,11 @@ local mob
 local syncIcon = false
 local bindId = 0
 local dead = false
+local inputConn
+local ballGui
+local ballText
+local targetMark
+local musicStop
 
 local delMap = {
 	ballhit = true,
@@ -553,17 +562,17 @@ local function getBall()
 	if bm and bm.Parent then
 		return bm
 	end
-	return WS:FindFirstChild("GameBall", true) or WS:FindFirstChild("GameBall")
+	return WS:FindFirstChild("GameBall")
 end
 
 local function tgtOn()
 	local target = WS:GetAttribute("GameBallTarget")
-	if target ~= nil then
+	if type(target) == "number" and target > 0 then
 		return target == lp.UserId
 	end
 
 	local sd = br and br.syncData
-	return sd ~= nil and sd.HighlightTargetPlayerID == lp.UserId
+	return sd ~= nil and (sd.HighlightTargetPlayerID == lp.UserId or sd.TargetPlayerID == lp.UserId)
 end
 
 local function setRingOn(v)
@@ -612,7 +621,9 @@ local function updIcons()
 end
 
 local function runSpam(dt)
-	if not cfg.spam then
+	if not cfg.spam or not tgtOn() or not getBall() then
+		spamAcc = 0
+		spamLast = os.clock()
 		return
 	end
 

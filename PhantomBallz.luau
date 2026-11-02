@@ -637,7 +637,7 @@ end
 
 local function tgtOn()
 	local target = WS:GetAttribute("GameBallTarget")
-	if type(target) == "number" and target > 0 then
+	if type(target) == "number" then
 		return target == lp.UserId
 	end
 
@@ -1001,7 +1001,7 @@ local function bind(ch)
 			end
 			if targetMark then
 				local id = WS:GetAttribute("GameBallTarget")
-				if type(id) ~= "number" or id == 0 then
+				if type(id) ~= "number" then
 					id = sd and sd.HighlightTargetPlayerID or 0
 				end
 				local player = id and Plrs:GetPlayerByUserId(id)

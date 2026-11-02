@@ -169,6 +169,8 @@ local PNotif = __lt.cm("ReplicatedStorage", "FindFirstChild", "PromptNotificatio
 
 local cleanup
 local notify
+local dead = false
+local musicStop
 local parryRemote
 local cfg
 local lastSend = 0
@@ -599,12 +601,10 @@ local ring
 local mob
 local syncIcon = false
 local bindId = 0
-local dead = false
 local inputConn
 local ballGui
 local ballText
 local targetMark
-local musicStop
 
 local delMap = {
 	ballhit = true,
@@ -1166,11 +1166,9 @@ task.spawn(function()
 		end
 
 		root:addToJanitor(function()
-			dead = true
-			clearBind()
-			spamConn = disc(spamConn)
-			charConn = disc(charConn)
-			fxConn = disc(fxConn)
+			if not dead and cleanup then
+				cleanup()
+			end
 		end)
 	end
 

@@ -663,7 +663,26 @@ local function updIcons()
 		end
 	end
 
+	for key, label in {
+		auto = "Auto Parry", clash = "Auto Clash", aim = "Auto Aim",
+		fast = "Aggressive", esp = "Ball ESP"
+	} do
+		local icon = mob[key]
+		if icon then
+			icon:setLabel(label .. (cfg[key] and ": ON" or ": OFF"))
+			if cfg[key] then
+				icon:select("Sync", icon)
+			else
+				icon:deselect("Sync", icon)
+			end
+		end
+	end
+	if mob.root then
+		mob.root:setLabel(cfg.auto and "Parry: ON" or "Parry: OFF")
+	end
 	setRingOn(cfg.vis)
+	if ballGui then ballGui.Enabled = cfg.esp end
+	if targetMark then targetMark.Enabled = cfg.esp end
 
 	syncIcon = false
 end
@@ -742,6 +761,42 @@ local function setFx(v)
 	updIcons()
 end
 
+local function setExtra(key, v)
+	cfg[key] = v and true or false
+	updIcons()
+end
+
+local function makeESP()
+	if ballGui then return end
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "PhantomBallzInfo"
+	gui.Size = UDim2.fromOffset(150, 44)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, 3, 0)
+	gui.AlwaysOnTop = true
+	gui.Enabled = cfg.esp
+	gui.Parent = lp:WaitForChild("PlayerGui")
+	local txt = Instance.new("TextLabel")
+	txt.Size = UDim2.fromScale(1, 1)
+	txt.BackgroundTransparency = 1
+	txt.TextColor3 = white
+	txt.TextStrokeTransparency = 0.25
+	txt.TextScaled = true
+	txt.Font = Enum.Font.GothamBold
+	txt.Text = "BALL"
+	txt.Parent = gui
+	ballGui, ballText = gui, txt
+
+	local mark = Instance.new("Highlight")
+	mark.Name = "PhantomBallzTarget"
+	mark.FillColor = red
+	mark.OutlineColor = yellow
+	mark.FillTransparency = 0.8
+	mark.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	mark.Enabled = cfg.esp
+	mark.Parent = lp.PlayerGui
+	targetMark = mark
+end
+
 local function clearBind()
 	bindId += 1
 	simConn = disc(simConn)
@@ -780,6 +835,7 @@ local function bind(ch)
 	end
 
 	ring = makeRing()
+	makeESP()
 
 	local lastPos
 	local lastT
@@ -790,6 +846,7 @@ local function bind(ch)
 	local lastTargeted = false
 	local ping = 0
 	local pingAt = 0
+	local espAt = 0
 	local lastHit = 0
 	local clashAt = 0
 	local clash = false
@@ -831,6 +888,8 @@ local function bind(ch)
 		end
 
 		if not (ball and ball.Parent) then
+			if ballGui then ballGui.Adornee = nil end
+			if targetMark then targetMark.Adornee = nil end
 			ring.Color = cfg.spam and red or white
 			ring.CFrame = CFrame.new(hrp.Position)
 			armed = true
@@ -906,6 +965,27 @@ local function bind(ch)
 			ring.Color = green
 		else
 			ring.Color = yellow
+		end
+
+		if now - espAt >= 0.2 then
+			espAt = now
+			if ballGui then
+				ballGui.Adornee = ball
+				ballGui.Enabled = cfg.esp
+			end
+			if ballText then
+				ballText.Text = string.format("BALL %.0f studs/s\n%.0f studs", speed, distance)
+				ballText.TextColor3 = targeted and red or white
+			end
+			if targetMark then
+				local id = WS:GetAttribute("GameBallTarget")
+				if type(id) ~= "number" or id == 0 then
+					id = sd and sd.HighlightTargetPlayerID or 0
+				end
+				local player = id and Plrs:GetPlayerByUserId(id)
+				targetMark.Adornee = player and player ~= lp and player.Character or nil
+				targetMark.Enabled = cfg.esp
+			end
 		end
 
 		if targeted and approaching and speed > 5 and distance <= parryRadius then

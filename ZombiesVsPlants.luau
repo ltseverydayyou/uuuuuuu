@@ -37,7 +37,8 @@ local opts = {
     sun = 9990,
     autoSun = true,
     cooldown = 0,
-    customCd = true
+    customCd = true,
+    speed = 1
 }
 
 local conns = {}
@@ -49,6 +50,8 @@ local moved = false
 local mx, my = 400, 300
 local oldPlant = lawn.SeedPacket.WasPlanted
 local oldSet = lawn.SeedPacket.SetPacketType
+local oldStep = app.Step
+local speedCarry = 0
 local noSeed = enums.SeedType.SEED_NONE
 
 local function connect(sig, fn)
@@ -112,8 +115,23 @@ local setHook = function(p, ...)
     return table.unpack(result, 1, result.n)
 end
 
+local stepHook = function(p)
+    oldStep(p)
+    if not alive or opts.speed <= 1 then
+        speedCarry = 0
+        return
+    end
+    speedCarry += opts.speed - 1
+    local extra = math.min(2, math.floor(speedCarry))
+    speedCarry -= extra
+    for _ = 1, extra do
+        oldStep(p)
+    end
+end
+
 lawn.SeedPacket.WasPlanted = plantHook
 lawn.SeedPacket.SetPacketType = setHook
+app.Step = stepHook
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "ZVPControlPanel"
@@ -203,11 +221,11 @@ local tabs = create("Frame", {
     Size = UDim2.fromOffset(268, 31)
 }, panel)
 
-local cheatsTab = button("SettingsTab", "Settings", 0, 0, 130, 30, tabs)
-local touchTab = button("TouchTab", "Touch controls", 137, 0, 131, 30, tabs)
 local mobile = UIS.TouchEnabled
+local cheatsTab = button("SettingsTab", "Settings", 0, 0, mobile and 86 or 130, 30, tabs)
+local speedTab = button("SpeedTab", "Speed", mobile and 91 or 137, 0, mobile and 86 or 131, 30, tabs)
+local touchTab = button("TouchTab", "Touch", 182, 0, 86, 30, tabs)
 touchTab.Visible = mobile
-if not mobile then cheatsTab.Size = UDim2.fromOffset(268, 30) end
 
 local settings = create("Frame", {
     Name = "Settings",
@@ -218,6 +236,14 @@ local settings = create("Frame", {
 
 local touchPage = create("Frame", {
     Name = "TouchControls",
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(9, 80),
+    Size = UDim2.fromOffset(268, 237),
+    Visible = false
+}, panel)
+
+local speedPage = create("Frame", {
+    Name = "SpeedControls",
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(9, 80),
     Size = UDim2.fromOffset(268, 237),
@@ -276,6 +302,18 @@ typeBox.PlaceholderText = "Type text here"
 local send = button("Send", "Send", 199, 127, 67, 33, touchPage)
 label("TouchHint", "Tap to select, drag to move or plant.", 2, 172, 265, 32, touchPage, 12)
 label("TouchHint2", "Use Settings to edit sun and cooldown.", 2, 197, 265, 32, touchPage, 12)
+
+label("SpeedLabel", "Game speed multiplier", 2, 3, 264, 23, speedPage)
+local speedBox = input("SpeedInput", "1", 2, 29, 188, speedPage)
+local speedSet = button("SetSpeed", "Apply", 197, 29, 69, 33, speedPage)
+label("SpeedHint", "1x is normal. Higher speed may lower FPS.", 2, 69, 264, 24, speedPage, 12)
+local rate1 = button("Speed1", "1x", 2, 100, 60, 34, speedPage)
+local rate15 = button("Speed15", "1.5x", 70, 100, 60, 34, speedPage)
+local rate2 = button("Speed2", "2x", 138, 100, 60, 34, speedPage)
+local rate3 = button("Speed3", "3x", 206, 100, 60, 34, speedPage)
+local speedInfo = label("SpeedInfo", "Current speed: 1x", 2, 146, 264, 28, speedPage)
+speedInfo.TextColor3 = Color3.fromRGB(146, 202, 170)
+label("SpeedWarn", "3x uses more CPU and may cause lag.", 2, 181, 264, 28, speedPage, 12)
 
 local function feedback(s, err)
     status.Text = s
@@ -336,15 +374,43 @@ connect(coolBtn.Activated, function()
     feedback(opts.customCd and "Custom recharge enabled." or "Normal recharge enabled.")
 end)
 
+local function setSpeed(value)
+    local n = tonumber(value)
+    if not n or n ~= n or n == math.huge or n == -math.huge then
+        speedInfo.Text = "Enter a valid multiplier."
+        speedInfo.TextColor3 = Color3.fromRGB(255, 151, 151)
+        return
+    end
+    opts.speed = math.clamp(math.floor(n * 4 + 0.5) / 4, 1, 3)
+    speedCarry = 0
+    speedBox.Text = tostring(opts.speed)
+    speedInfo.Text = ("Current speed: %.2fx"):format(opts.speed)
+    speedInfo.TextColor3 = Color3.fromRGB(146, 202, 170)
+end
+
+connect(speedSet.Activated, function() setSpeed(speedBox.Text) end)
+connect(speedBox.FocusLost, function(enterPressed)
+    if enterPressed then setSpeed(speedBox.Text) end
+end)
+connect(rate1.Activated, function() setSpeed(1) end)
+connect(rate15.Activated, function() setSpeed(1.5) end)
+connect(rate2.Activated, function() setSpeed(2) end)
+connect(rate3.Activated, function() setSpeed(3) end)
+
 local function openTab(name)
     local isSettings = name == "Settings"
+    local isSpeed = name == "Speed"
+    local isTouch = name == "Touch" and mobile
     settings.Visible = isSettings
-    touchPage.Visible = mobile and not isSettings
+    speedPage.Visible = isSpeed
+    touchPage.Visible = isTouch
     cheatsTab.BackgroundColor3 = isSettings and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
-    touchTab.BackgroundColor3 = not isSettings and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
+    speedTab.BackgroundColor3 = isSpeed and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
+    touchTab.BackgroundColor3 = isTouch and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
 end
 
 connect(cheatsTab.Activated, function() openTab("Settings") end)
+connect(speedTab.Activated, function() openTab("Speed") end)
 connect(touchTab.Activated, function() openTab("Touch") end)
 openTab("Settings")
 
@@ -396,6 +462,7 @@ local function togglePanel()
     tabs.Visible = not hidden
     settings.Visible = not hidden
     touchPage.Visible = false
+    speedPage.Visible = false
     panel.Size = UDim2.fromOffset(286, hidden and 38 or 326)
     mini.Text = hidden and "+" or "–"
     if not hidden then openTab("Settings") end
@@ -545,6 +612,7 @@ local function cleanup()
     alive = false
     if lawn.SeedPacket.WasPlanted == plantHook then lawn.SeedPacket.WasPlanted = oldPlant end
     if lawn.SeedPacket.SetPacketType == setHook then lawn.SeedPacket.SetPacketType = oldSet end
+    if app.Step == stepHook then app.Step = oldStep end
     for _, conn in conns do conn:Disconnect() end
     table.clear(conns)
     if gui.Parent then gui:Destroy() end
@@ -558,4 +626,4 @@ end
 
 setSun()
 applyCd()
-print("[Zombies vs. Plants] PC/mobile panel loaded. Sun: 9990 auto-refill; plant cooldown: 0s.")
+print("[Zombies vs. Plants] PC/mobile panel loaded. Sun: 9990; cooldown: 0s; speed: 1x.")

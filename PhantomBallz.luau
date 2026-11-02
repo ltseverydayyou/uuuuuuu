@@ -257,7 +257,19 @@ local function sendParry()
 		return false
 	end
 
-	local ok = pcall(remote.FireServer, remote, parryPacket)
+	local cam = workspace.CurrentCamera
+	local cf = cam and cam.CFrame or CFrame.identity
+	local pos, dir = cf.Position, cf.LookVector
+	local packet = buffer.create(25)
+	buffer.writeu8(packet, 0, 1)
+	buffer.writef32(packet, 1, pos.X)
+	buffer.writef32(packet, 5, pos.Y)
+	buffer.writef32(packet, 9, pos.Z)
+	buffer.writef32(packet, 13, dir.X)
+	buffer.writef32(packet, 17, dir.Y)
+	buffer.writef32(packet, 21, dir.Z)
+
+	local ok = pcall(remote.FireServer, remote, packet)
 	if not ok then
 		parryRemote = nil
 	end

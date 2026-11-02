@@ -1,0 +1,561 @@
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local GuiService = game:GetService("GuiService")
+
+if game.PlaceId ~= 101836755911726 then
+    warn("[Zombies vs. Plants] This script is for Zombies vs. Plants.")
+    return
+end
+
+local player = Players.LocalPlayer
+local pvz = game:GetService("ReplicatedFirst"):WaitForChild("PvZ", 15)
+if not pvz then return end
+
+local ok, app = pcall(require, pvz.Engine.App)
+local ok2, lawn = pcall(require, pvz.Game.Lawn)
+local ok3, renderer = pcall(require, pvz.Engine.Renderer)
+local ok4, enums = pcall(require, pvz.Game.ConstEnums)
+
+if not (ok and ok2 and ok3 and ok4 and app and lawn and renderer and enums) then
+    warn("[Zombies vs. Plants] The game modules are not available.")
+    return
+end
+
+local pg = player:WaitForChild("PlayerGui")
+local prev = pg:FindFirstChild("ZVPControlPanel")
+if prev then
+    local stop = prev:FindFirstChild("Stop")
+    if stop and stop:IsA("BindableEvent") then
+        stop:Fire()
+    else
+        prev:Destroy()
+    end
+end
+
+local opts = {
+    sun = 9990,
+    autoSun = true,
+    cooldown = 0,
+    customCd = true
+}
+
+local conns = {}
+local alive = true
+local lastX, lastY = 400, 300
+local finger = nil
+local down = false
+local moved = false
+local mx, my = 400, 300
+local oldPlant = lawn.SeedPacket.WasPlanted
+local oldSet = lawn.SeedPacket.SetPacketType
+local noSeed = enums.SeedType.SEED_NONE
+
+local function connect(sig, fn)
+    local conn = sig:Connect(fn)
+    table.insert(conns, conn)
+    return conn
+end
+
+local function board()
+    local a = app.Instance
+    return a and a.mBoard, a
+end
+
+local function patchSeed(p)
+    if not alive or not opts.customCd or not p or p.mPacketType == noSeed then return end
+    local b, a = p.mBoard, p.mApp
+    if not b or not a or a:IsSlotMachineLevel() or b:HasConveyorBeltSeedBank() then return end
+    local ticks = math.floor(opts.cooldown * 100 + 0.5)
+    if ticks == 0 then
+        p.mRefreshTime = 0
+        p.mRefreshCounter = 0
+        p.mRefreshing = false
+        p.mActive = true
+    elseif p.mRefreshing then
+        if p.mRefreshTime ~= ticks then
+            local ratio = p.mRefreshTime > 0 and p.mRefreshCounter / p.mRefreshTime or 0
+            p.mRefreshTime = ticks
+            p.mRefreshCounter = math.clamp(math.floor(ratio * ticks), 0, ticks - 1)
+        end
+        p.mActive = false
+    end
+end
+
+local function patchBank(b)
+    local bank = b and b.mSeedBank
+    if not bank then return end
+    for i = 0, (bank.mNumPackets or 0) - 1 do
+        patchSeed(bank.mSeedPackets[i])
+    end
+end
+
+local function setSun()
+    local b = board()
+    if b then b.mSunMoney = opts.sun end
+end
+
+local function applyCd()
+    local b = board()
+    if b then patchBank(b) end
+end
+
+local plantHook = function(p, ...)
+    local result = table.pack(oldPlant(p, ...))
+    patchSeed(p)
+    return table.unpack(result, 1, result.n)
+end
+
+local setHook = function(p, ...)
+    local result = table.pack(oldSet(p, ...))
+    patchSeed(p)
+    return table.unpack(result, 1, result.n)
+end
+
+lawn.SeedPacket.WasPlanted = plantHook
+lawn.SeedPacket.SetPacketType = setHook
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "ZVPControlPanel"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ScreenInsets = Enum.ScreenInsets.None
+gui.DisplayOrder = 1020
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = pg
+
+local stop = Instance.new("BindableEvent")
+stop.Name = "Stop"
+stop.Parent = gui
+
+local function create(class, props, parent)
+    local obj = Instance.new(class)
+    for k, v in props do obj[k] = v end
+    obj.Parent = parent
+    return obj
+end
+
+local function round(obj, radius)
+    create("UICorner", {CornerRadius = UDim.new(0, radius or 6)}, obj)
+end
+
+local panel = create("Frame", {
+    Name = "Panel",
+    BackgroundColor3 = Color3.fromRGB(25, 29, 37),
+    BorderSizePixel = 0,
+    Size = UDim2.fromOffset(286, 326),
+    Active = true
+}, gui)
+round(panel, 7)
+
+local stroke = create("UIStroke", {
+    Color = Color3.fromRGB(75, 84, 99),
+    Thickness = 1,
+    Transparency = 0.24
+}, panel)
+
+local scale = create("UIScale", {Scale = 1}, panel)
+local head = create("Frame", {
+    Name = "Header",
+    BackgroundColor3 = Color3.fromRGB(35, 40, 50),
+    BorderSizePixel = 0,
+    Size = UDim2.new(1, 0, 0, 38),
+    Active = true
+}, panel)
+round(head, 7)
+
+create("TextLabel", {
+    Name = "Title",
+    BackgroundTransparency = 1,
+    Text = "Zombies vs. Plants",
+    Font = Enum.Font.GothamBold,
+    TextSize = 15,
+    TextColor3 = Color3.fromRGB(242, 246, 251),
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Position = UDim2.fromOffset(11, 0),
+    Size = UDim2.fromOffset(190, 38)
+}, head)
+
+local function button(name, title, x, y, w, h, parent, bg)
+    local b = create("TextButton", {
+        Name = name,
+        Text = title,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 13,
+        TextColor3 = Color3.fromRGB(242, 244, 247),
+        BackgroundColor3 = bg or Color3.fromRGB(54, 62, 75),
+        BorderSizePixel = 0,
+        AutoButtonColor = true,
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(w, h)
+    }, parent)
+    round(b, 5)
+    return b
+end
+
+local mini = button("Minimize", "–", 222, 5, 25, 28, head)
+local close = button("Close", "×", 251, 5, 27, 28, head, Color3.fromRGB(127, 57, 63))
+
+local tabs = create("Frame", {
+    Name = "Tabs",
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(9, 43),
+    Size = UDim2.fromOffset(268, 31)
+}, panel)
+
+local cheatsTab = button("SettingsTab", "Settings", 0, 0, 130, 30, tabs)
+local touchTab = button("TouchTab", "Touch controls", 137, 0, 131, 30, tabs)
+local mobile = UIS.TouchEnabled
+touchTab.Visible = mobile
+if not mobile then cheatsTab.Size = UDim2.fromOffset(268, 30) end
+
+local settings = create("Frame", {
+    Name = "Settings",
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(9, 80),
+    Size = UDim2.fromOffset(268, 237)
+}, panel)
+
+local touchPage = create("Frame", {
+    Name = "TouchControls",
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(9, 80),
+    Size = UDim2.fromOffset(268, 237),
+    Visible = false
+}, panel)
+
+local function label(name, title, x, y, w, h, parent, size)
+    return create("TextLabel", {
+        Name = name,
+        BackgroundTransparency = 1,
+        Text = title,
+        Font = Enum.Font.GothamMedium,
+        TextColor3 = Color3.fromRGB(212, 219, 229),
+        TextSize = size or 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(w, h)
+    }, parent)
+end
+
+local function input(name, value, x, y, w, parent)
+    local box = create("TextBox", {
+        Name = name,
+        Text = value,
+        ClearTextOnFocus = false,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 14,
+        TextColor3 = Color3.fromRGB(245, 246, 250),
+        BackgroundColor3 = Color3.fromRGB(46, 53, 65),
+        BorderSizePixel = 0,
+        Size = UDim2.fromOffset(w, 33),
+        Position = UDim2.fromOffset(x, y),
+        TextXAlignment = Enum.TextXAlignment.Center
+    }, parent)
+    round(box, 5)
+    return box
+end
+
+label("SunLabel", "Sun amount", 2, 1, 250, 21, settings)
+local sunBox = input("SunInput", "9990", 2, 26, 188, settings)
+local sunSet = button("SetSun", "Set", 197, 26, 69, 33, settings)
+local autoBtn = button("AutoSun", "Auto-refill sun: ON", 2, 64, 264, 31, settings)
+label("CoolLabel", "Plant cooldown (seconds)", 2, 107, 264, 21, settings)
+local coolBox = input("CooldownInput", "0", 2, 133, 188, settings)
+local coolSet = button("SetCooldown", "Set", 197, 133, 69, 33, settings)
+local coolBtn = button("CustomCooldown", "Custom cooldown: ON", 2, 171, 264, 31, settings)
+local status = label("Status", "Ready", 3, 210, 260, 23, settings, 12)
+status.TextColor3 = Color3.fromRGB(146, 202, 170)
+
+local esc = button("Escape", "ESC / Pause", 2, 3, 264, 36, touchPage)
+local cancel = button("Cancel", "Right-click / Cancel", 2, 44, 264, 36, touchPage)
+local enter = button("Enter", "Enter", 2, 85, 129, 35, touchPage)
+local back = button("Backspace", "Backspace", 137, 85, 129, 35, touchPage)
+local typeBox = input("KeyboardInput", "", 2, 127, 192, touchPage)
+typeBox.PlaceholderText = "Type text here"
+local send = button("Send", "Send", 199, 127, 67, 33, touchPage)
+label("TouchHint", "Tap to select, drag to move or plant.", 2, 172, 265, 32, touchPage, 12)
+label("TouchHint2", "Use Settings to edit sun and cooldown.", 2, 197, 265, 32, touchPage, 12)
+
+local function feedback(s, err)
+    status.Text = s
+    status.TextColor3 = err and Color3.fromRGB(255, 151, 151) or Color3.fromRGB(146, 202, 170)
+end
+
+local function key(code, ch)
+    if not alive then return end
+    app.Post(function()
+        local a = app.Instance
+        local wm = a and a.mWidgetManager
+        if wm then
+            wm:KeyDown(code)
+            if ch then wm:KeyChar(ch) end
+            wm:KeyUp(code)
+        end
+    end)
+end
+
+local function setCooldown()
+    local val = tonumber(coolBox.Text)
+    if not val or val ~= val or val == math.huge or val == -math.huge then
+        feedback("Enter a valid cooldown.", true)
+        return
+    end
+    opts.cooldown = math.clamp(math.floor(val * 100 + 0.5) / 100, 0, 600)
+    coolBox.Text = tostring(opts.cooldown)
+    opts.customCd = true
+    coolBtn.Text = "Custom cooldown: ON"
+    applyCd()
+    feedback(opts.cooldown == 0 and "Instant recharge enabled." or ("Cooldown: " .. opts.cooldown .. "s"))
+end
+
+connect(sunSet.Activated, function()
+    local val = tonumber(sunBox.Text)
+    if not val or val ~= val or val == math.huge or val == -math.huge then
+        feedback("Enter a valid sun amount.", true)
+        return
+    end
+    opts.sun = math.clamp(math.floor(val), 0, 999999)
+    sunBox.Text = tostring(opts.sun)
+    setSun()
+    feedback("Sun set to " .. opts.sun)
+end)
+
+connect(autoBtn.Activated, function()
+    opts.autoSun = not opts.autoSun
+    autoBtn.Text = "Auto-refill sun: " .. (opts.autoSun and "ON" or "OFF")
+    if opts.autoSun then setSun() end
+    feedback(opts.autoSun and "Auto-refill enabled." or "Auto-refill disabled.")
+end)
+
+connect(coolSet.Activated, setCooldown)
+connect(coolBtn.Activated, function()
+    opts.customCd = not opts.customCd
+    coolBtn.Text = "Custom cooldown: " .. (opts.customCd and "ON" or "OFF")
+    if opts.customCd then applyCd() end
+    feedback(opts.customCd and "Custom recharge enabled." or "Normal recharge enabled.")
+end)
+
+local function openTab(name)
+    local isSettings = name == "Settings"
+    settings.Visible = isSettings
+    touchPage.Visible = mobile and not isSettings
+    cheatsTab.BackgroundColor3 = isSettings and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
+    touchTab.BackgroundColor3 = not isSettings and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
+end
+
+connect(cheatsTab.Activated, function() openTab("Settings") end)
+connect(touchTab.Activated, function() openTab("Touch") end)
+openTab("Settings")
+
+connect(esc.Activated, function() key(27) end)
+connect(enter.Activated, function() key(13, 13) end)
+connect(back.Activated, function() key(8, 8) end)
+
+local function queue(fn)
+    if alive and app.Instance then
+        app.Post(function()
+            local a = app.Instance
+            local wm = a and a.mWidgetManager
+            if wm then
+                local okCall, err = pcall(fn, wm)
+                if not okCall then warn("[Zombies vs. Plants] " .. tostring(err)) end
+            end
+        end)
+    end
+end
+
+connect(cancel.Activated, function()
+    queue(function(wm)
+        wm:MouseMove(lastX, lastY)
+        wm:MouseDown(lastX, lastY, -1)
+        wm:MouseUp(lastX, lastY, -1)
+    end)
+end)
+
+local function sendText()
+    local textValue = typeBox.Text
+    typeBox.Text = ""
+    for i = 1, #textValue do
+        local c = string.byte(textValue, i)
+        if c >= 32 and c <= 126 then
+            local code = c >= 97 and c <= 122 and c - 32 or c
+            key(code, c)
+        end
+    end
+end
+
+connect(send.Activated, sendText)
+connect(typeBox.FocusLost, function(submit)
+    if submit then sendText() end
+end)
+
+local hidden = false
+local function togglePanel()
+    hidden = not hidden
+    tabs.Visible = not hidden
+    settings.Visible = not hidden
+    touchPage.Visible = false
+    panel.Size = UDim2.fromOffset(286, hidden and 38 or 326)
+    mini.Text = hidden and "+" or "–"
+    if not hidden then openTab("Settings") end
+end
+
+connect(mini.Activated, togglePanel)
+connect(UIS.InputBegan, function(input, processed)
+    if not processed and input.KeyCode == Enum.KeyCode.RightShift then
+        togglePanel()
+    end
+end)
+
+local dragging = false
+local dragInput, dragStart, startPos
+local function rawPos(input)
+    local ins = GuiService:GetGuiInset()
+    return Vector2.new(input.Position.X + ins.X, input.Position.Y + ins.Y)
+end
+
+local function movePanel(input)
+    local delta = rawPos(input) - dragStart
+    local vp = gui.AbsoluteSize
+    local sc = scale.Scale
+    local w = 286 * sc
+    local h = (hidden and 38 or 326) * sc
+    local x = math.clamp(startPos.X + delta.X, 0, math.max(0, vp.X - w))
+    local y = math.clamp(startPos.Y + delta.Y, 0, math.max(0, vp.Y - h))
+    panel.Position = UDim2.fromOffset(x, y)
+end
+
+connect(head.InputBegan, function(input)
+    if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+    dragging = true
+    dragInput = input
+    dragStart = rawPos(input)
+    startPos = Vector2.new(panel.Position.X.Offset, panel.Position.Y.Offset)
+end)
+
+connect(UIS.InputChanged, function(input)
+    if dragging and dragInput then
+        if input == dragInput or (dragInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then
+            movePanel(input)
+        end
+    end
+end)
+
+connect(UIS.InputEnded, function(input)
+    if dragging and input == dragInput then
+        dragging = false
+        dragInput = nil
+    end
+end)
+
+local function fit()
+    local size = gui.AbsoluteSize
+    local sc = math.min(1, (size.X - 16) / 286, (size.Y - 16) / 326)
+    scale.Scale = math.max(0.4, sc)
+    local w = 286 * scale.Scale
+    local h = (hidden and 38 or 326) * scale.Scale
+    local pos = panel.Position
+    local x = math.clamp(pos.X.Offset, 0, math.max(0, size.X - w))
+    local y = math.clamp(pos.Y.Offset, 0, math.max(0, size.Y - h))
+    panel.Position = UDim2.fromOffset(x, y)
+end
+
+panel.Position = UDim2.fromOffset(math.max(8, gui.AbsoluteSize.X - 294), 55)
+connect(gui:GetPropertyChangedSignal("AbsoluteSize"), fit)
+fit()
+
+local function onTouch(input)
+    if finger or not alive then return end
+    local pos = rawPos(input)
+    local pp, sz = panel.AbsolutePosition, panel.AbsoluteSize
+    if pos.X >= pp.X and pos.X <= pp.X + sz.X and pos.Y >= pp.Y and pos.Y <= pp.Y + sz.Y then return end
+    local x, y = renderer.ScreenToVirtual(pos.X, pos.Y)
+    x, y = math.floor(x), math.floor(y)
+    if x < 0 or x >= 800 or y < 0 or y >= 600 then return end
+    finger = input
+    down = true
+    lastX, lastY = x, y
+    queue(function(wm)
+        wm:MouseMove(x, y)
+        wm:MouseDown(x, y, 1)
+    end)
+end
+
+local function onMove(input)
+    if input ~= finger then return end
+    local pos = rawPos(input)
+    local x, y = renderer.ScreenToVirtual(pos.X, pos.Y)
+    lastX, lastY = math.floor(x), math.floor(y)
+    mx, my = lastX, lastY
+    if moved then return end
+    moved = true
+    queue(function(wm)
+        moved = false
+        wm:MouseMove(mx, my)
+    end)
+end
+
+local function onEnd(input)
+    if input ~= finger then return end
+    finger = nil
+    if not down then return end
+    down = false
+    local pos = rawPos(input)
+    local x, y = renderer.ScreenToVirtual(pos.X, pos.Y)
+    lastX, lastY = math.floor(x), math.floor(y)
+    queue(function(wm)
+        wm:MouseMove(lastX, lastY)
+        wm:MouseUp(lastX, lastY, 1)
+    end)
+end
+
+if mobile then
+    connect(UIS.TouchStarted, onTouch)
+    connect(UIS.TouchMoved, onMove)
+    connect(UIS.TouchEnded, onEnd)
+    connect(UIS.WindowFocusReleased, function()
+        finger = nil
+        if down then
+            down = false
+            queue(function(wm) wm:MouseUp(lastX, lastY, 1) end)
+        end
+    end)
+end
+
+local elapsed = 0
+connect(RunService.Heartbeat, function(dt)
+    elapsed += dt
+    if elapsed < 0.05 then return end
+    elapsed = 0
+    local b = board()
+    if not b then return end
+    if opts.autoSun and b.mSunMoney ~= opts.sun then b.mSunMoney = opts.sun end
+    if opts.customCd then patchBank(b) end
+end)
+
+local function cleanup()
+    if not alive then return end
+    if down then
+        local b = board()
+        if b and app.Instance and app.Instance.mWidgetManager then
+            pcall(function() app.Instance.mWidgetManager:MouseUp(lastX, lastY, 1) end)
+        end
+    end
+    alive = false
+    if lawn.SeedPacket.WasPlanted == plantHook then lawn.SeedPacket.WasPlanted = oldPlant end
+    if lawn.SeedPacket.SetPacketType == setHook then lawn.SeedPacket.SetPacketType = oldSet end
+    for _, conn in conns do conn:Disconnect() end
+    table.clear(conns)
+    if gui.Parent then gui:Destroy() end
+end
+
+connect(stop.Event, cleanup)
+connect(close.Activated, cleanup)
+if type(scope) == "table" and type(scope.cleanup) == "function" then
+    scope:cleanup(cleanup)
+end
+
+setSun()
+applyCd()
+print("[Zombies vs. Plants] PC/mobile panel loaded. Sun: 9990 auto-refill; plant cooldown: 0s.")

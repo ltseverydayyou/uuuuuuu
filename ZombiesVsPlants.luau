@@ -38,7 +38,10 @@ local opts = {
     autoSun = true,
     cooldown = 0,
     customCd = true,
-    speed = 1
+    speed = 1,
+    coins = 99999,
+    autoCoins = true,
+    unlockAll = true
 }
 
 local conns = {}
@@ -53,6 +56,7 @@ local oldSet = lawn.SeedPacket.SetPacketType
 local oldStep = app.Step
 local speedCarry = 0
 local noSeed = enums.SeedType.SEED_NONE
+local done = setmetatable({}, {__mode = "k"})
 
 local function connect(sig, fn)
     local conn = sig:Connect(fn)
@@ -101,6 +105,65 @@ end
 local function applyCd()
     local b = board()
     if b then patchBank(b) end
+end
+
+local function saveProfile(p)
+    if not p then return false end
+    local okSave, err = pcall(function() p:SaveDetails() end)
+    if not okSave then warn("[Zombies vs. Plants] Profile save failed: " .. tostring(err)) end
+    return okSave
+end
+
+local function fillCoins()
+    local a = app.Instance
+    local p = a and a.mPlayerInfo
+    if not p then return false end
+    p.mCoins = opts.coins
+    return true
+end
+
+local function unlockProfile(p)
+    if not p then return false end
+    p.mFinishedAdventure = math.max(p.mFinishedAdventure or 0, 2)
+    p.mLevel = math.max(p.mLevel or 1, 50)
+    p.mHasUnlockedMinigames = 1
+    p.mHasUnlockedPuzzleMode = 1
+    p.mHasUnlockedSurvivalMode = 1
+    p.mHasSeenUpsell = 1
+    p.mHasSeenStinky = 1
+    p.mHasWokenStinky = 1
+    p.mNeedsMagicTacoReward = 0
+    for i = 0, 99 do
+        p.mChallengeRecords[i] = math.max(p.mChallengeRecords[i] or 0, 100)
+    end
+    for i = 0, 19 do
+        p.mEarnedAchievements[i] = true
+        p.mShownAchievements[i] = true
+        p.mMiniGamesCompleted[i] = true
+    end
+    local buy = p.mPurchases
+    for i = 0, 8 do buy[i] = 1 end
+    buy[9] = 2
+    for _, i in {13, 16, 17, 18, 19, 22, 23, 25, 27, 29} do
+        buy[i] = 1
+    end
+    buy[14] = 1016
+    buy[15] = 1016
+    buy[20] = 2
+    buy[21] = 4
+    buy[24] = 3
+    buy[26] = 1010
+    buy[28] = 1011
+    done[p] = true
+    if opts.autoCoins then p.mCoins = opts.coins end
+    local a = app.Instance
+    if a and a.mSeedChooserScreen then
+        pcall(function() a.mSeedChooserScreen:UpdateAfterPurchase() end)
+    end
+    if a and a.mGameSelector then
+        pcall(function() a.mGameSelector:SyncProfile(false) end)
+    end
+    return saveProfile(p)
 end
 
 local plantHook = function(p, ...)
@@ -222,9 +285,10 @@ local tabs = create("Frame", {
 }, panel)
 
 local mobile = UIS.TouchEnabled
-local cheatsTab = button("SettingsTab", "Settings", 0, 0, mobile and 86 or 130, 30, tabs)
-local speedTab = button("SpeedTab", "Speed", mobile and 91 or 137, 0, mobile and 86 or 131, 30, tabs)
-local touchTab = button("TouchTab", "Touch", 182, 0, 86, 30, tabs)
+local cheatsTab = button("SettingsTab", "Settings", 0, 0, mobile and 61 or 86, 30, tabs)
+local speedTab = button("SpeedTab", "Speed", mobile and 65 or 91, 0, mobile and 61 or 86, 30, tabs)
+local unlockTab = button("UnlockTab", "Unlocks", mobile and 130 or 182, 0, mobile and 70 or 86, 30, tabs)
+local touchTab = button("TouchTab", "Touch", 204, 0, 64, 30, tabs)
 touchTab.Visible = mobile
 
 local settings = create("Frame", {
@@ -244,6 +308,14 @@ local touchPage = create("Frame", {
 
 local speedPage = create("Frame", {
     Name = "SpeedControls",
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(9, 80),
+    Size = UDim2.fromOffset(268, 237),
+    Visible = false
+}, panel)
+
+local unlockPage = create("Frame", {
+    Name = "UnlockControls",
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(9, 80),
     Size = UDim2.fromOffset(268, 237),
@@ -314,6 +386,15 @@ local rate10 = button("Speed10", "10x", 206, 100, 60, 34, speedPage)
 local speedInfo = label("SpeedInfo", "Current speed: 1x", 2, 146, 264, 28, speedPage)
 speedInfo.TextColor3 = Color3.fromRGB(146, 202, 170)
 label("SpeedWarn", "Actual speed depends on device performance.", 2, 181, 264, 28, speedPage, 12)
+
+label("CoinsLabel", "Coins (profile balance)", 2, 3, 264, 23, unlockPage)
+local coinsBox = input("CoinsInput", "99999", 2, 29, 188, unlockPage)
+local coinsSet = button("SetCoins", "Set", 197, 29, 69, 33, unlockPage)
+local coinsToggle = button("UnlimitedCoins", "Unlimited coins: ON", 2, 70, 264, 34, unlockPage)
+local unlockBtn = button("UnlockEverything", "Unlock everything", 2, 116, 264, 39, unlockPage, Color3.fromRGB(63, 111, 82))
+local unlockInfo = label("UnlockStatus", "Adventure, modes, plants and shop items", 2, 165, 264, 28, unlockPage, 12)
+unlockInfo.TextColor3 = Color3.fromRGB(146, 202, 170)
+label("UnlockHint", "Saves to your active game profile.", 2, 197, 264, 29, unlockPage, 12)
 
 local function feedback(s, err)
     status.Text = s
@@ -397,20 +478,60 @@ connect(rate5.Activated, function() setSpeed(5) end)
 connect(rate2.Activated, function() setSpeed(2) end)
 connect(rate10.Activated, function() setSpeed(10) end)
 
+local function setCoins()
+    local n = tonumber(coinsBox.Text)
+    if not n or n ~= n or n == math.huge or n == -math.huge then
+        unlockInfo.Text = "Enter a valid coin amount."
+        return
+    end
+    opts.coins = math.clamp(math.floor(n), 0, 99999)
+    coinsBox.Text = tostring(opts.coins)
+    if fillCoins() then
+        saveProfile(app.Instance.mPlayerInfo)
+        unlockInfo.Text = "Coins set to " .. opts.coins
+    else
+        unlockInfo.Text = "Select a game profile first."
+    end
+end
+
+connect(coinsSet.Activated, setCoins)
+connect(coinsBox.FocusLost, function(submit)
+    if submit then setCoins() end
+end)
+connect(coinsToggle.Activated, function()
+    opts.autoCoins = not opts.autoCoins
+    coinsToggle.Text = "Unlimited coins: " .. (opts.autoCoins and "ON" or "OFF")
+    if opts.autoCoins then fillCoins() end
+    unlockInfo.Text = opts.autoCoins and "Coin auto-refill enabled." or "Coin auto-refill disabled."
+end)
+connect(unlockBtn.Activated, function()
+    local a = app.Instance
+    local p = a and a.mPlayerInfo
+    if not p then
+        unlockInfo.Text = "Select a game profile first."
+        return
+    end
+    unlockInfo.Text = unlockProfile(p) and "Everything unlocked and saved." or "Unlocked; profile save failed."
+end)
+
 local function openTab(name)
     local isSettings = name == "Settings"
     local isSpeed = name == "Speed"
+    local isUnlock = name == "Unlocks"
     local isTouch = name == "Touch" and mobile
     settings.Visible = isSettings
     speedPage.Visible = isSpeed
+    unlockPage.Visible = isUnlock
     touchPage.Visible = isTouch
     cheatsTab.BackgroundColor3 = isSettings and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
     speedTab.BackgroundColor3 = isSpeed and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
+    unlockTab.BackgroundColor3 = isUnlock and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
     touchTab.BackgroundColor3 = isTouch and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
 end
 
 connect(cheatsTab.Activated, function() openTab("Settings") end)
 connect(speedTab.Activated, function() openTab("Speed") end)
+connect(unlockTab.Activated, function() openTab("Unlocks") end)
 connect(touchTab.Activated, function() openTab("Touch") end)
 openTab("Settings")
 
@@ -463,6 +584,7 @@ local function togglePanel()
     settings.Visible = not hidden
     touchPage.Visible = false
     speedPage.Visible = false
+    unlockPage.Visible = false
     panel.Size = UDim2.fromOffset(286, hidden and 38 or 326)
     mini.Text = hidden and "+" or "–"
     if not hidden then openTab("Settings") end
@@ -595,7 +717,17 @@ connect(RunService.Heartbeat, function(dt)
     elapsed += dt
     if elapsed < 0.05 then return end
     elapsed = 0
-    local b = board()
+    local b, a = board()
+    local p = a and a.mPlayerInfo
+    if p then
+        if opts.unlockAll and not done[p] then
+            unlockProfile(p)
+            unlockInfo.Text = "Everything unlocked on this profile."
+        end
+        if opts.autoCoins and p.mCoins ~= opts.coins then
+            p.mCoins = opts.coins
+        end
+    end
     if not b then return end
     if opts.autoSun and b.mSunMoney ~= opts.sun then b.mSunMoney = opts.sun end
     if opts.customCd then patchBank(b) end
@@ -626,4 +758,11 @@ end
 
 setSun()
 applyCd()
-print("[Zombies vs. Plants] PC/mobile panel loaded. Sun: 9990; cooldown: 0s; speed: 1x.")
+local curr = app.Instance and app.Instance.mPlayerInfo
+if curr then
+    if opts.unlockAll then
+        unlockInfo.Text = unlockProfile(curr) and "Everything unlocked and saved." or "Unlocked; profile save failed."
+    end
+    if opts.autoCoins then fillCoins() end
+end
+print("[Zombies vs. Plants] PC/mobile panel loaded. Sun: 9990; cooldown: 0s; speed: 1x; unlocks and coins enabled.")

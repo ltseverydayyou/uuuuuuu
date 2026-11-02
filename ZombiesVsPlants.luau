@@ -121,11 +121,11 @@ local stepHook = function(p)
         speedCarry = 0
         return
     end
-    speedCarry += opts.speed - 1
-    local extra = math.min(2, math.floor(speedCarry))
-    speedCarry -= extra
-    for _ = 1, extra do
+    speedCarry = math.min(opts.speed, speedCarry + opts.speed - 1)
+    local start = os.clock()
+    while speedCarry >= 1 and os.clock() - start < 0.004 do
         oldStep(p)
+        speedCarry -= 1
     end
 end
 
@@ -306,14 +306,14 @@ label("TouchHint2", "Use Settings to edit sun and cooldown.", 2, 197, 265, 32, t
 label("SpeedLabel", "Game speed multiplier", 2, 3, 264, 23, speedPage)
 local speedBox = input("SpeedInput", "1", 2, 29, 188, speedPage)
 local speedSet = button("SetSpeed", "Apply", 197, 29, 69, 33, speedPage)
-label("SpeedHint", "1x is normal. Higher speed may lower FPS.", 2, 69, 264, 24, speedPage, 12)
+label("SpeedHint", "Enter any multiplier from 1x upward.", 2, 69, 264, 24, speedPage, 12)
 local rate1 = button("Speed1", "1x", 2, 100, 60, 34, speedPage)
-local rate15 = button("Speed15", "1.5x", 70, 100, 60, 34, speedPage)
+local rate5 = button("Speed5", "5x", 70, 100, 60, 34, speedPage)
 local rate2 = button("Speed2", "2x", 138, 100, 60, 34, speedPage)
-local rate3 = button("Speed3", "3x", 206, 100, 60, 34, speedPage)
+local rate10 = button("Speed10", "10x", 206, 100, 60, 34, speedPage)
 local speedInfo = label("SpeedInfo", "Current speed: 1x", 2, 146, 264, 28, speedPage)
 speedInfo.TextColor3 = Color3.fromRGB(146, 202, 170)
-label("SpeedWarn", "3x uses more CPU and may cause lag.", 2, 181, 264, 28, speedPage, 12)
+label("SpeedWarn", "Actual speed depends on device performance.", 2, 181, 264, 28, speedPage, 12)
 
 local function feedback(s, err)
     status.Text = s
@@ -376,15 +376,15 @@ end)
 
 local function setSpeed(value)
     local n = tonumber(value)
-    if not n or n ~= n or n == math.huge or n == -math.huge then
-        speedInfo.Text = "Enter a valid multiplier."
+    if not n or n ~= n or n == math.huge or n == -math.huge or n < 1 then
+        speedInfo.Text = "Enter a multiplier of 1x or higher."
         speedInfo.TextColor3 = Color3.fromRGB(255, 151, 151)
         return
     end
-    opts.speed = math.clamp(math.floor(n * 4 + 0.5) / 4, 1, 3)
+    opts.speed = n
     speedCarry = 0
     speedBox.Text = tostring(opts.speed)
-    speedInfo.Text = ("Current speed: %.2fx"):format(opts.speed)
+    speedInfo.Text = "Requested speed: " .. tostring(opts.speed) .. "x"
     speedInfo.TextColor3 = Color3.fromRGB(146, 202, 170)
 end
 
@@ -393,9 +393,9 @@ connect(speedBox.FocusLost, function(enterPressed)
     if enterPressed then setSpeed(speedBox.Text) end
 end)
 connect(rate1.Activated, function() setSpeed(1) end)
-connect(rate15.Activated, function() setSpeed(1.5) end)
+connect(rate5.Activated, function() setSpeed(5) end)
 connect(rate2.Activated, function() setSpeed(2) end)
-connect(rate3.Activated, function() setSpeed(3) end)
+connect(rate10.Activated, function() setSpeed(10) end)
 
 local function openTab(name)
     local isSettings = name == "Settings"

@@ -1016,8 +1016,8 @@ local function bind(ch)
 end
 
 if UIS then
-	UIS.InputBegan:Connect(function(inp, gpe)
-		if gpe then
+	inputConn = UIS.InputBegan:Connect(function(inp, gpe)
+		if dead or gpe or UIS:GetFocusedTextBox() then
 			return
 		end
 
@@ -1028,6 +1028,14 @@ if UIS then
 			setVis(not cfg.vis)
 		elseif kc == Enum.KeyCode.C then
 			setFx(not cfg.fx)
+		elseif kc == Enum.KeyCode.V then
+			setExtra("auto", not cfg.auto)
+		elseif kc == Enum.KeyCode.B then
+			setExtra("aim", not cfg.aim)
+		elseif kc == Enum.KeyCode.N then
+			setExtra("esp", not cfg.esp)
+		elseif kc == Enum.KeyCode.M then
+			setExtra("clash", not cfg.clash)
 		end
 	end)
 end
@@ -1037,6 +1045,7 @@ task.spawn(function()
 		return (loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/uuuuuuu/Icon.luau")))()
 	end)
 
+	if dead then return end
 	if not ok or not Icon then
 		warn("Failed to load topbar icons")
 		return
@@ -1063,11 +1072,23 @@ task.spawn(function()
 		:setLabel("FX Clean: ON")
 		:autoDeselect(false)
 
-	root:setMenu({
-		spam,
-		vis,
-		fx
-	})
+	local extra = {}
+	local extraConns = {}
+	for _, opt in {
+		{"auto", "Auto Parry"}, {"clash", "Auto Clash"},
+		{"aim", "Auto Aim"}, {"fast", "Aggressive"}, {"esp", "Ball ESP"}
+	} do
+		local key = opt[1]
+		local icon = Icon.new():setName("PB" .. key):setLabel(opt[2]):autoDeselect(false)
+		extra[key] = icon
+		table.insert(extraConns, icon.selected:Connect(function()
+			if not syncIcon and not dead then setExtra(key, true) end
+		end))
+		table.insert(extraConns, icon.deselected:Connect(function()
+			if not syncIcon and not dead then setExtra(key, false) end
+		end))
+	end
+	root:setMenu({extra.auto, extra.clash, spam, extra.aim, extra.fast, vis, extra.esp, fx})
 
 	local c1 = spam.selected:Connect(function()
 		if syncIcon then
@@ -1118,6 +1139,9 @@ task.spawn(function()
 		root:addToJanitor(c4)
 		root:addToJanitor(c5)
 		root:addToJanitor(c6)
+		for _, con in extraConns do
+			root:addToJanitor(con)
+		end
 
 		root:addToJanitor(function()
 			dead = true
@@ -1132,7 +1156,12 @@ task.spawn(function()
 		root = root,
 		spam = spam,
 		vis = vis,
-		fx = fx
+		fx = fx,
+		auto = extra.auto,
+		clash = extra.clash,
+		aim = extra.aim,
+		fast = extra.fast,
+		esp = extra.esp
 	}
 
 	updIcons()
@@ -1188,6 +1217,14 @@ cleanup = function()
 	spamConn = disc(spamConn)
 	charConn = disc(charConn)
 	fxConn = disc(fxConn)
+	inputConn = disc(inputConn)
+	ballGui = kill(ballGui)
+	targetMark = kill(targetMark)
+	ballText = nil
+	if musicStop then
+		pcall(musicStop)
+		musicStop = nil
+	end
 	if mob and mob.root and type(mob.root.destroy) == "function" then
 		pcall(function()
 			mob.root:destroy()

@@ -170,6 +170,7 @@ local PNotif = __lt.cm("ReplicatedStorage", "FindFirstChild", "PromptNotificatio
 local cleanup
 local notify
 local parryRemote
+local cfg
 local lastSend = 0
 
 local function isParryRemote(v)
@@ -250,15 +251,51 @@ function notify(txt, okv)
 	end)
 end
 
+local function getAim(cf)
+	if not cfg or not cfg.aim then
+		return cf.LookVector
+	end
+	local ch = lp.Character
+	local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+	if not hrp then
+		return cf.LookVector
+	end
+
+	local closest, best = math.huge, nil
+	for _, plr in Plrs:GetPlayers() do
+		if plr ~= lp and (not lp.Team or plr.Team ~= lp.Team) then
+			local char = plr.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if root and hum and hum.Health > 0 then
+				local dist = (root.Position - hrp.Position).Magnitude
+				if dist < closest then
+					closest, best = dist, root
+				end
+			end
+		end
+	end
+	if best then
+		local dir = best.Position - cf.Position
+		if dir.Magnitude > 0.01 then
+			return dir.Unit
+		end
+	end
+	return cf.LookVector
+end
+
 local function sendParry()
+	if lastSend > 0 and os.clock() - lastSend < 0.048 then
+		return false
+	end
 	local remote = resolveParryRemote()
 	if not remote then
 		return false
 	end
 
-	local cam = workspace.CurrentCamera
+	local cam = WS.CurrentCamera
 	local cf = cam and cam.CFrame or CFrame.identity
-	local pos, dir = cf.Position, cf.LookVector
+	local pos, dir = cf.Position, getAim(cf)
 	local packet = buffer.create(25)
 	buffer.writeu8(packet, 0, 1)
 	buffer.writef32(packet, 1, pos.X)
@@ -268,6 +305,7 @@ local function sendParry()
 	buffer.writef32(packet, 17, dir.Y)
 	buffer.writef32(packet, 21, dir.Z)
 
+	lastSend = os.clock()
 	local ok = pcall(remote.FireServer, remote, packet)
 	if not ok then
 		parryRemote = nil
@@ -499,7 +537,7 @@ do
 	end
 end
 
-local cfg = {
+cfg = {
 	auto = true,
 	clash = true,
 	spam = false,

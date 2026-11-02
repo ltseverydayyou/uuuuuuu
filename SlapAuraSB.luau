@@ -39,6 +39,9 @@ local rt = {
     cycle = 0,
     nextAll = 0,
     hitCount = 0,
+    swingCount = 0,
+    nextSwing = 0,
+    startSlaps = 0,
     lastHit = "-",
     lib = Lib
 }
@@ -50,14 +53,14 @@ local cfg = {
     delay = 0.85,
     cap = 6,
     friends = false,
-    pick = "All Detected (Legacy)",
-    arena = false,
+    pick = "Auto (Glove)",
+    arena = true,
     dead = true,
     rag = false,
     wall = false,
     show = false,
     remote = "",
-    selfArena = false
+    selfArena = true
 }
 
 local function bind(con)
@@ -148,7 +151,8 @@ end
 
 local legacyMode = "All Detected (Legacy)"
 local autoMode = "Auto (Glove)"
-local cfgModes = { legacyMode, autoMode }
+local swingMode = "Native Swing"
+local cfgModes = { autoMode, swingMode, legacyMode }
 
 local found = {}
 local paths = {}
@@ -225,7 +229,7 @@ local function syncRemotes()
         return remotePath(a) < remotePath(b)
     end)
     if picker then
-        local values = { legacyMode, autoMode }
+        local values = { autoMode, swingMode, legacyMode }
         for _, path in paths do
             values[#values + 1] = path
         end
@@ -266,10 +270,25 @@ local function gloveName()
     return glove and tostring(glove.Value) or "Default"
 end
 
-local function hitRemotes()
+local function equipped()
+    local ch = Me.Character
+    if ch then
+        for _, item in ch:GetChildren() do
+            if item:IsA("Tool") then
+                return item
+            end
+        end
+    end
+    return nil
+end
+
+local function hitRemotes(tool)
     if cfg.remote ~= "" then
         local rem = getRemote(cfg.remote)
         return rem and { rem } or {}
+    end
+    if cfg.pick == swingMode then
+        return {}
     end
     if cfg.pick == legacyMode then
         return hitList
@@ -278,7 +297,10 @@ local function hitRemotes()
         local rem = getRemote(cfg.pick)
         return rem and { rem } or {}
     end
-    local glove = gloveName():lower():gsub("[^%w]", "")
+    if tool and tool:FindFirstChild("Cooldowns") and getRemote("Remotes.OnSwing") then
+        return {}
+    end
+    local glove = ((tool and tool.Name) or gloveName()):lower():gsub("[^%w]", "")
     local chosen = {}
     local general
     for _, rem in hitList do
@@ -376,6 +398,123 @@ local function sendHit(remotes, target)
     return false
 end
 
+local anti = {
+    on = false,
+    active = false,
+    untilTime = 0,
+    blocks = 0,
+    forces = 0
+}
+rt.anti = anti
+
+local function antiStep(ch)
+    if not rt.alive or not anti.on then
+        return
+    end
+    ch = ch or Me.Character
+    if not ch then
+        return
+    end
+    local hum = ch:FindFirstChildOfClass("Humanoid")
+    local rp = root(ch)
+    if not hum or hum.Health <= 0 or not rp then
+        anti.active = false
+        return
+    end
+
+    local now = os.clock()
+    local rag = ch:FindFirstChild("Ragdolled")
+    local down = rag and rag:IsA("BoolValue") and rag.Value or false
+    local active = down or now < anti.untilTime
+    local velocity = rp.AssemblyLinearVelocity
+
+    if down then
+        anti.untilTime = now + 0.35
+    elseif not active then
+        local horizontal = math.sqrt(velocity.X * velocity.X + velocity.Z * velocity.Z)
+        if horizontal > 80 or velocity.Y > 85 then
+            active = true
+        else
+            for _, part in ch:GetChildren() do
+                if part:IsA("BasePart") then
+                    for _, obj in part:GetChildren() do
+                        if obj:IsA("LinearVelocity") or obj:IsA("AngularVelocity") or obj:IsA("BodyVelocity") or obj:IsA("BodyAngularVelocity") then
+                            active = true
+                            break
+                        end
+                    end
+                    if active then
+                        break
+                    end
+                end
+            end
+        end
+        if active then
+            anti.untilTime = now + 0.5
+        end
+    end
+    anti.active = active
+    if not active then
+        return
+    end
+
+    for _, part in ch:GetChildren() do
+        if part:IsA("BasePart") then
+            for _, obj in part:GetChildren() do
+                if obj:IsA("LinearVelocity") then
+                    if obj.Enabled then
+                        obj.Enabled = false
+                        anti.forces += 1
+                    end
+                elseif obj:IsA("AngularVelocity") then
+                    if obj.Enabled then
+                        obj.Enabled = false
+                        anti.forces += 1
+                    end
+                elseif obj:IsA("BodyVelocity") then
+                    if obj.MaxForce ~= Vector3.zero then
+                        obj.MaxForce = Vector3.zero
+                        obj.Velocity = Vector3.zero
+                        anti.forces += 1
+                    end
+                elseif obj:IsA("BodyAngularVelocity") then
+                    if obj.MaxTorque ~= Vector3.zero then
+                        obj.MaxTorque = Vector3.zero
+                        obj.AngularVelocity = Vector3.zero
+                        anti.forces += 1
+                    end
+                elseif obj:IsA("VectorForce") then
+                    if obj.Force ~= Vector3.zero then
+                        obj.Force = Vector3.zero
+                        anti.forces += 1
+                    end
+                elseif obj:IsA("BodyForce") then
+                    if obj.Force ~= Vector3.zero then
+                        obj.Force = Vector3.zero
+                        anti.forces += 1
+                    end
+                end
+            end
+
+            if not part.Anchored then
+                local v = part.AssemblyLinearVelocity
+                local nextV = Vector3.new(0, math.min(v.Y, 0), 0)
+                if (v - nextV).Magnitude > 0.01 then
+                    part.AssemblyLinearVelocity = nextV
+                    anti.blocks += 1
+                end
+                if part.AssemblyAngularVelocity.Magnitude > 0.01 then
+                    part.AssemblyAngularVelocity = Vector3.zero
+                end
+            end
+        end
+    end
+end
+
+bind(Run.PreSimulation:Connect(function()
+    antiStep()
+end))
+
 local function updateBall(r)
     if not cfg.show or not cfg.on or not r then
         destroyBall()
@@ -414,6 +553,7 @@ bind(Me.CharacterRemoving:Connect(function()
     table.clear(rt.last)
     destroyBall()
     rt.nextAll = 0
+    rt.nextSwing = 0
 end))
 
 local win = Lib:CreateWindow({
@@ -446,6 +586,7 @@ local timing = tabs.Combat:AddGroupbox({ Side = "Right", Name = "Timing & Range"
 local filters = tabs.Targets:AddGroupbox({ Side = "Left", Name = "Target Filters", IconName = "shield-check" })
 local network = tabs.Targets:AddGroupbox({ Side = "Right", Name = "Hit Remote", IconName = "network" })
 local utils = tabs.Utility:AddGroupbox({ Side = "Left", Name = "Abilities", IconName = "zap" })
+local physics = tabs.Utility:AddGroupbox({ Side = "Left", Name = "Anti-Fling", IconName = "shield" })
 local info = tabs.Utility:AddGroupbox({ Side = "Right", Name = "Session", IconName = "activity" })
 local menu = tabs.Settings:AddGroupbox({ Side = "Left", Name = "Window", IconName = "settings" })
 
@@ -456,6 +597,7 @@ main:AddToggle("AuraOn", {
         cfg.on = value
         table.clear(rt.last)
         rt.nextAll = 0
+        rt.nextSwing = 0
         if not value then
             destroyBall()
         end
@@ -538,7 +680,7 @@ filters:AddToggle("AuraFriends", {
 
 filters:AddToggle("AuraArena", {
     Text = "Targets Must Be In Arena",
-    Default = false,
+    Default = true,
     Callback = function(value)
         cfg.arena = value
     end
@@ -546,7 +688,7 @@ filters:AddToggle("AuraArena", {
 
 filters:AddToggle("AuraSelfArena", {
     Text = "Only Slap While In Arena",
-    Default = false,
+    Default = true,
     Callback = function(value)
         cfg.selfArena = value
     end
@@ -576,11 +718,13 @@ filters:AddToggle("AuraWall", {
     end
 })
 
-network:AddLabel("All ReplicatedStorage RemoteEvents are listed and auto-refreshed.")
+network:AddLabel("Auto activates your glove, then uses its hit remote.")
+network:AddLabel("Native Swing uses the glove's normal attack only.")
+network:AddLabel("All ReplicatedStorage remotes stay searchable.")
 network:AddDropdown("AuraPick", {
     Text = "Hit Remote / Strategy",
     Values = cfgModes,
-    Default = legacyMode,
+    Default = autoMode,
     Searchable = true,
     MaxVisibleDropdownItems = 12,
     Callback = function(value)
@@ -621,7 +765,24 @@ end)
 
 local status = network:AddLabel("Selected remote: checking...", true)
 local rcount = network:AddLabel("Remotes: " .. tostring(#paths) .. " | Hit candidates: " .. tostring(#hitList), true)
-local counter = info:AddLabel("Slaps sent: 0", true)
+physics:AddToggle("AuraAntiFling", {
+    Text = "Anti-Fling (Keep Ragdoll)",
+    Default = false,
+    Callback = function(value)
+        anti.on = value
+        if not value then
+            anti.active = false
+            anti.untilTime = 0
+        end
+    end
+})
+physics:AddLabel("Stops knockback launches while keeping ragdoll.")
+physics:AddLabel("May not block server-controlled movement.")
+local antiStatus = physics:AddLabel("Protection: OFF", true)
+
+local counter = info:AddLabel("Remote requests: 0", true)
+local swings = info:AddLabel("Glove activations: 0", true)
+local actual = info:AddLabel("Slaps gained this session: 0", true)
 local last = info:AddLabel("Last target: -", true)
 local tracked = info:AddLabel("Targets in radius: 0", true)
 
@@ -678,6 +839,13 @@ Saves:BuildConfigSection(tabs.Settings)
 Themes:ApplyToTab(tabs.Settings)
 Themes:LoadDefault()
 Saves:LoadAutoloadConfig()
+if picker.Value == legacyMode then
+    picker:SetValue(autoMode)
+    notify("Switched from Legacy to Auto. Legacy remains selectable.")
+end
+local stats = Me:FindFirstChild("leaderstats")
+local slap = stats and stats:FindFirstChild("Slaps")
+rt.startSlaps = slap and tonumber(slap.Value) or 0
 
 local scan = 0
 local uiClock = 0
@@ -686,6 +854,7 @@ bind(Run.Heartbeat:Connect(function(dt)
     if not rt.alive then
         return
     end
+    antiStep()
     scan += dt
     uiClock += dt
     local char = Me.Character
@@ -702,41 +871,66 @@ bind(Run.Heartbeat:Connect(function(dt)
     scan = 0
 
     local targets = {}
-    if cfg.on and meRoot then
+    local tool = equipped()
+    if cfg.on and meRoot and tool and (not cfg.selfArena or arenaFlag(char)) then
         targets = findTargets()
-        local remotes = hitRemotes()
+        local remotes = hitRemotes(tool)
         local now = os.clock()
-        if #remotes > 0 then
-            local count = #targets
-            if cfg.mode == "Enter" then
-                local inside = {}
-                local fired = 0
-                for _, target in targets do
-                    local uid = target.player.UserId
-                    inside[uid] = true
-                    if fired < cfg.cap and now >= (rt.last[uid] or 0) then
-                        sendHit(remotes, target)
+        local count = #targets
+        local swung = false
+
+        local function attack(target)
+            if not target.part.Parent then
+                return false
+            end
+            if not swung then
+                if now < rt.nextSwing then
+                    return false
+                end
+                local ok = pcall(tool.Activate, tool)
+                if not ok then
+                    return false
+                end
+                swung = true
+                rt.swingCount += 1
+                rt.nextSwing = now + math.max(cfg.delay, 0.15)
+            end
+            if #remotes == 0 then
+                rt.lastHit = target.player.Name
+                return true
+            end
+            return sendHit(remotes, target)
+        end
+
+        if cfg.mode == "Enter" then
+            local inside = {}
+            local fired = 0
+            for _, target in targets do
+                local uid = target.player.UserId
+                inside[uid] = true
+                if fired < cfg.cap and now >= (rt.last[uid] or 0) then
+                    if attack(target) then
                         rt.last[uid] = now + cfg.delay
                         fired += 1
                     end
                 end
-                for uid in rt.last do
-                    if not inside[uid] then
-                        rt.last[uid] = nil
-                    end
+            end
+            for uid in rt.last do
+                if not inside[uid] then
+                    rt.last[uid] = nil
                 end
-            elseif now >= rt.nextAll then
-                rt.nextAll = now + cfg.delay
-                if count > 0 then
-                    if cfg.mode == "Nearest" then
-                        sendHit(remotes, targets[1])
-                    elseif cfg.mode == "Cycle" then
-                        rt.cycle = (rt.cycle % count) + 1
-                        sendHit(remotes, targets[rt.cycle])
-                    else
-                        for i = 1, math.min(count, cfg.cap) do
-                            sendHit(remotes, targets[i])
-                        end
+            end
+        elseif now >= rt.nextAll and now >= rt.nextSwing then
+            rt.nextAll = now + cfg.delay
+            if count > 0 then
+                if cfg.mode == "Nearest" then
+                    attack(targets[1])
+                elseif cfg.mode == "Cycle" then
+                    rt.cycle = (rt.cycle % count) + 1
+                    attack(targets[rt.cycle])
+                else
+                    for i = 1, math.min(count, cfg.cap) do
+                        attack(targets[i])
                     end
                 end
             end
@@ -752,11 +946,21 @@ bind(Run.Heartbeat:Connect(function(dt)
 
     if uiClock >= 0.75 then
         uiClock = 0
+        if anti.on then
+            antiStatus:SetText("Protection: " .. (anti.active and "BLOCKING" or "Monitoring") .. " | Forces: " .. tostring(anti.forces))
+        else
+            antiStatus:SetText("Protection: OFF")
+        end
         local selected = cfg.remote ~= "" and cfg.remote or cfg.pick
-        local remotes = hitRemotes()
-        status:SetText("Route: " .. tostring(selected) .. " (" .. tostring(#remotes) .. " remote(s))")
+        local remotes = hitRemotes(tool)
+        local route = tool and tool.Name or "No equipped glove"
+        status:SetText(tostring(selected) .. " | " .. route .. " | " .. tostring(#remotes) .. " remote(s)")
         rcount:SetText("Remotes: " .. tostring(#paths) .. " | Hit candidates: " .. tostring(#hitList))
-        counter:SetText("Remote calls sent (not confirmed hits): " .. tostring(rt.hitCount))
+        counter:SetText("Remote calls sent: " .. tostring(rt.hitCount))
+        swings:SetText("Glove activations: " .. tostring(rt.swingCount))
+        local st = Me:FindFirstChild("leaderstats")
+        local sv = st and st:FindFirstChild("Slaps")
+        actual:SetText("Slap stat change: " .. tostring(sv and tonumber(sv.Value) - rt.startSlaps or 0))
         last:SetText("Last target: " .. rt.lastHit)
         tracked:SetText("Targets in radius: " .. tostring(#targets))
     end

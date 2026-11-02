@@ -419,7 +419,7 @@ do
 			end
 			twVol(s, 0, t)
 			task.delay(t, function()
-				if not (s and s.Parent) then
+				if dead or not (s and s.Parent) then
 					return
 				end
 				pcall(function()
@@ -502,7 +502,7 @@ do
 				if tok ~= my then
 					return
 				end
-				if main.Parent and not isPlay(main) then
+				if not dead and main.Parent and not isPlay(main) then
 					playRand()
 				else
 					cur = nil
@@ -511,7 +511,7 @@ do
 		end
 
 		task.spawn(function()
-			while main.Parent do
+			while not dead and main.Parent do
 				if isPlay(main) then
 					tok += 1
 					clearEnded()
@@ -524,7 +524,7 @@ do
 
 					repeat
 						task.wait(0.1)
-					until not (main.Parent and isPlay(main))
+					until dead or not (main.Parent and isPlay(main))
 				else
 					if not (cur and cur.Parent and isPlay(cur)) then
 						playRand()
@@ -1224,12 +1224,16 @@ do
 		end
 	end
 
-	for _, d in WS:QueryDescendants("Instance") do
+	for _, d in WS:QueryDescendants("#BallHit, #SlashEffect") do
 		task.defer(chk, d)
 	end
 
 fxConn = WS.DescendantAdded:Connect(function(inst)
-		task.defer(chk, inst)
+		if dead or not cfg.fx then return end
+		local n = inst.Name:lower()
+		if delMap[n] or n:find("ballhit", 1, true) or n:find("slasheffect", 1, true) then
+			task.defer(chk, inst)
+		end
 	end)
 end
 

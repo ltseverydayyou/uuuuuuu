@@ -49,6 +49,7 @@ local lastX, lastY = 400, 300
 local oldPlant = lawn.SeedPacket.WasPlanted
 local oldSet = lawn.SeedPacket.SetPacketType
 local oldStep = app.Step
+local oldCan = lawn.Board.CanPlantAt
 local speedCarry = 0
 local noSeed = enums.SeedType.SEED_NONE
 local done = setmetatable({}, {__mode = "k"})
@@ -187,9 +188,46 @@ local stepHook = function(p)
     end
 end
 
+local plantOk = enums.PlantingReason.PLANTING_OK
+local plantBlocked = enums.PlantingReason.PLANTING_NOT_HERE
+local stackSkip = {}
+
+for _, name in {
+    "SEED_LILYPAD",
+    "SEED_FLOWERPOT",
+    "SEED_PUMPKINSHELL",
+    "SEED_GRAVEBUSTER",
+    "SEED_INSTANT_COFFEE",
+    "SEED_TANGLEKELP",
+    "SEED_SEASHROOM",
+    "SEED_CATTAIL",
+    "SEED_COBCANNON"
+} do
+    local seed = enums.SeedType[name]
+    if seed then stackSkip[seed] = true end
+end
+
+local canHook = function(b, x, y, seed)
+    local reason = oldCan(b, x, y, seed)
+    if not alive or reason ~= plantBlocked or stackSkip[seed]
+        or lawn.Plant.IsUpgrade(seed) or lawn.Plant.IsFlying(seed) then
+        return reason
+    end
+    if b.mApp.mGameMode == enums.GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN
+        or b.mChallenge:CanPlantAt(x, y, seed) ~= plantOk then
+        return reason
+    end
+    local found = b:GetPlantsOnLawn(x, y, lawn.Board.NewPlantsOnLawn())
+    if found and found.mNormalPlant then
+        return plantOk
+    end
+    return reason
+end
+
 lawn.SeedPacket.WasPlanted = plantHook
 lawn.SeedPacket.SetPacketType = setHook
 app.Step = stepHook
+lawn.Board.CanPlantAt = canHook
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "ZVPControlPanel"
@@ -676,6 +714,7 @@ local function cleanup()
     if lawn.SeedPacket.WasPlanted == plantHook then lawn.SeedPacket.WasPlanted = oldPlant end
     if lawn.SeedPacket.SetPacketType == setHook then lawn.SeedPacket.SetPacketType = oldSet end
     if app.Step == stepHook then app.Step = oldStep end
+    if lawn.Board.CanPlantAt == canHook then lawn.Board.CanPlantAt = oldCan end
     for _, conn in conns do conn:Disconnect() end
     table.clear(conns)
     if gui.Parent then gui:Destroy() end

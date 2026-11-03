@@ -54,6 +54,8 @@ local oldSet = lawn.SeedPacket.SetPacketType
 local oldStep = app.Step
 local oldCan = lawn.Board.CanPlantAt
 local oldReq = lawn.Board.PlantingRequirementsMet
+local oldMouse = lawn.Board.MouseDownWithPlant
+local oldDie = lawn.Plant.Die
 local speedCarry = 0
 local noSeed = enums.SeedType.SEED_NONE
 local done = setmetatable({}, {__mode = "k"})
@@ -200,7 +202,7 @@ for _, name in {"SEED_LILYPAD","SEED_FLOWERPOT","SEED_PUMPKINSHELL","SEED_GRAVEB
     if st[name] then stackSkip[st[name]] = true end
 end
 local terrainErr = {}
-for _, name in {"PLANTING_ONLY_IN_POOL","PLANTING_NOT_ON_WATER","PLANTING_NEEDS_POT","PLANTING_NEEDS_GROUND","PLANTING_ONLY_ON_GROUND"} do
+for _, name in {"PLANTING_ONLY_IN_POOL","PLANTING_NOT_ON_WATER","PLANTING_NEEDS_POT","PLANTING_NEEDS_GROUND","PLANTING_ONLY_ON_GROUND","PLANTING_NOT_ON_CRATER","PLANTING_NOT_ON_GRAVE","PLANTING_NOT_ON_ART"} do
     if pr[name] then terrainErr[pr[name]] = true end
 end
 local reqHook = function(b, seed, ...)
@@ -221,18 +223,30 @@ local canHook = function(b, x, y, seed)
     local tile = col and col[y]
     if not tile or tile == gt.GRIDSQUARE_NONE or tile == gt.GRIDSQUARE_DIRT then return reason end
     if b.mApp.mGameMode == enums.GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN or b.mChallenge:CanPlantAt(x, y, seed) ~= pr.PLANTING_OK then return reason end
-    if b:GetGraveStoneAt(x, y) or b:GetCraterAt(x, y) or b:GetScaryPotAt(x, y) or b:IsIceAt(x, y) then return reason end
+    if b:GetScaryPotAt(x, y) or b:IsIceAt(x, y) then return reason end
+    if not opts.terrain and (b:GetGraveStoneAt(x, y) or b:GetCraterAt(x, y)) then return reason end
+
     local up = lawn.Plant.IsUpgrade(seed)
     local plants = b:GetPlantsOnLawn(x, y, lawn.Board.NewPlantsOnLawn())
     local normal = plants and plants.mNormalPlant
-    local canStack = opts.stack and normal and not stackSkip[seed] and not up and not lawn.Plant.IsFlying(seed)
-    if reason == pr.PLANTING_NOT_HERE and canStack then return pr.PLANTING_OK end
-    if opts.direct and up and reason == pr.PLANTING_NEEDS_UPGRADE and not normal and not (plants and plants.mFlyingPlant) then
+    local upStack = opts.stack and up and normal and lawn.Plant.IsUpgrade(normal.mSeedType)
+    local canStack = opts.stack and normal and not lawn.Plant.IsFlying(seed)
+        and (not stackSkip[seed] or upStack and seed ~= st.SEED_COBCANNON)
+
+    if canStack and (reason == pr.PLANTING_NOT_HERE or up and reason == pr.PLANTING_NEEDS_UPGRADE) then
         if seed == st.SEED_CATTAIL and tile ~= gt.GRIDSQUARE_POOL and not opts.terrain then return reason end
         if seed == st.SEED_COBCANNON and not safeCob(b, x, y) then return reason end
         return pr.PLANTING_OK
     end
-    if opts.terrain and terrainErr[reason] and (not up or opts.direct) then
+
+    if opts.direct and up and reason == pr.PLANTING_NEEDS_UPGRADE and (not normal or opts.stack)
+        and not (plants and plants.mFlyingPlant) then
+        if seed == st.SEED_CATTAIL and tile ~= gt.GRIDSQUARE_POOL and not opts.terrain then return reason end
+        if seed == st.SEED_COBCANNON and not safeCob(b, x, y) then return reason end
+        return pr.PLANTING_OK
+    end
+
+    if opts.terrain and terrainErr[reason] and (not up or opts.direct or upStack) then
         if normal and not canStack then return reason end
         if plants then
             if plants.mUnderPlant and (seed == st.SEED_LILYPAD or seed == st.SEED_FLOWERPOT) then return reason end
@@ -242,7 +256,36 @@ local canHook = function(b, x, y, seed)
         if seed == st.SEED_COBCANNON and not safeCob(b, x, y) then return reason end
         return pr.PLANTING_OK
     end
+
     return reason
+end
+
+local keepPlant
+local dieHook = function(p, ...)
+    if keepPlant and p == keepPlant then return end
+    return oldDie(p, ...)
+end
+
+local mouseHook = function(b, px, py, btn, ...)
+    if alive and opts.stack and btn >= 0 then
+        local seed = b:GetSeedTypeInCursor()
+        if seed == st.SEED_CATTAIL then
+            local x = b:PlantingPixelToGridX(px, py, seed)
+            local y = b:PlantingPixelToGridY(px, py, seed)
+            local col = b.mGridSquareType[x]
+            if col and col[y] then
+                local found = b:GetPlantsOnLawn(x, y, lawn.Board.NewPlantsOnLawn())
+                local normal = found and found.mNormalPlant
+                if normal and lawn.Plant.IsUpgrade(normal.mSeedType) then
+                    keepPlant = normal
+                end
+            end
+        end
+    end
+    local res = table.pack(pcall(oldMouse, b, px, py, btn, ...))
+    keepPlant = nil
+    if not res[1] then error(res[2], 0) end
+    return table.unpack(res, 2, res.n)
 end
 
 lawn.SeedPacket.WasPlanted = plantHook
@@ -250,6 +293,8 @@ lawn.SeedPacket.SetPacketType = setHook
 app.Step = stepHook
 lawn.Board.CanPlantAt = canHook
 lawn.Board.PlantingRequirementsMet = reqHook
+lawn.Board.MouseDownWithPlant = mouseHook
+lawn.Plant.Die = dieHook
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "ZVPControlPanel"
@@ -432,8 +477,8 @@ status.TextColor3 = Color3.fromRGB(146, 202, 170)
 local stackBtn = button("PlantStacking", "Plant stacking: OFF", 2, 5, 264, 35, plantPage)
 local directBtn = button("DirectUpgrades", "Direct upgrades: OFF", 2, 48, 264, 35, plantPage)
 local terrainBtn = button("AnyTerrain", "Plant anywhere: OFF", 2, 91, 264, 35, plantPage)
-label("PlantInfo", "Stack plants, skip upgrade bases, or plant on", 3, 143, 264, 22, plantPage, 12)
-label("PlantInfo2", "grass, water and roofs. Each option is separate.", 3, 166, 264, 22, plantPage, 12)
+label("PlantInfo", "Stack normal and upgraded plants, or skip", 3, 143, 264, 22, plantPage, 12)
+label("PlantInfo2", "upgrade bases. Anywhere includes craters.", 3, 166, 264, 22, plantPage, 12)
 
 local esc = button("Escape", "ESC / Pause", 2, 3, 264, 36, touchPage)
 local cancel = button("Cancel", "Right-click / Cancel", 2, 44, 264, 36, touchPage)
@@ -769,6 +814,9 @@ local function cleanup()
     if app.Step == stepHook then app.Step = oldStep end
     if lawn.Board.CanPlantAt == canHook then lawn.Board.CanPlantAt = oldCan end
     if lawn.Board.PlantingRequirementsMet == reqHook then lawn.Board.PlantingRequirementsMet = oldReq end
+    if lawn.Board.MouseDownWithPlant == mouseHook then lawn.Board.MouseDownWithPlant = oldMouse end
+    if lawn.Plant.Die == dieHook then lawn.Plant.Die = oldDie end
+    keepPlant = nil
     for _, conn in conns do conn:Disconnect() end
     table.clear(conns)
     if gui.Parent then gui:Destroy() end

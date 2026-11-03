@@ -40,7 +40,10 @@ local opts = {
     speed = 1,
     coins = 99999,
     autoCoins = true,
-    unlockAll = true
+    unlockAll = true,
+    stack = false,
+    direct = false,
+    terrain = false
 }
 
 local conns = {}
@@ -50,6 +53,7 @@ local oldPlant = lawn.SeedPacket.WasPlanted
 local oldSet = lawn.SeedPacket.SetPacketType
 local oldStep = app.Step
 local oldCan = lawn.Board.CanPlantAt
+local oldReq = lawn.Board.PlantingRequirementsMet
 local speedCarry = 0
 local noSeed = enums.SeedType.SEED_NONE
 local done = setmetatable({}, {__mode = "k"})
@@ -188,38 +192,54 @@ local stepHook = function(p)
     end
 end
 
-local plantOk = enums.PlantingReason.PLANTING_OK
-local plantBlocked = enums.PlantingReason.PLANTING_NOT_HERE
+local pr = enums.PlantingReason
+local st = enums.SeedType
+local gt = enums.GridSquareType
 local stackSkip = {}
-
-for _, name in {
-    "SEED_LILYPAD",
-    "SEED_FLOWERPOT",
-    "SEED_PUMPKINSHELL",
-    "SEED_GRAVEBUSTER",
-    "SEED_INSTANT_COFFEE",
-    "SEED_TANGLEKELP",
-    "SEED_SEASHROOM",
-    "SEED_CATTAIL",
-    "SEED_COBCANNON"
-} do
-    local seed = enums.SeedType[name]
-    if seed then stackSkip[seed] = true end
+for _, name in {"SEED_LILYPAD","SEED_FLOWERPOT","SEED_PUMPKINSHELL","SEED_GRAVEBUSTER","SEED_INSTANT_COFFEE","SEED_TANGLEKELP","SEED_SEASHROOM","SEED_CATTAIL","SEED_COBCANNON"} do
+    if st[name] then stackSkip[st[name]] = true end
 end
-
+local terrainErr = {}
+for _, name in {"PLANTING_ONLY_IN_POOL","PLANTING_NOT_ON_WATER","PLANTING_NEEDS_POT","PLANTING_NEEDS_GROUND","PLANTING_ONLY_ON_GROUND"} do
+    if pr[name] then terrainErr[pr[name]] = true end
+end
+local reqHook = function(b, seed, ...)
+    if alive and opts.direct and lawn.Plant.IsUpgrade(seed) then return true end
+    return oldReq(b, seed, ...)
+end
+local function safeCob(b, x, y)
+    local col = b.mGridSquareType[x + 1]
+    local tile = col and col[y]
+    if not tile or tile == gt.GRIDSQUARE_NONE or tile == gt.GRIDSQUARE_DIRT then return false end
+    local plants = b:GetPlantsOnLawn(x + 1, y, lawn.Board.NewPlantsOnLawn())
+    return not plants or not plants.mNormalPlant
+end
 local canHook = function(b, x, y, seed)
     local reason = oldCan(b, x, y, seed)
-    if not alive or reason ~= plantBlocked or stackSkip[seed]
-        or lawn.Plant.IsUpgrade(seed) or lawn.Plant.IsFlying(seed) then
-        return reason
+    if not alive or reason == pr.PLANTING_OK or not (opts.stack or opts.direct or opts.terrain) then return reason end
+    if b.mApp.mGameMode == enums.GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN or b.mChallenge:CanPlantAt(x, y, seed) ~= pr.PLANTING_OK then return reason end
+    local col = b.mGridSquareType[x]
+    local tile = col and col[y]
+    if not tile or tile == gt.GRIDSQUARE_NONE or tile == gt.GRIDSQUARE_DIRT then return reason end
+    local up = lawn.Plant.IsUpgrade(seed)
+    local plants = b:GetPlantsOnLawn(x, y, lawn.Board.NewPlantsOnLawn())
+    local normal = plants and plants.mNormalPlant
+    local canStack = opts.stack and normal and not stackSkip[seed] and not up and not lawn.Plant.IsFlying(seed)
+    if reason == pr.PLANTING_NOT_HERE and canStack then return pr.PLANTING_OK end
+    if opts.direct and up and reason == pr.PLANTING_NEEDS_UPGRADE and not normal and not (plants and plants.mFlyingPlant) then
+        if seed == st.SEED_CATTAIL and tile ~= gt.GRIDSQUARE_POOL and not opts.terrain then return reason end
+        if seed == st.SEED_COBCANNON and not safeCob(b, x, y) then return reason end
+        return pr.PLANTING_OK
     end
-    if b.mApp.mGameMode == enums.GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN
-        or b.mChallenge:CanPlantAt(x, y, seed) ~= plantOk then
-        return reason
-    end
-    local found = b:GetPlantsOnLawn(x, y, lawn.Board.NewPlantsOnLawn())
-    if found and found.mNormalPlant then
-        return plantOk
+    if opts.terrain and terrainErr[reason] and (not up or opts.direct) then
+        if normal and not canStack then return reason end
+        if plants then
+            if plants.mUnderPlant and (seed == st.SEED_LILYPAD or seed == st.SEED_FLOWERPOT) then return reason end
+            if plants.mFlyingPlant and lawn.Plant.IsFlying(seed) then return reason end
+            if plants.mPumpkinPlant and seed == st.SEED_PUMPKINSHELL then return reason end
+        end
+        if seed == st.SEED_COBCANNON and not safeCob(b, x, y) then return reason end
+        return pr.PLANTING_OK
     end
     return reason
 end
@@ -228,6 +248,7 @@ lawn.SeedPacket.WasPlanted = plantHook
 lawn.SeedPacket.SetPacketType = setHook
 app.Step = stepHook
 lawn.Board.CanPlantAt = canHook
+lawn.Board.PlantingRequirementsMet = reqHook
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "ZVPControlPanel"
@@ -318,10 +339,11 @@ local tabs = create("Frame", {
 }, panel)
 
 local mobile = UIS.TouchEnabled
-local cheatsTab = button("SettingsTab", "Settings", 0, 0, mobile and 61 or 86, 30, tabs)
-local speedTab = button("SpeedTab", "Speed", mobile and 65 or 91, 0, mobile and 61 or 86, 30, tabs)
-local unlockTab = button("UnlockTab", "Unlocks", mobile and 130 or 182, 0, mobile and 70 or 86, 30, tabs)
-local touchTab = button("TouchTab", "Touch", 204, 0, 64, 30, tabs)
+local cheatsTab = button("SettingsTab", "Settings", 0, 0, mobile and 51 or 64, 30, tabs)
+local speedTab = button("SpeedTab", "Speed", mobile and 54 or 68, 0, mobile and 50 or 64, 30, tabs)
+local unlockTab = button("UnlockTab", "Unlocks", mobile and 107 or 136, 0, mobile and 54 or 64, 30, tabs)
+local plantTab = button("PlantTab", "Plants", mobile and 164 or 204, 0, mobile and 50 or 64, 30, tabs)
+local touchTab = button("TouchTab", "Touch", 217, 0, 51, 30, tabs)
 touchTab.Visible = mobile
 
 local settings = create("Frame", {
@@ -329,6 +351,14 @@ local settings = create("Frame", {
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(9, 80),
     Size = UDim2.fromOffset(268, 237)
+}, panel)
+
+local plantPage = create("Frame", {
+    Name = "PlantControls",
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(9, 80),
+    Size = UDim2.fromOffset(268, 237),
+    Visible = false
 }, panel)
 
 local touchPage = create("Frame", {
@@ -397,6 +427,12 @@ local coolSet = button("SetCooldown", "Set", 197, 133, 69, 33, settings)
 local coolBtn = button("CustomCooldown", "Custom cooldown: ON", 2, 171, 264, 31, settings)
 local status = label("Status", "Ready", 3, 210, 260, 23, settings, 12)
 status.TextColor3 = Color3.fromRGB(146, 202, 170)
+
+local stackBtn = button("PlantStacking", "Plant stacking: OFF", 2, 5, 264, 35, plantPage)
+local directBtn = button("DirectUpgrades", "Direct upgrades: OFF", 2, 48, 264, 35, plantPage)
+local terrainBtn = button("AnyTerrain", "Plant anywhere: OFF", 2, 91, 264, 35, plantPage)
+label("PlantInfo", "Stack plants, skip upgrade bases, or plant on", 3, 143, 264, 22, plantPage, 12)
+label("PlantInfo2", "grass, water and roofs. Each option is separate.", 3, 166, 264, 22, plantPage, 12)
 
 local esc = button("Escape", "ESC / Pause", 2, 3, 264, 36, touchPage)
 local cancel = button("Cancel", "Right-click / Cancel", 2, 44, 264, 36, touchPage)
@@ -488,6 +524,17 @@ connect(coolBtn.Activated, function()
     feedback(opts.customCd and "Custom recharge enabled." or "Normal recharge enabled.")
 end)
 
+local function bindPlant(btn, opt, name)
+    connect(btn.Activated, function()
+        opts[opt] = not opts[opt]
+        btn.Text = name .. ": " .. (opts[opt] and "ON" or "OFF")
+    end)
+end
+
+bindPlant(stackBtn, "stack", "Plant stacking")
+bindPlant(directBtn, "direct", "Direct upgrades")
+bindPlant(terrainBtn, "terrain", "Plant anywhere")
+
 local function setSpeed(value)
     local n = tonumber(value)
     if not n or n ~= n or n == math.huge or n == -math.huge or n < 1 then
@@ -552,20 +599,24 @@ local function openTab(name)
     local isSpeed = name == "Speed"
     local isUnlock = name == "Unlocks"
     local isTouch = name == "Touch" and mobile
+    local isPlant = name == "Plants"
     settings.Visible = isSettings
     speedPage.Visible = isSpeed
     unlockPage.Visible = isUnlock
     touchPage.Visible = isTouch
+    plantPage.Visible = isPlant
     cheatsTab.BackgroundColor3 = isSettings and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
     speedTab.BackgroundColor3 = isSpeed and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
     unlockTab.BackgroundColor3 = isUnlock and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
     touchTab.BackgroundColor3 = isTouch and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
+    plantTab.BackgroundColor3 = isPlant and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
 end
 
 connect(cheatsTab.Activated, function() openTab("Settings") end)
 connect(speedTab.Activated, function() openTab("Speed") end)
 connect(unlockTab.Activated, function() openTab("Unlocks") end)
 connect(touchTab.Activated, function() openTab("Touch") end)
+connect(plantTab.Activated, function() openTab("Plants") end)
 openTab("Settings")
 
 connect(esc.Activated, function() key(27) end)
@@ -616,6 +667,7 @@ local function togglePanel()
     tabs.Visible = not hidden
     settings.Visible = not hidden
     touchPage.Visible = false
+    plantPage.Visible = false
     speedPage.Visible = false
     unlockPage.Visible = false
     panel.Size = UDim2.fromOffset(286, hidden and 38 or 326)
@@ -715,6 +767,7 @@ local function cleanup()
     if lawn.SeedPacket.SetPacketType == setHook then lawn.SeedPacket.SetPacketType = oldSet end
     if app.Step == stepHook then app.Step = oldStep end
     if lawn.Board.CanPlantAt == canHook then lawn.Board.CanPlantAt = oldCan end
+    if lawn.Board.PlantingRequirementsMet == reqHook then lawn.Board.PlantingRequirementsMet = oldReq end
     for _, conn in conns do conn:Disconnect() end
     table.clear(conns)
     if gui.Parent then gui:Destroy() end

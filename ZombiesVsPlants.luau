@@ -14,10 +14,9 @@ if not pvz then return end
 
 local ok, app = pcall(require, pvz.Engine.App)
 local ok2, lawn = pcall(require, pvz.Game.Lawn)
-local ok3, renderer = pcall(require, pvz.Engine.Renderer)
 local ok4, enums = pcall(require, pvz.Game.ConstEnums)
 
-if not (ok and ok2 and ok3 and ok4 and app and lawn and renderer and enums) then
+if not (ok and ok2 and ok4 and app and lawn and enums) then
     warn("[Zombies vs. Plants] The game modules are not available.")
     return
 end
@@ -47,10 +46,6 @@ local opts = {
 local conns = {}
 local alive = true
 local lastX, lastY = 400, 300
-local finger = nil
-local down = false
-local moved = false
-local mx, my = 400, 300
 local oldPlant = lawn.SeedPacket.WasPlanted
 local oldSet = lawn.SeedPacket.SetPacketType
 local oldStep = app.Step
@@ -654,64 +649,6 @@ panel.Position = UDim2.fromOffset(math.max(8, gui.AbsoluteSize.X - 294), 55)
 connect(gui:GetPropertyChangedSignal("AbsoluteSize"), fit)
 fit()
 
-local function onTouch(input)
-    if finger or not alive then return end
-    local pos = rawPos(input)
-    local pp, sz = panel.AbsolutePosition, panel.AbsoluteSize
-    if pos.X >= pp.X and pos.X <= pp.X + sz.X and pos.Y >= pp.Y and pos.Y <= pp.Y + sz.Y then return end
-    local x, y = renderer.ScreenToVirtual(pos.X, pos.Y)
-    x, y = math.floor(x), math.floor(y)
-    if x < 0 or x >= 800 or y < 0 or y >= 600 then return end
-    finger = input
-    down = true
-    lastX, lastY = x, y
-    queue(function(wm)
-        wm:MouseMove(x, y)
-        wm:MouseDown(x, y, 1)
-    end)
-end
-
-local function onMove(input)
-    if input ~= finger then return end
-    local pos = rawPos(input)
-    local x, y = renderer.ScreenToVirtual(pos.X, pos.Y)
-    lastX, lastY = math.floor(x), math.floor(y)
-    mx, my = lastX, lastY
-    if moved then return end
-    moved = true
-    queue(function(wm)
-        moved = false
-        wm:MouseMove(mx, my)
-    end)
-end
-
-local function onEnd(input)
-    if input ~= finger then return end
-    finger = nil
-    if not down then return end
-    down = false
-    local pos = rawPos(input)
-    local x, y = renderer.ScreenToVirtual(pos.X, pos.Y)
-    lastX, lastY = math.floor(x), math.floor(y)
-    queue(function(wm)
-        wm:MouseMove(lastX, lastY)
-        wm:MouseUp(lastX, lastY, 1)
-    end)
-end
-
-if mobile then
-    connect(UIS.TouchStarted, onTouch)
-    connect(UIS.TouchMoved, onMove)
-    connect(UIS.TouchEnded, onEnd)
-    connect(UIS.WindowFocusReleased, function()
-        finger = nil
-        if down then
-            down = false
-            queue(function(wm) wm:MouseUp(lastX, lastY, 1) end)
-        end
-    end)
-end
-
 local elapsed = 0
 connect(RunService.Heartbeat, function(dt)
     elapsed += dt
@@ -735,12 +672,6 @@ end)
 
 local function cleanup()
     if not alive then return end
-    if down then
-        local b = board()
-        if b and app.Instance and app.Instance.mWidgetManager then
-            pcall(function() app.Instance.mWidgetManager:MouseUp(lastX, lastY, 1) end)
-        end
-    end
     alive = false
     if lawn.SeedPacket.WasPlanted == plantHook then lawn.SeedPacket.WasPlanted = oldPlant end
     if lawn.SeedPacket.SetPacketType == setHook then lawn.SeedPacket.SetPacketType = oldSet end

@@ -217,10 +217,11 @@ end
 local canHook = function(b, x, y, seed)
     local reason = oldCan(b, x, y, seed)
     if not alive or reason == pr.PLANTING_OK or not (opts.stack or opts.direct or opts.terrain) then return reason end
-    if b.mApp.mGameMode == enums.GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN or b.mChallenge:CanPlantAt(x, y, seed) ~= pr.PLANTING_OK then return reason end
     local col = b.mGridSquareType[x]
     local tile = col and col[y]
     if not tile or tile == gt.GRIDSQUARE_NONE or tile == gt.GRIDSQUARE_DIRT then return reason end
+    if b.mApp.mGameMode == enums.GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN or b.mChallenge:CanPlantAt(x, y, seed) ~= pr.PLANTING_OK then return reason end
+    if b:GetGraveStoneAt(x, y) or b:GetCraterAt(x, y) or b:GetScaryPotAt(x, y) or b:IsIceAt(x, y) then return reason end
     local up = lawn.Plant.IsUpgrade(seed)
     local plants = b:GetPlantsOnLawn(x, y, lawn.Board.NewPlantsOnLawn())
     local normal = plants and plants.mNormalPlant

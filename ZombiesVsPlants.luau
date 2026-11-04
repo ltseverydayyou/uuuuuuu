@@ -12,12 +12,33 @@ local player = Players.LocalPlayer
 local pvz = game:GetService("ReplicatedFirst"):WaitForChild("PvZ", 15)
 if not pvz then return end
 
+local getId = getthreadidentity or getidentity
+local setId = setthreadidentity or setidentity
+local oldId
+
+if type(getId) == "function" and type(setId) == "function" then
+    local okId, id = pcall(getId)
+    if okId then
+        oldId = id
+        if id ~= 2 then pcall(setId, 2) end
+    end
+end
+
 local ok, app = pcall(require, pvz.Engine.App)
 local ok2, lawn = pcall(require, pvz.Game.Lawn)
 local ok4, enums = pcall(require, pvz.Game.ConstEnums)
+local ok3, seed, bmod, plant = pcall(function()
+    return lawn.SeedPacket, lawn.Board, lawn.Plant
+end)
 
-if not (ok and ok2 and ok4 and app and lawn and enums) then
-    warn("[Zombies vs. Plants] The game modules are not available.")
+if oldId ~= nil and oldId ~= 2 then
+    pcall(setId, oldId)
+end
+
+if not (ok and ok2 and ok4 and ok3 and app and lawn and enums and seed and bmod and plant) then
+    warn("[Zombies vs. Plants] Failed to load game modules: " .. tostring(
+        not ok and app or not ok2 and lawn or not ok4 and enums or not ok3 and seed
+    ))
     return
 end
 

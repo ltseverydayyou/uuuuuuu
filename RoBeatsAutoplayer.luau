@@ -3,14 +3,19 @@ if type(old) == "table" and type(old.Unload) == "function" then
     old:Unload()
 end
 
-local Run = cloneref and cloneref(game:GetService("RunService")) or game:GetService("RunService")
-local UIS = cloneref and cloneref(game:GetService("UserInputService")) or game:GetService("UserInputService")
-local RS = cloneref and cloneref(game:GetService("ReplicatedStorage")) or game:GetService("ReplicatedStorage")
-local Sounds = cloneref and cloneref(game:GetService("SoundService")) or game:GetService("SoundService")
-local okVim, VIM = pcall(function()
-    return cloneref and cloneref(game:GetService("VirtualInputManager")) or game:GetService("VirtualInputManager")
-end)
-local hasVim = okVim and VIM ~= nil
+local SR = shared.__lt_service_resolver
+if type(SR) ~= "table" or type(SR.cs) ~= "function" then
+    SR = assert(loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/ServiceResolver.luau"), "@ServiceResolver.luau"))()
+    assert(type(SR) == "table" and type(SR.cs) == "function", "ServiceResolver failed to load")
+    shared.__lt_service_resolver = SR
+end
+
+local Run = SR.cs("RunService", cloneref)
+local UIS = SR.cs("UserInputService", cloneref)
+local RS = SR.cs("ReplicatedStorage", cloneref)
+local Sounds = SR.cs("SoundService", cloneref)
+local VIM = SR.cs("VirtualInputManager", cloneref)
+local hasVim = VIM ~= nil
 local hasDebug = type(getconnections) == "function" and type(debug) == "table"
     and (type(debug.getupvalues) == "function" or type(debug.getupvalue) == "function")
     and type(debug.getconstants) == "function"
@@ -1007,12 +1012,10 @@ local function makeUI()
         st.lib = nil
         st:Unload()
     end)
-    local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(570, 390)
     local Window = Library:CreateWindow({
         Title = "RoBeats Autoplayer",
         Footer = "RoBeats!",
         Icon = "music",
-        Size = UDim2.fromOffset(math.clamp(viewport.X - 24, 280, 570), math.clamp(viewport.Y - 48, 240, 390)),
         Center = true,
         Resizable = true,
         AutoShow = true,

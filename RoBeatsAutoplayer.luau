@@ -243,19 +243,20 @@ local function sendHit(lane, now, tail, note)
         tapAt = not tail and now + st.tapMs / 1000 or nil,
         tail = tail,
         note = note,
+        idx = note and read(note.get_note_index, note),
     }
     st.attempts += 1
     return true
 end
 
 local function isSlot(obj)
-    return type(obj) == "table" and type(obj.get_active_note_display_mode) == "function"
-        and type(obj.is_lane_pressed) == "function"
+    return type(obj) == "table" and type(rawget(obj, "get_active_note_display_mode")) == "function"
+        and type(rawget(obj, "is_lane_pressed")) == "function"
 end
 
 local function isAudio(obj)
-    return type(obj) == "table" and type(obj.get_bgm) == "function"
-        and type(obj.is_playing) == "function" and type(obj.get_pre_start_time_ms) == "function"
+    return type(obj) == "table" and type(rawget(obj, "get_bgm")) == "function"
+        and type(rawget(obj, "is_playing")) == "function" and type(rawget(obj, "get_pre_start_time_ms")) == "function"
 end
 
 local function findPart(g, check)
@@ -277,24 +278,49 @@ local function findPart(g, check)
 end
 
 local function isList(obj)
-    return type(obj) == "table" and type(obj.get) == "function" and type(obj.count) == "function"
+    return type(obj) == "table" and type(rawget(obj, "get")) == "function"
+        and type(rawget(obj, "count")) == "function"
 end
 
 local function isNote(obj)
-    return type(obj) == "table" and type(obj.get_note_index) == "function"
-        and type(obj.get_track_index) == "function" and type(obj.get_state) == "function"
-        and type(obj.get_delta_time_from_hit_time) == "function"
+    return type(obj) == "table" and type(rawget(obj, "get_note_index")) == "function"
+        and type(rawget(obj, "get_track_index")) == "function" and type(rawget(obj, "get_state")) == "function"
+        and type(rawget(obj, "get_delta_time_from_hit_time")) == "function"
+end
+
+local function contains(values, wanted)
+    for _, value in values do
+        if value == wanted then
+            return true
+        end
+    end
+    return false
+end
+
+local function findSlot(g, calls)
+    for i, name in calls do
+        if name == "control_just_pressed" and type(calls[i + 1]) == "string" then
+            local getter = rawget(g, calls[i + 1])
+            if type(getter) == "function" and debug.info(getter, "a") == 1 then
+                local slot = read(getter, g)
+                if isSlot(slot) then
+                    return slot
+                end
+            end
+        end
+    end
+    for _, val in upvals(g.update) do
+        if isSlot(val) then
+            return val
+        end
+    end
+    return findPart(g, isSlot)
 end
 
 local function bindTrack(g)
+    local calls = consts(g.update)
     if not st.slot then
-        for _, val in upvals(g.update) do
-            if isSlot(val) then
-                st.slot = val
-                break
-            end
-        end
-        st.slot = st.slot or findPart(g, isSlot)
+        st.slot = findSlot(g, calls)
     end
     local slot = st.slot
     if not slot then
@@ -302,15 +328,13 @@ local function bindTrack(g)
     end
 
     if not st.pressFn or not st.relFn then
-        local calls = consts(g.update)
         for name, fn in slot do
             if type(fn) == "function" and debug.info(fn, "a") == 3 then
                 local c = consts(fn)
-                if table.find(c, "press") and not table.find(c, "release")
-                    and (not st.pressFn or table.find(calls, name)) then
+                local press, release = contains(c, "press"), contains(c, "release")
+                if press and not release and (not st.pressFn or contains(calls, name)) then
                     st.pressFn = fn
-                elseif table.find(c, "release") and not table.find(c, "press")
-                    and (not st.relFn or table.find(calls, name)) then
+                elseif release and not press and (not st.relFn or contains(calls, name)) then
                     st.relFn = fn
                 end
             end
@@ -320,7 +344,7 @@ local function bindTrack(g)
     if not st.notes and st.pressFn and st.relFn then
         local press = upvals(st.pressFn)
         for _, val in upvals(st.relFn) do
-            if isList(val) and table.find(press, val) then
+            if isList(val) and contains(press, val) then
                 local count = read(val.count, val)
                 if count == 0 or isNote(read(val.get, val, 1)) then
                     st.notes = val
@@ -353,6 +377,7 @@ local function resetTrack(g)
     st.notes = nil
     st.pressFn = nil
     st.relFn = nil
+    st.nextBind = 0
     st.nextKeys = 0
     st.lastPos = nil
 end
@@ -367,11 +392,14 @@ local function releaseDue(now, shift, clock)
         if held then
             if held.note then
                 local note = held.note
-                local active = read(note.is_tail_active, note)
-                local delta = active and read(note.get_delta_time_from_release_time, note)
-                if (type(delta) == "number" and delta >= shift)
-                    or (not active and now - held.since >= 0.12)
-                    or now - held.since >= 90 then
+                local state = read(note.get_state, note)
+                local delta = type(state) == "number" and state ~= 0
+                    and read(note.get_delta_time_from_release_time, note)
+                local tailT = delta == 0 and shift > 0 and read(note.get_tail_t, note)
+                if read(note.get_note_index, note) ~= held.idx or read(note.did_trigger_tail, note)
+                    or (type(delta) == "number" and delta >= shift)
+                    or (type(tailT) == "number" and tailT > 1)
+                    or ((not delta or delta == 0) and now - held.since >= 90) then
                     releaseLane(lane)
                 end
             elseif (held.tapAt and now >= held.tapAt) or (clock and held.tail and clock >= held.tail + shift) then
@@ -417,7 +445,8 @@ local function updateLocal(now)
             st.lastPos = pos
         end
     end
-    if not st.notes or not st.pressFn or not st.relFn then
+    if now >= st.nextBind and (not st.notes or (st.mode == "firesignal" and (not st.pressFn or not st.relFn))) then
+        st.nextBind = now + 0.25
         bindTrack(g)
     end
     if now >= st.nextKeys then
@@ -465,8 +494,12 @@ local function updateLocal(now)
                     if delta > math.max(90, shift + 32) then
                         st.done[idx] = true
                     elseif type(lane) == "number" and lane >= 1 and lane <= 4 and not tried[lane] then
+                        local held = st.down[lane]
+                        if held and held.note then
+                            continue
+                        end
                         tried[lane] = true
-                        local hold = type(note.get_delta_time_from_release_time) == "function"
+                        local hold = type(rawget(note, "get_delta_time_from_release_time")) == "function"
                         if sendHit(lane, now, hold, hold and note or nil) then
                             st.done[idx] = true
                         else
@@ -915,6 +948,7 @@ function st:Rebind()
         self.audio = nil
         self.pressFn = nil
         self.relFn = nil
+        self.nextBind = 0
         self.nextScan = 0
         self.nextKeys = 0
     end

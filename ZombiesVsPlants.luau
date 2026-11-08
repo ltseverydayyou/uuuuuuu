@@ -330,6 +330,23 @@ local stop = Instance.new("BindableEvent")
 stop.Name = "Stop"
 stop.Parent = gui
 
+local W, H, HEAD = 308, 418, 46
+local accent = Color3.fromRGB(94, 211, 168)
+local accentText = Color3.fromRGB(16, 27, 23)
+local panelBg = Color3.fromRGB(21, 25, 32)
+local headBg = Color3.fromRGB(29, 34, 42)
+local cardBg = Color3.fromRGB(31, 37, 46)
+local rowBg = Color3.fromRGB(38, 45, 56)
+local fieldBg = Color3.fromRGB(24, 29, 37)
+local chipOff = Color3.fromRGB(52, 61, 74)
+local lineCol = Color3.fromRGB(61, 71, 87)
+local textMain = Color3.fromRGB(238, 243, 249)
+local textMuted = Color3.fromRGB(154, 165, 181)
+local textDim = Color3.fromRGB(116, 127, 143)
+local okCol = Color3.fromRGB(134, 214, 176)
+local errCol = Color3.fromRGB(247, 148, 148)
+local dangerCol = Color3.fromRGB(128, 59, 67)
+
 local function create(class, props, parent)
     local obj = Instance.new(class)
     for k, v in props do obj[k] = v end
@@ -338,203 +355,535 @@ local function create(class, props, parent)
 end
 
 local function round(obj, radius)
-    create("UICorner", {CornerRadius = UDim.new(0, radius or 6)}, obj)
+    create("UICorner", {CornerRadius = UDim.new(0, radius or 8)}, obj)
+    return obj
 end
 
 local panel = create("Frame", {
     Name = "Panel",
-    BackgroundColor3 = Color3.fromRGB(25, 29, 37),
+    BackgroundColor3 = panelBg,
     BorderSizePixel = 0,
-    Size = UDim2.fromOffset(286, 326),
-    Active = true
+    Size = UDim2.fromOffset(W, H),
+    Active = true,
+    ClipsDescendants = true
 }, gui)
-round(panel, 7)
+round(panel, 8)
 
-local stroke = create("UIStroke", {
-    Color = Color3.fromRGB(75, 84, 99),
+create("UIStroke", {
+    Color = lineCol,
     Thickness = 1,
-    Transparency = 0.24
+    Transparency = 0.18
 }, panel)
 
 local scale = create("UIScale", {Scale = 1}, panel)
+
 local head = create("Frame", {
     Name = "Header",
-    BackgroundColor3 = Color3.fromRGB(35, 40, 50),
+    BackgroundColor3 = headBg,
     BorderSizePixel = 0,
-    Size = UDim2.new(1, 0, 0, 38),
+    Size = UDim2.new(1, 0, 0, HEAD),
     Active = true
 }, panel)
-round(head, 7)
+round(head, 8)
+
+create("Frame", {
+    Name = "Accent",
+    BackgroundColor3 = accent,
+    BorderSizePixel = 0,
+    Position = UDim2.fromOffset(10, 13),
+    Size = UDim2.fromOffset(3, 20)
+}, head)
 
 create("TextLabel", {
     Name = "Title",
     BackgroundTransparency = 1,
     Text = "Zombies vs. Plants",
     Font = Enum.Font.GothamBold,
-    TextSize = 15,
-    TextColor3 = Color3.fromRGB(242, 246, 251),
+    TextSize = 13,
+    TextColor3 = textMain,
     TextXAlignment = Enum.TextXAlignment.Left,
-    Position = UDim2.fromOffset(11, 0),
-    Size = UDim2.fromOffset(190, 38)
+    Position = UDim2.fromOffset(20, 6),
+    Size = UDim2.new(1, -96, 0, 19)
 }, head)
 
-local function button(name, title, x, y, w, h, parent, bg)
+create("TextLabel", {
+    Name = "Subtitle",
+    BackgroundTransparency = 1,
+    Text = "CONTROL PANEL",
+    Font = Enum.Font.GothamBold,
+    TextSize = 9,
+    TextColor3 = accent,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Position = UDim2.fromOffset(20, 24),
+    Size = UDim2.new(1, -96, 0, 13)
+}, head)
+
+local function smallButton(name, text, x, width, bg, fg)
     local b = create("TextButton", {
         Name = name,
-        Text = title,
-        Font = Enum.Font.GothamMedium,
-        TextSize = 13,
-        TextColor3 = Color3.fromRGB(242, 244, 247),
-        BackgroundColor3 = bg or Color3.fromRGB(54, 62, 75),
+        Text = text,
+        Font = Enum.Font.GothamBold,
+        TextSize = 15,
+        TextColor3 = fg,
+        BackgroundColor3 = bg,
         BorderSizePixel = 0,
         AutoButtonColor = true,
-        Position = UDim2.fromOffset(x, y),
-        Size = UDim2.fromOffset(w, h)
-    }, parent)
-    round(b, 5)
+        Position = UDim2.new(1, x, 0, 10),
+        Size = UDim2.fromOffset(width, 26)
+    }, head)
+    round(b, 6)
     return b
 end
 
-local mini = button("Minimize", "–", 222, 5, 25, 28, head)
-local close = button("Close", "×", 251, 5, 27, 28, head, Color3.fromRGB(127, 57, 63))
-
-local tabs = create("Frame", {
-    Name = "Tabs",
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(9, 43),
-    Size = UDim2.fromOffset(268, 31)
-}, panel)
+local mini = smallButton("Minimize", "–", -64, 25, rowBg, textMain)
+local close = smallButton("Close", "×", -35, 25, dangerCol, Color3.fromRGB(245, 213, 216))
 
 local mobile = UIS.TouchEnabled
-local cheatsTab = button("SettingsTab", "Settings", 0, 0, mobile and 51 or 64, 30, tabs)
-local speedTab = button("SpeedTab", "Speed", mobile and 54 or 68, 0, mobile and 50 or 64, 30, tabs)
-local unlockTab = button("UnlockTab", "Unlocks", mobile and 107 or 136, 0, mobile and 54 or 64, 30, tabs)
-local plantTab = button("PlantTab", "Plants", mobile and 164 or 204, 0, mobile and 50 or 64, 30, tabs)
-local touchTab = button("TouchTab", "Touch", 217, 0, 51, 30, tabs)
+local nav = create("Frame", {
+    Name = "Nav",
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(0, HEAD),
+    Size = UDim2.new(1, 0, 0, 38)
+}, panel)
+create("UIPadding", {
+    PaddingLeft = UDim.new(0, 8),
+    PaddingRight = UDim.new(0, 8),
+    PaddingTop = UDim.new(0, 4),
+    PaddingBottom = UDim.new(0, 4)
+}, nav)
+create("UIListLayout", {
+    Padding = UDim.new(0, 4),
+    FillDirection = Enum.FillDirection.Horizontal,
+    SortOrder = Enum.SortOrder.LayoutOrder,
+    VerticalAlignment = Enum.VerticalAlignment.Center
+}, nav)
+
+local tabCount = mobile and 5 or 4
+local function tabButton(name, title, order)
+    local b = create("TextButton", {
+        Name = name,
+        Text = title,
+        Font = Enum.Font.GothamBold,
+        TextSize = 11,
+        TextColor3 = textMuted,
+        BackgroundColor3 = cardBg,
+        BorderSizePixel = 0,
+        AutoButtonColor = true,
+        LayoutOrder = order,
+        Size = UDim2.new(1 / tabCount, -4, 1, 0)
+    }, nav)
+    round(b, 6)
+    return b
+end
+
+local cheatsTab = tabButton("SettingsTab", "Settings", 1)
+local speedTab = tabButton("SpeedTab", "Speed", 2)
+local unlockTab = tabButton("UnlockTab", "Unlocks", 3)
+local plantTab = tabButton("PlantTab", "Plants", 4)
+local touchTab = tabButton("TouchTab", "Touch", 5)
 touchTab.Visible = mobile
 
-local settings = create("Frame", {
-    Name = "Settings",
+local BODY_Y = HEAD + 40
+local body = create("Frame", {
+    Name = "Body",
     BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(9, 80),
-    Size = UDim2.fromOffset(268, 237)
+    Position = UDim2.fromOffset(8, BODY_Y),
+    Size = UDim2.new(1, -16, 1, -(BODY_Y + 8))
 }, panel)
 
-local plantPage = create("Frame", {
-    Name = "PlantControls",
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(9, 80),
-    Size = UDim2.fromOffset(268, 237),
-    Visible = false
-}, panel)
+local orderMap = setmetatable({}, {__mode = "k"})
 
-local touchPage = create("Frame", {
-    Name = "TouchControls",
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(9, 80),
-    Size = UDim2.fromOffset(268, 237),
-    Visible = false
-}, panel)
+local function nextOrder(parent)
+    local n = (orderMap[parent] or 0) + 1
+    orderMap[parent] = n
+    return n
+end
 
-local speedPage = create("Frame", {
-    Name = "SpeedControls",
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(9, 80),
-    Size = UDim2.fromOffset(268, 237),
-    Visible = false
-}, panel)
+local function addList(parent, pad, horizontal)
+    create("UIListLayout", {
+        Padding = UDim.new(0, pad),
+        FillDirection = horizontal and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        VerticalAlignment = horizontal and Enum.VerticalAlignment.Center or Enum.VerticalAlignment.Top,
+        HorizontalAlignment = Enum.HorizontalAlignment.Left
+    }, parent)
+end
 
-local unlockPage = create("Frame", {
-    Name = "UnlockControls",
-    BackgroundTransparency = 1,
-    Position = UDim2.fromOffset(9, 80),
-    Size = UDim2.fromOffset(268, 237),
-    Visible = false
-}, panel)
-
-local function label(name, title, x, y, w, h, parent, size)
-    return create("TextLabel", {
+local function makePage(name)
+    local p = create("ScrollingFrame", {
         Name = name,
         BackgroundTransparency = 1,
-        Text = title,
-        Font = Enum.Font.GothamMedium,
-        TextColor3 = Color3.fromRGB(212, 219, 229),
-        TextSize = size or 13,
+        BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1),
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = accent,
+        ScrollBarImageTransparency = 0.35,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        Visible = false,
+        ClipsDescendants = true
+    }, body)
+    addList(p, 8)
+    create("UIPadding", {
+        PaddingLeft = UDim.new(0, 2),
+        PaddingRight = UDim.new(0, 10),
+        PaddingTop = UDim.new(0, 6),
+        PaddingBottom = UDim.new(0, 10)
+    }, p)
+    return p
+end
+
+local settings = makePage("Settings")
+local speedPage = makePage("SpeedControls")
+local unlockPage = makePage("UnlockControls")
+local plantPage = makePage("PlantControls")
+local touchPage = makePage("TouchControls")
+
+local function section(parent, title)
+    return create("TextLabel", {
+        Name = "Section",
+        BackgroundTransparency = 1,
+        Text = string.upper(title),
+        Font = Enum.Font.GothamBold,
+        TextSize = 9,
+        TextColor3 = textDim,
         TextXAlignment = Enum.TextXAlignment.Left,
-        Position = UDim2.fromOffset(x, y),
-        Size = UDim2.fromOffset(w, h)
+        Size = UDim2.new(1, 0, 0, 13),
+        LayoutOrder = nextOrder(parent)
     }, parent)
 end
 
-local function input(name, value, x, y, w, parent)
+local function card(parent)
+    local c = create("Frame", {
+        Name = "Card",
+        BackgroundColor3 = cardBg,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = nextOrder(parent)
+    }, parent)
+    round(c, 8)
+    create("UIStroke", {
+        Color = lineCol,
+        Thickness = 1,
+        Transparency = 0.58
+    }, c)
+    addList(c, 8)
+    create("UIPadding", {
+        PaddingLeft = UDim.new(0, 10),
+        PaddingRight = UDim.new(0, 10),
+        PaddingTop = UDim.new(0, 10),
+        PaddingBottom = UDim.new(0, 10)
+    }, c)
+    return c
+end
+
+local function label(parent, text, size, color, wrap)
+    return create("TextLabel", {
+        Name = "Label",
+        BackgroundTransparency = 1,
+        Text = text,
+        Font = Enum.Font.GothamMedium,
+        TextSize = size or 12,
+        TextColor3 = color or textMuted,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        TextWrapped = wrap or false,
+        Size = wrap and UDim2.new(1, 0, 0, 0) or UDim2.new(1, 0, 0, 15),
+        AutomaticSize = wrap and Enum.AutomaticSize.Y or Enum.AutomaticSize.None,
+        LayoutOrder = nextOrder(parent)
+    }, parent)
+end
+
+local function inputRow(parent, value, buttonText, placeholder)
+    local row = create("Frame", {
+        Name = "InputRow",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 34),
+        LayoutOrder = nextOrder(parent)
+    }, parent)
     local box = create("TextBox", {
-        Name = name,
+        Name = "Field",
         Text = value,
+        PlaceholderText = placeholder or "",
+        PlaceholderColor3 = textDim,
         ClearTextOnFocus = false,
         Font = Enum.Font.GothamMedium,
-        TextSize = 14,
-        TextColor3 = Color3.fromRGB(245, 246, 250),
-        BackgroundColor3 = Color3.fromRGB(46, 53, 65),
+        TextSize = 13,
+        TextColor3 = textMain,
+        BackgroundColor3 = fieldBg,
         BorderSizePixel = 0,
-        Size = UDim2.fromOffset(w, 33),
-        Position = UDim2.fromOffset(x, y),
-        TextXAlignment = Enum.TextXAlignment.Center
-    }, parent)
-    round(box, 5)
-    return box
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Size = UDim2.new(1, -82, 1, 0),
+        ClipsDescendants = true
+    }, row)
+    round(box, 6)
+    create("UIPadding", {
+        PaddingLeft = UDim.new(0, 10),
+        PaddingRight = UDim.new(0, 8)
+    }, box)
+    local btn = create("TextButton", {
+        Name = "Apply",
+        Text = buttonText,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        TextColor3 = accentText,
+        BackgroundColor3 = accent,
+        BorderSizePixel = 0,
+        AutoButtonColor = true,
+        Position = UDim2.new(1, -74, 0, 0),
+        Size = UDim2.fromOffset(74, 34)
+    }, row)
+    round(btn, 6)
+    return box, btn
 end
 
-label("SunLabel", "Sun amount", 2, 1, 250, 21, settings)
-local sunBox = input("SunInput", "9990", 2, 26, 188, settings)
-local sunSet = button("SetSun", "Set", 197, 26, 69, 33, settings)
-local autoBtn = button("AutoSun", "Auto-refill sun: ON", 2, 64, 264, 31, settings)
-label("CoolLabel", "Plant cooldown (seconds)", 2, 107, 264, 21, settings)
-local coolBox = input("CooldownInput", "0", 2, 133, 188, settings)
-local coolSet = button("SetCooldown", "Set", 197, 133, 69, 33, settings)
-local coolBtn = button("CustomCooldown", "Custom cooldown: ON", 2, 171, 264, 31, settings)
-local status = label("Status", "Ready", 3, 210, 260, 23, settings, 12)
-status.TextColor3 = Color3.fromRGB(146, 202, 170)
+local function toggleRow(parent, text)
+    local row = create("TextButton", {
+        Name = "Toggle",
+        Text = "",
+        BackgroundColor3 = rowBg,
+        BorderSizePixel = 0,
+        AutoButtonColor = true,
+        Size = UDim2.new(1, 0, 0, 40),
+        LayoutOrder = nextOrder(parent)
+    }, parent)
+    round(row, 6)
+    create("TextLabel", {
+        Name = "Title",
+        BackgroundTransparency = 1,
+        Text = text,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 12,
+        TextColor3 = textMain,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Position = UDim2.fromOffset(10, 0),
+        Size = UDim2.new(1, -80, 1, 0)
+    }, row)
+    local chip = create("TextLabel", {
+        Name = "State",
+        BackgroundColor3 = chipOff,
+        BorderSizePixel = 0,
+        Text = "OFF",
+        Font = Enum.Font.GothamBold,
+        TextSize = 10,
+        TextColor3 = textMuted,
+        TextXAlignment = Enum.TextXAlignment.Center,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        Position = UDim2.new(1, -60, 0.5, -12),
+        Size = UDim2.fromOffset(50, 24)
+    }, row)
+    round(chip, 6)
+    return row, chip
+end
 
-local stackBtn = button("PlantStacking", "Plant stacking: OFF", 2, 5, 264, 35, plantPage)
-local directBtn = button("DirectUpgrades", "Direct upgrades: OFF", 2, 48, 264, 35, plantPage)
-local terrainBtn = button("AnyTerrain", "Plant anywhere: OFF", 2, 91, 264, 35, plantPage)
-label("PlantInfo", "Stack normal and upgraded plants, or skip", 3, 143, 264, 22, plantPage, 12)
-label("PlantInfo2", "upgrade bases. Anywhere includes craters.", 3, 166, 264, 22, plantPage, 12)
+local function chipState(chip, on)
+    chip.Text = on and "ON" or "OFF"
+    chip.BackgroundColor3 = on and accent or chipOff
+    chip.TextColor3 = on and accentText or textMuted
+end
 
-local esc = button("Escape", "ESC / Pause", 2, 3, 264, 36, touchPage)
-local cancel = button("Cancel", "Right-click / Cancel", 2, 44, 264, 36, touchPage)
-local enter = button("Enter", "Enter", 2, 85, 129, 35, touchPage)
-local back = button("Backspace", "Backspace", 137, 85, 129, 35, touchPage)
-local typeBox = input("KeyboardInput", "", 2, 127, 192, touchPage)
-typeBox.PlaceholderText = "Type text here"
-local send = button("Send", "Send", 199, 127, 67, 33, touchPage)
-label("TouchHint", "Tap to select, drag to move or plant.", 2, 172, 265, 32, touchPage, 12)
-label("TouchHint2", "Use Settings to edit sun and cooldown.", 2, 197, 265, 32, touchPage, 12)
+local function statusRow(parent, text)
+    local row = create("Frame", {
+        Name = "Status",
+        BackgroundColor3 = rowBg,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 32),
+        LayoutOrder = nextOrder(parent)
+    }, parent)
+    round(row, 6)
+    local dot = create("Frame", {
+        Name = "Dot",
+        BackgroundColor3 = okCol,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(10, 9),
+        Size = UDim2.fromOffset(3, 14)
+    }, row)
+    local lab = create("TextLabel", {
+        Name = "Text",
+        BackgroundTransparency = 1,
+        Text = text,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        TextColor3 = okCol,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextWrapped = true,
+        Position = UDim2.fromOffset(18, 0),
+        Size = UDim2.new(1, -24, 1, 0)
+    }, row)
+    return lab, dot
+end
 
-label("SpeedLabel", "Game speed multiplier", 2, 3, 264, 23, speedPage)
-local speedBox = input("SpeedInput", "1", 2, 29, 188, speedPage)
-local speedSet = button("SetSpeed", "Apply", 197, 29, 69, 33, speedPage)
-label("SpeedHint", "Enter any multiplier from 1x upward.", 2, 69, 264, 24, speedPage, 12)
-local rate1 = button("Speed1", "1x", 2, 100, 60, 34, speedPage)
-local rate5 = button("Speed5", "5x", 70, 100, 60, 34, speedPage)
-local rate2 = button("Speed2", "2x", 138, 100, 60, 34, speedPage)
-local rate10 = button("Speed10", "10x", 206, 100, 60, 34, speedPage)
-local speedInfo = label("SpeedInfo", "Current speed: 1x", 2, 146, 264, 28, speedPage)
-speedInfo.TextColor3 = Color3.fromRGB(146, 202, 170)
-label("SpeedWarn", "Actual speed depends on device performance.", 2, 181, 264, 28, speedPage, 12)
+local function presetRow(parent, values)
+    local row = create("Frame", {
+        Name = "Presets",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 32),
+        LayoutOrder = nextOrder(parent)
+    }, parent)
+    addList(row, 6, true)
+    local map = {}
+    for i, value in values do
+        local b = create("TextButton", {
+            Name = "Speed" .. value,
+            Text = value .. "x",
+            Font = Enum.Font.GothamBold,
+            TextSize = 12,
+            TextColor3 = textMain,
+            BackgroundColor3 = rowBg,
+            BorderSizePixel = 0,
+            AutoButtonColor = true,
+            LayoutOrder = i,
+            Size = UDim2.new(1 / #values, -5, 1, 0)
+        }, row)
+        round(b, 6)
+        map[value] = b
+    end
+    return map
+end
 
-label("CoinsLabel", "Coins (profile balance)", 2, 3, 264, 23, unlockPage)
-local coinsBox = input("CoinsInput", "99999", 2, 29, 188, unlockPage)
-local coinsSet = button("SetCoins", "Set", 197, 29, 69, 33, unlockPage)
-local coinsToggle = button("UnlimitedCoins", "Unlimited coins: ON", 2, 70, 264, 34, unlockPage)
-local unlockBtn = button("UnlockEverything", "Unlock everything", 2, 116, 264, 39, unlockPage, Color3.fromRGB(63, 111, 82))
-local unlockInfo = label("UnlockStatus", "Adventure, modes, plants and shop items", 2, 165, 264, 28, unlockPage, 12)
-unlockInfo.TextColor3 = Color3.fromRGB(146, 202, 170)
-label("UnlockHint", "Saves to your active game profile.", 2, 197, 264, 29, unlockPage, 12)
+local function wideButton(parent, text, primary, height)
+    local b = create("TextButton", {
+        Name = "Action",
+        Text = text,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        TextColor3 = primary and accentText or textMain,
+        BackgroundColor3 = primary and accent or rowBg,
+        BorderSizePixel = 0,
+        AutoButtonColor = true,
+        Size = UDim2.new(1, 0, 0, height or 38),
+        LayoutOrder = nextOrder(parent)
+    }, parent)
+    round(b, 6)
+    return b
+end
+
+local function buttonPair(parent, leftText, rightText)
+    local row = create("Frame", {
+        Name = "Pair",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 36),
+        LayoutOrder = nextOrder(parent)
+    }, parent)
+    addList(row, 8, true)
+    local left = create("TextButton", {
+        Name = "Left",
+        Text = leftText,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        TextColor3 = textMain,
+        BackgroundColor3 = rowBg,
+        BorderSizePixel = 0,
+        AutoButtonColor = true,
+        LayoutOrder = 1,
+        Size = UDim2.new(0.5, -4, 1, 0)
+    }, row)
+    round(left, 6)
+    local right = create("TextButton", {
+        Name = "Right",
+        Text = rightText,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        TextColor3 = textMain,
+        BackgroundColor3 = rowBg,
+        BorderSizePixel = 0,
+        AutoButtonColor = true,
+        LayoutOrder = 2,
+        Size = UDim2.new(0.5, -4, 1, 0)
+    }, row)
+    round(right, 6)
+    return left, right
+end
+
+section(settings, "Sun")
+local sunCard = card(settings)
+label(sunCard, "Sun amount", 12, textMuted)
+local sunBox, sunSet = inputRow(sunCard, "9990", "Apply")
+local autoBtn, autoChip = toggleRow(sunCard, "Auto-refill sun")
+
+section(settings, "Plant recharge")
+local coolCard = card(settings)
+label(coolCard, "Cooldown (seconds)", 12, textMuted)
+local coolBox, coolSet = inputRow(coolCard, "0", "Apply")
+label(coolCard, "0 means instant recharge.", 10, textDim)
+local coolBtn, coolChip = toggleRow(coolCard, "Custom cooldown")
+
+local status, statusDot = statusRow(settings, "Ready")
+
+section(speedPage, "Simulation")
+local speedCard = card(speedPage)
+label(speedCard, "Game speed multiplier", 12, textMuted)
+local speedBox, speedSet = inputRow(speedCard, "1", "Apply")
+label(speedCard, "Enter any multiplier from 1x upward.", 10, textDim, true)
+local speedPresets = presetRow(speedCard, {1, 2, 5, 10})
+local speedInfo, speedDot = statusRow(speedPage, "Current speed: 1x")
+label(speedPage, "Actual speed depends on device performance.", 10, textDim, true)
+
+section(unlockPage, "Profile economy")
+local coinCard = card(unlockPage)
+label(coinCard, "Coins (profile balance)", 12, textMuted)
+local coinsBox, coinsSet = inputRow(coinCard, "99999", "Apply")
+local coinsToggle, coinsChip = toggleRow(coinCard, "Unlimited coins")
+
+section(unlockPage, "Progression")
+local unlockCard = card(unlockPage)
+local unlockBtn = wideButton(unlockCard, "Unlock everything", true, 38)
+local unlockInfo, unlockDot = statusRow(unlockCard, "Adventure, modes, plants and shop items")
+label(unlockCard, "Saves to your active game profile.", 10, textDim, true)
+
+section(plantPage, "Planting rules")
+local plantCard = card(plantPage)
+local stackBtn, stackChip = toggleRow(plantCard, "Plant stacking")
+local directBtn, directChip = toggleRow(plantCard, "Direct upgrades")
+local terrainBtn, terrainChip = toggleRow(plantCard, "Any terrain")
+
+section(plantPage, "Details")
+local infoCard = card(plantPage)
+label(infoCard, "Stack normal and upgraded plants, or skip upgrade bases. Anywhere includes craters.", 11, textMuted, true)
+
+section(touchPage, "Key controls")
+local keyCard = card(touchPage)
+local esc, cancel = buttonPair(keyCard, "ESC / Pause", "Right-click / Cancel")
+local enter, back = buttonPair(keyCard, "Enter", "Backspace")
+
+section(touchPage, "Text input")
+local typeCard = card(touchPage)
+label(typeCard, "Send to game", 12, textMuted)
+local typeBox, send = inputRow(typeCard, "", "Send", "Type text here")
+local hintCard = card(touchPage)
+label(hintCard, "Tap to select, drag to move or plant.", 10, textDim, true)
+label(hintCard, "Use Settings to edit sun and cooldown.", 10, textDim, true)
+
+local function paintPresets()
+    for value, btn in speedPresets do
+        local on = opts.speed == value
+        btn.BackgroundColor3 = on and accent or rowBg
+        btn.TextColor3 = on and accentText or textMain
+    end
+end
+
+local function syncFields()
+    sunBox.Text = tostring(opts.sun)
+    coolBox.Text = tostring(opts.cooldown)
+    speedBox.Text = tostring(opts.speed)
+    coinsBox.Text = tostring(opts.coins)
+end
+
+local function syncToggles()
+    chipState(autoChip, opts.autoSun)
+    chipState(coolChip, opts.customCd)
+    chipState(coinsChip, opts.autoCoins)
+    chipState(stackChip, opts.stack)
+    chipState(directChip, opts.direct)
+    chipState(terrainChip, opts.terrain)
+end
 
 local function feedback(s, err)
     status.Text = s
-    status.TextColor3 = err and Color3.fromRGB(255, 151, 151) or Color3.fromRGB(146, 202, 170)
+    status.TextColor3 = err and errCol or okCol
+    statusDot.BackgroundColor3 = err and errCol or okCol
 end
 
 local function key(code, ch)
@@ -559,12 +908,12 @@ local function setCooldown()
     opts.cooldown = math.clamp(math.floor(val * 100 + 0.5) / 100, 0, 600)
     coolBox.Text = tostring(opts.cooldown)
     opts.customCd = true
-    coolBtn.Text = "Custom cooldown: ON"
+    chipState(coolChip, true)
     applyCd()
     feedback(opts.cooldown == 0 and "Instant recharge enabled." or ("Cooldown: " .. opts.cooldown .. "s"))
 end
 
-connect(sunSet.Activated, function()
+local function applySun()
     local val = tonumber(sunBox.Text)
     if not val or val ~= val or val == math.huge or val == -math.huge then
         feedback("Enter a valid sun amount.", true)
@@ -574,61 +923,75 @@ connect(sunSet.Activated, function()
     sunBox.Text = tostring(opts.sun)
     setSun()
     feedback("Sun set to " .. opts.sun)
+end
+
+connect(sunSet.Activated, applySun)
+connect(sunBox.FocusLost, function(submit)
+    if submit then applySun() end
 end)
 
 connect(autoBtn.Activated, function()
     opts.autoSun = not opts.autoSun
-    autoBtn.Text = "Auto-refill sun: " .. (opts.autoSun and "ON" or "OFF")
+    chipState(autoChip, opts.autoSun)
     if opts.autoSun then setSun() end
     feedback(opts.autoSun and "Auto-refill enabled." or "Auto-refill disabled.")
 end)
 
 connect(coolSet.Activated, setCooldown)
+connect(coolBox.FocusLost, function(submit)
+    if submit then setCooldown() end
+end)
 connect(coolBtn.Activated, function()
     opts.customCd = not opts.customCd
-    coolBtn.Text = "Custom cooldown: " .. (opts.customCd and "ON" or "OFF")
+    chipState(coolChip, opts.customCd)
     if opts.customCd then applyCd() end
     feedback(opts.customCd and "Custom recharge enabled." or "Normal recharge enabled.")
 end)
 
-local function bindPlant(btn, opt, name)
+local function bindPlant(btn, chip, opt)
     connect(btn.Activated, function()
         opts[opt] = not opts[opt]
-        btn.Text = name .. ": " .. (opts[opt] and "ON" or "OFF")
+        chipState(chip, opts[opt])
     end)
 end
 
-bindPlant(stackBtn, "stack", "Plant stacking")
-bindPlant(directBtn, "direct", "Direct upgrades")
-bindPlant(terrainBtn, "terrain", "Plant anywhere")
+bindPlant(stackBtn, stackChip, "stack")
+bindPlant(directBtn, directChip, "direct")
+bindPlant(terrainBtn, terrainChip, "terrain")
 
 local function setSpeed(value)
     local n = tonumber(value)
     if not n or n ~= n or n == math.huge or n == -math.huge or n < 1 then
         speedInfo.Text = "Enter a multiplier of 1x or higher."
-        speedInfo.TextColor3 = Color3.fromRGB(255, 151, 151)
+        speedInfo.TextColor3 = errCol
+        speedDot.BackgroundColor3 = errCol
         return
     end
     opts.speed = n
     speedCarry = 0
     speedBox.Text = tostring(opts.speed)
     speedInfo.Text = "Requested speed: " .. tostring(opts.speed) .. "x"
-    speedInfo.TextColor3 = Color3.fromRGB(146, 202, 170)
+    speedInfo.TextColor3 = okCol
+    speedDot.BackgroundColor3 = okCol
+    paintPresets()
 end
 
 connect(speedSet.Activated, function() setSpeed(speedBox.Text) end)
 connect(speedBox.FocusLost, function(enterPressed)
     if enterPressed then setSpeed(speedBox.Text) end
 end)
-connect(rate1.Activated, function() setSpeed(1) end)
-connect(rate5.Activated, function() setSpeed(5) end)
-connect(rate2.Activated, function() setSpeed(2) end)
-connect(rate10.Activated, function() setSpeed(10) end)
+
+for value, btn in speedPresets do
+    local v = value
+    connect(btn.Activated, function() setSpeed(v) end)
+end
 
 local function setCoins()
     local n = tonumber(coinsBox.Text)
     if not n or n ~= n or n == math.huge or n == -math.huge then
         unlockInfo.Text = "Enter a valid coin amount."
+        unlockInfo.TextColor3 = errCol
+        unlockDot.BackgroundColor3 = errCol
         return
     end
     opts.coins = math.clamp(math.floor(n), 0, 99999)
@@ -636,8 +999,12 @@ local function setCoins()
     if fillCoins() then
         saveProfile(app.Instance.mPlayerInfo)
         unlockInfo.Text = "Coins set to " .. opts.coins
+        unlockInfo.TextColor3 = okCol
+        unlockDot.BackgroundColor3 = okCol
     else
         unlockInfo.Text = "Select a game profile first."
+        unlockInfo.TextColor3 = errCol
+        unlockDot.BackgroundColor3 = errCol
     end
 end
 
@@ -647,19 +1014,33 @@ connect(coinsBox.FocusLost, function(submit)
 end)
 connect(coinsToggle.Activated, function()
     opts.autoCoins = not opts.autoCoins
-    coinsToggle.Text = "Unlimited coins: " .. (opts.autoCoins and "ON" or "OFF")
+    chipState(coinsChip, opts.autoCoins)
     if opts.autoCoins then fillCoins() end
     unlockInfo.Text = opts.autoCoins and "Coin auto-refill enabled." or "Coin auto-refill disabled."
+    unlockInfo.TextColor3 = okCol
+    unlockDot.BackgroundColor3 = okCol
 end)
 connect(unlockBtn.Activated, function()
     local a = app.Instance
     local p = a and a.mPlayerInfo
     if not p then
         unlockInfo.Text = "Select a game profile first."
+        unlockInfo.TextColor3 = errCol
+        unlockDot.BackgroundColor3 = errCol
         return
     end
-    unlockInfo.Text = unlockProfile(p) and "Everything unlocked and saved." or "Unlocked; profile save failed."
+    local saved = unlockProfile(p)
+    unlockInfo.Text = saved and "Everything unlocked and saved." or "Unlocked; profile save failed."
+    unlockInfo.TextColor3 = saved and okCol or errCol
+    unlockDot.BackgroundColor3 = saved and okCol or errCol
 end)
+
+local currentTab = "Settings"
+
+local function setTabStyle(btn, active)
+    btn.BackgroundColor3 = active and accent or cardBg
+    btn.TextColor3 = active and accentText or textMuted
+end
 
 local function openTab(name)
     local isSettings = name == "Settings"
@@ -672,11 +1053,15 @@ local function openTab(name)
     unlockPage.Visible = isUnlock
     touchPage.Visible = isTouch
     plantPage.Visible = isPlant
-    cheatsTab.BackgroundColor3 = isSettings and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
-    speedTab.BackgroundColor3 = isSpeed and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
-    unlockTab.BackgroundColor3 = isUnlock and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
-    touchTab.BackgroundColor3 = isTouch and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
-    plantTab.BackgroundColor3 = isPlant and Color3.fromRGB(65, 103, 151) or Color3.fromRGB(54, 62, 75)
+    currentTab = name
+    setTabStyle(cheatsTab, isSettings)
+    setTabStyle(speedTab, isSpeed)
+    setTabStyle(unlockTab, isUnlock)
+    setTabStyle(touchTab, isTouch)
+    setTabStyle(plantTab, isPlant)
+    syncFields()
+    syncToggles()
+    paintPresets()
 end
 
 connect(cheatsTab.Activated, function() openTab("Settings") end)
@@ -729,17 +1114,30 @@ connect(typeBox.FocusLost, function(submit)
 end)
 
 local hidden = false
+local function currentHeight()
+    return hidden and HEAD or H
+end
+
+local function fit()
+    local size = gui.AbsoluteSize
+    local sc = math.min(1, (size.X - 16) / W, (size.Y - 16) / H)
+    scale.Scale = math.max(0.34, sc)
+    local w = W * scale.Scale
+    local h = currentHeight() * scale.Scale
+    local pos = panel.Position
+    local x = math.clamp(pos.X.Offset, 0, math.max(0, size.X - w))
+    local y = math.clamp(pos.Y.Offset, 0, math.max(0, size.Y - h))
+    panel.Position = UDim2.fromOffset(x, y)
+end
+
 local function togglePanel()
     hidden = not hidden
-    tabs.Visible = not hidden
-    settings.Visible = not hidden
-    touchPage.Visible = false
-    plantPage.Visible = false
-    speedPage.Visible = false
-    unlockPage.Visible = false
-    panel.Size = UDim2.fromOffset(286, hidden and 38 or 326)
+    nav.Visible = not hidden
+    body.Visible = not hidden
+    panel.Size = UDim2.fromOffset(W, currentHeight())
     mini.Text = hidden and "+" or "–"
-    if not hidden then openTab("Settings") end
+    if not hidden then openTab(currentTab) end
+    fit()
 end
 
 connect(mini.Activated, togglePanel)
@@ -751,6 +1149,7 @@ end)
 
 local dragging = false
 local dragInput, dragStart, startPos
+
 local function rawPos(input)
     local ins = GuiService:GetGuiInset()
     return Vector2.new(input.Position.X + ins.X, input.Position.Y + ins.Y)
@@ -760,8 +1159,8 @@ local function movePanel(input)
     local delta = rawPos(input) - dragStart
     local vp = gui.AbsoluteSize
     local sc = scale.Scale
-    local w = 286 * sc
-    local h = (hidden and 38 or 326) * sc
+    local w = W * sc
+    local h = currentHeight() * sc
     local x = math.clamp(startPos.X + delta.X, 0, math.max(0, vp.X - w))
     local y = math.clamp(startPos.Y + delta.Y, 0, math.max(0, vp.Y - h))
     panel.Position = UDim2.fromOffset(x, y)
@@ -790,19 +1189,7 @@ connect(UIS.InputEnded, function(input)
     end
 end)
 
-local function fit()
-    local size = gui.AbsoluteSize
-    local sc = math.min(1, (size.X - 16) / 286, (size.Y - 16) / 326)
-    scale.Scale = math.max(0.4, sc)
-    local w = 286 * scale.Scale
-    local h = (hidden and 38 or 326) * scale.Scale
-    local pos = panel.Position
-    local x = math.clamp(pos.X.Offset, 0, math.max(0, size.X - w))
-    local y = math.clamp(pos.Y.Offset, 0, math.max(0, size.Y - h))
-    panel.Position = UDim2.fromOffset(x, y)
-end
-
-panel.Position = UDim2.fromOffset(math.max(8, gui.AbsoluteSize.X - 294), 55)
+panel.Position = UDim2.fromOffset(math.max(8, gui.AbsoluteSize.X - (W + 8)), 55)
 connect(gui:GetPropertyChangedSignal("AbsoluteSize"), fit)
 fit()
 
@@ -817,6 +1204,8 @@ connect(RunService.Heartbeat, function(dt)
         if opts.unlockAll and not done[p] then
             unlockProfile(p)
             unlockInfo.Text = "Everything unlocked on this profile."
+            unlockInfo.TextColor3 = okCol
+            unlockDot.BackgroundColor3 = okCol
         end
         if opts.autoCoins and p.mCoins ~= opts.coins then
             p.mCoins = opts.coins

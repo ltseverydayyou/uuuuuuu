@@ -2,7 +2,7 @@
 local _dex_boot = {
 	hostEnv = type(__NARootHost) == "table" and __NARootHost or ((getgenv and getgenv()) or _G or {}),
 	launch = getfenv(),
-	patch = "2026-10-31-api-json-1",
+	patch = "2026-11-08-remote-caller-1",
 	kind = "modular",
 }
 _dex_boot.hostGetfenv = _dex_boot.hostEnv.getfenv or getfenv
@@ -74,6 +74,7 @@ do
 		end
 	end
 end
+_dex_boot.privateRoot = _dex_boot.ensureTable(_dex_boot.regHost, "__dexplusplus_private")
 local _dex_env = {shared = {}, runtime = {}}
 local _dex_shared = _dex_env.shared
 _dex_boot.privateRoot.dex = _dex_env
@@ -759,7 +760,7 @@ Main = (function()
 	Main.StartupModuleList = {"Explorer","Properties","ScriptViewer"}
 	Main.DeferredModuleList = {"Console","SaveInstance","ModelViewer","ThemeManager","SettingsWindow"}
 	Main.ModuleList = {"Explorer","Properties","ScriptViewer","Console","SaveInstance","ModelViewer","SettingsWindow","ThemeManager"}
-	Main.OptionalModuleList = {"EnvExplorer","DataExplorer","DebugExplorer"}
+	Main.OptionalModuleList = {"EnvExplorer","DataExplorer","DebugExplorer","RemoteCaller"}
 	Main.Elevated = false
 	Main.AllowDraggableOnMobile = true
 	Main.MissingEnv = {}
@@ -775,8 +776,8 @@ Main = (function()
 	Main.ModuleHashData = {} -- prevent remote hash fetch; prefer local modules
 	Main.ModuleForceRefresh = false
 	Main.ForceRemoteModules = {Properties = true}
-	Main.ModuleCacheVersion = "2026-10-26-save-options-4"
-	Main.ForceRemoteModules = { SaveInstance = true }
+	Main.ModuleCacheVersion = "2026-11-08-remote-caller-1"
+	Main.ForceRemoteModules = { SaveInstance = true, Explorer = true, RemoteCaller = true }
 	Main.ModuleRefreshFlagFile = "DexPlusPlus/RefreshModules.txt"
 	Main.SettingsFile = "DexPlusSettings.json"
 	Main.UserSettingsFile = "DexPlusUserSettings.json"

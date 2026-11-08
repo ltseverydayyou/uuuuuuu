@@ -1379,26 +1379,15 @@ local function main()
 		if presentClasses["TouchTransmitter"] then context:AddRegistered("FIRE_TOUCHTRANSMITTER", firetouchinterest == nil) end
 		if presentClasses["ClickDetector"] then context:AddRegistered("FIRE_CLICKDETECTOR", fireclickdetector == nil) end
 		if presentClasses["ProximityPrompt"] then context:AddRegistered("FIRE_PROXIMITYPROMPT", fireproximityprompt == nil) end
-		
-		
-		if presentClasses["RemoteEvent"] then context:AddRegistered("BLOCK_REMOTE") end
-		if presentClasses["RemoteEvent"] then context:AddRegistered("UNBLOCK_REMOTE") end
-		
-		if presentClasses["RemoteFunction"] then context:AddRegistered("BLOCK_REMOTE") end
-		if presentClasses["RemoteFunction"] then context:AddRegistered("UNBLOCK_REMOTE") end
 
-		if presentClasses["UnreliableRemoteEvent"] then context:AddRegistered("BLOCK_REMOTE") end
-		if presentClasses["UnreliableRemoteEvent"] then context:AddRegistered("UNBLOCK_REMOTE") end
-		
-		
-		if presentClasses["BindableEvent"] then context:AddRegistered("BLOCK_REMOTE") end
-		if presentClasses["BindableEvent"] then context:AddRegistered("UNBLOCK_REMOTE") end
-		
-		if presentClasses["BindableFunction"] then context:AddRegistered("BLOCK_REMOTE") end
-		if presentClasses["BindableFunction"] then context:AddRegistered("UNBLOCK_REMOTE") end
-		
-		
-		
+		if presentClasses.RemoteEvent or presentClasses.RemoteFunction or presentClasses.UnreliableRemoteEvent
+			or presentClasses.BindableEvent or presentClasses.BindableFunction then
+			context:AddRegistered("FIRE_REMOTE", #sList ~= 1)
+			context:AddRegistered("FIRE_REMOTE_WITH", #sList ~= 1)
+			context:AddRegistered("BLOCK_REMOTE")
+			context:AddRegistered("UNBLOCK_REMOTE")
+		end
+
 		if presentClasses["Player"] then context:AddRegistered("SELECT_CHARACTER")context:AddRegistered("VIEW_PLAYER") end
 		if presentClasses["Players"] then
 			context:AddRegistered("SELECT_LOCAL_PLAYER")
@@ -1952,6 +1941,26 @@ local function main()
 			BindableEvent = "Fire",
 			BindableFunction = "Invoke",
 		}
+
+		local function openRemote(presets)
+			if #selection.List ~= 1 then return end
+			local obj = selection.List[1].Obj
+			if not ClassFire[obj.ClassName] then return end
+			local caller = Apps.RemoteCaller or Main.LoadOptionalModule("RemoteCaller")
+			if not caller then return end
+			if presets then
+				caller.ShowMenu(obj, Explorer.LastRightClickX, Explorer.LastRightClickY)
+			else
+				caller.Open(obj)
+			end
+		end
+
+		context:Register("FIRE_REMOTE", {Name = "Fire / Invoke...", IconMap = Explorer.MiscIcons, Icon = "Play", OnClick = function()
+			openRemote(false)
+		end})
+		context:Register("FIRE_REMOTE_WITH", {Name = "Fire With...", IconMap = Explorer.MiscIcons, Icon = "Play", OnClick = function()
+			openRemote(true)
+		end})
 
 		local function ensureRemoteBlockHook()
 			if remote_block_hooked then

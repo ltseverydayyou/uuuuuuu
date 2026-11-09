@@ -406,10 +406,8 @@ function App:makeUI()
     if not themed then warn("[Dueling Grounds] Theme: " .. tostring(why)) end
 end
 
-local SkinSlots = { "WeaponModel", "RightModel", "LeftModel", "RightBoot", "LeftBoot" }
-
 function App:makeSkins(tab)
-    local skins = { picks = {}, drawn = {}, chars = C.chars }
+    local skins = { picks = {}, drawn = {}, routes = {}, chars = C.chars }
     S.skins = skins
     if not skins.chars then
         local ok, chars = pcall(self.call, self, function()
@@ -420,9 +418,10 @@ function App:makeSkins(tab)
 
     local left = tab:AddLeftGroupbox("Weapon skins")
     local right = tab:AddRightGroupbox("More weapons")
-    left:AddLabel("Choose a skin for each weapon. Game skin restores the equipped look.", true)
+    left:AddLabel("Choose a skin for each weapon. Models, sounds, and effects follow your selection. Game skin restores the equipped look.", true)
     local root = RS:FindFirstChild("WeaponModulesShared")
     if not root then return end
+    local devOK, dev = self:require(RS.Modules:FindFirstChild("DevContent"))
     local weps = {}
     for _, mod in root:GetChildren() do
         local folder = mod:FindFirstChild("Cosmetics")
@@ -439,7 +438,7 @@ function App:makeSkins(tab)
     for i, wep in weps do
         local info, name = wep.info, wep.name
         local mods = {}
-        for _, mod in info.Cosmetics do mods[mod] = true end
+        for key, mod in info.Cosmetics do mods[mod] = key end
         for _, mod in wep.folder:GetChildren() do
             if mod:IsA("ModuleScript") and not mods[mod] then mods[mod] = false end
         end
@@ -449,8 +448,10 @@ function App:makeSkins(tab)
             local ok, skin = self:require(mod)
             if not ok or type(skin) ~= "table" or not (skin.WeaponModel or skin.RightModel or skin.LeftModel) then continue end
             local id = mod.Name
-            local tag = skin.IsHidden and " (hidden)" or not listed and " (unlisted)" or ""
-            picks[id] = skin
+            local devId = listed or id:sub(1, #id - #name)
+            local gated = devOK and dev.IsGated("WeaponCosmetic", { WeaponName = name, CosmeticName = devId })
+            local tag = gated and " (dev)" or skin.IsHidden and " (hidden)" or not listed and " (unlisted)" or ""
+            picks[id] = { info = skin, key = listed or id, mod = mod }
             labels[id] = (skin.DisplayName or id) .. tag
             table.insert(values, id)
         end
@@ -469,191 +470,252 @@ function App:makeSkins(tab)
     end
     if count == 0 or not skins.chars then
         left:AddLabel("Weapon skins are unavailable in this session.", true)
+        return
+    end
+    local ok, combat, cine, anim = pcall(self.call, self, function()
+        local gm = require(RS.GameManager)
+        return gm:GetController("CombatController"), gm:GetController("CinematicsController"), require(gm.SharedModules.SpecialAnimation)
+    end)
+    if ok then
+        self:startSkinFX(combat, cine, anim)
+    else
+        left:AddLabel("Some skin effects are unavailable in this session.", true)
     end
 end
 
-local function trailKey(name)
-    local key = name:lower()
-    if key:find("ult", 1, true) then return "ult" end
-    if key:find("front", 1, true) then return "front" end
-    if key:find("back", 1, true) then return "back" end
-    if key:find("tail", 1, true) then return "tail" end
-    return "swing"
+local SkinCines = {
+    Katana = { move = "AirborneSlashes", fov = 55, ambG = 0, lightB = 38 },
+    Kusarigama = { move = "AirborneSlashes", fov = 65, ambG = 0, lightB = 38 },
+    Daggers = { move = "RapidCuts", fov = 48, ambG = 16, lightB = 38 },
+    CurvedBlades = { move = "RapidCuts", fov = 60, ambG = 16, lightB = 38 },
+    Naginata = { move = "ImpaleAndThrow", key = "ImpactAndThrow", fov = 50, ambG = 0, lightB = 68 },
+    Warhammer = { move = "ImpaleAndThrow", key = "ImpactAndThrow", fov = 60, ambG = 16, lightB = 38 },
+    BoStaff = { move = "PoleSwingBeatdown", key = "ImpactAndThrow", fov = 40, ambG = 16, lightB = 38 },
+    Gauntlets = { move = "DragCombo", fov = 45, ambG = 16, lightB = 38 },
+}
+
+local function actionFX(action)
+    return action and action:FindFirstChildWhichIsA("ModuleScript")
 end
 
-function App:skinLayer(layer)
-    local copy, orig = layer.copy, layer.orig
-    local scale = orig:GetScale()
-    if copy:GetScale() ~= scale then copy:ScaleTo(scale) end
-    local parts, edges, roots, live, queue = {}, {}, {}, {}, {}
-    local hide, trails, oldFX, groups = {}, {}, {}, {}
-    local mount
-    for _, obj in copy:GetDescendants() do
-        if obj:IsA("BasePart") then
-            obj.Anchored = true
-            obj.CanCollide = false
-            obj.CanTouch = false
-            obj.CanQuery = false
-            table.insert(parts, obj)
-        elseif obj:IsA("JointInstance") or obj:IsA("WeldConstraint") then
-            local a, b = obj.Part0, obj.Part1
-            local ownA = a and a:IsDescendantOf(copy)
-            local ownB = b and b:IsDescendantOf(copy)
-            if ownA and ownB then
-                edges[a] = edges[a] or {}
-                edges[b] = edges[b] or {}
-                table.insert(edges[a], b)
-                table.insert(edges[b], a)
-            end
-            if ownB and (not ownA or obj:IsA("Motor6D")) and not roots[b] then
-                local part = orig:FindFirstChild(b.Name, true)
-                if part and part:IsA("BasePart") then
-                    roots[b], live[b] = b, part
-                    table.insert(queue, b)
-                    if not ownA then mount = mount or b end
-                end
-            end
-            obj:Destroy()
-        elseif obj:IsA("BaseScript") or obj:IsA("Sound") or obj:IsA("Constraint") then
-            obj:Destroy()
-        elseif obj:IsA("Trail") then
-            local key = trailKey(obj.Name)
-            groups[key], trails[obj] = true, key
-            obj.Enabled = false
-        end
-    end
-
-    assert(mount, "Weapon skin mount is missing from " .. copy.Name)
-    local i = 1
-    while i <= #queue do
-        local part = queue[i]
-        local nexts = edges[part]
-        if nexts then
-            for _, near in nexts do
-                if not roots[near] then
-                    roots[near] = roots[part]
-                    table.insert(queue, near)
-                end
-            end
-        end
-        i += 1
-    end
-
-    local move = {}
-    for _, part in parts do
-        local root = roots[part] or mount
-        table.insert(move, { part, live[root], root.CFrame:ToObjectSpace(part.CFrame) })
-    end
-    for _, obj in orig:GetDescendants() do
-        if obj:IsA("Trail") then
-            local key = trailKey(obj.Name)
-            if not groups[key] then continue end
-            oldFX[obj] = key
-        elseif not (obj:IsA("BasePart") or obj:IsA("Decal")) then
-            continue
-        end
-        hide[obj] = obj.LocalTransparencyModifier
-    end
-    layer.move, layer.hide, layer.trails, layer.oldFX, layer.active = move, hide, trails, oldFX, {}
+function App:swapSkin(wep, key, mod, info)
+    return self:call(function()
+        local map = wep.WeaponInfo.Cosmetics
+        local old = map[key]
+        if old ~= mod then map[key] = mod end
+        local ok, err = pcall(function()
+            wep:_unloadCosmetic()
+            wep:_loadCosmetic(key)
+        end)
+        if old ~= mod then map[key] = old end
+        if not ok then error(err, 0) end
+        wep.CosmeticInfo = info
+        wep:SetWeaponHolding(wep.IsHolding == true, true)
+    end)
 end
 
-function App:clearSkin(rec)
-    for _, layer in rec.layers do
-        if layer.hide then
-            for obj, old in layer.hide do
-                if obj.Parent and old ~= 1 and obj.LocalTransparencyModifier == 1 then
-                    obj.LocalTransparencyModifier = old
-                end
-            end
-        end
-        layer.copy:Destroy()
-    end
-    table.clear(rec.layers)
+function App:clearSkin(rec, force)
+    local wep = rec.wep
+    local inst = wep.WeaponInstance
+    if not inst or not inst.Parent or wep.CurrentCosmetic ~= rec.key then return end
+    if not force and (not rec.fx or wep.CosmeticInfo ~= rec.fx) then return end
+    local ok, err = pcall(self.swapSkin, self, wep, rec.key, rec.mod, rec.base)
+    if not ok then warn("[Dueling Grounds] Restore skin: " .. tostring(err)) end
 end
 
 function App:syncSkins()
     local skins = S.skins
-    if not skins or not skins.chars or not (next(skins.picks) or next(skins.drawn)) then return end
+    if not skins or not skins.chars then return end
+    if not (next(skins.picks) or next(skins.drawn)) then
+        skins.char, skins.hit = nil, nil
+        return
+    end
     local ok, h = pcall(self.call, self, skins.chars.GetLocalCharacterHandler, skins.chars)
-    local weps = ok and h and h.OriginalModel == Player.Character and h.WeaponToHandler
+    if not ok then return end
+    if h and h.OriginalModel ~= Player.Character then h = nil end
+    if h ~= skins.char or skins.hit and os.clock() >= skins.hit.ends then skins.hit = nil end
+    skins.char = h
+    local weps = h and h.WeaponToHandler
+    local am = h and h.ActionManager
+    local act = am and am.CurrentAction
+    local kind = act and act.ActionType
+    local busy = kind == "CriticalStrike" or kind == "Ultimate" or kind == "Ready"
+        or am and am.IsSwappingWeapon
+
     for name, rec in skins.drawn do
         local wep = weps and weps[name]
-        if wep ~= rec.wep or wep.CurrentCosmetic ~= rec.base or skins.picks[name] ~= rec.pick then
+        if wep ~= rec.wep or wep.CurrentCosmetic ~= rec.key or wep.CosmeticInfo ~= (rec.fx or rec.base) then
+            self:clearSkin(rec)
+            skins.drawn[name] = nil
+        elseif skins.picks[name] ~= rec.pick and not busy then
             self:clearSkin(rec)
             skins.drawn[name] = nil
         end
     end
+    if not weps or busy then return end
 
-    if weps then
-        for name, pick in skins.picks do
-            local wep = weps[name]
-            if not wep or not wep.CurrentCosmetic or wep.CosmeticInfo == pick or skins.drawn[name] then continue end
-            local rec = { wep = wep, pick = pick, base = wep.CurrentCosmetic, layers = {} }
-            local ready = true
-            for _, slot in SkinSlots do
-                if pick[slot] and not wep[slot] then ready = false break end
-            end
-            if not ready then continue end
-            skins.drawn[name] = rec
-            local built, err = pcall(function()
-                for _, slot in SkinSlots do
-                    local model = pick[slot]
-                    if not model then continue end
-                    local layer = { orig = wep[slot], copy = model:Clone(), boot = slot:sub(-4) == "Boot" }
-                    table.insert(rec.layers, layer)
-                    self:skinLayer(layer)
-                end
-            end)
-            if not built then
-                self:clearSkin(rec)
-                warn("[Dueling Grounds] Skin: " .. tostring(err))
-            elseif not skins.root then
-                skins.root = Instance.new("Folder")
-                skins.root.Name = "DuelingGroundsSkins"
-                skins.root.Parent = workspace
-            end
+    for name, pick in skins.picks do
+        local wep = weps[name]
+        if not wep or skins.drawn[name] or not wep.CosmeticInfo or wep.CosmeticInfo == pick.info then continue end
+        local wi, base, key = wep.WeaponInfo, wep.CosmeticInfo, wep.CurrentCosmetic
+        local mod = wi.Cosmetics[key]
+        if not mod then continue end
+        local info = pick.info
+        local fx = table.clone(info)
+        fx.CriticalStrike, fx.UltimateAbility, fx.ReadySequence = base.CriticalStrike, base.UltimateAbility, base.ReadySequence
+        fx.CriticalFXModule = info.CriticalFXModule or actionFX(info.CriticalStrike and info.CriticalStrike.action)
+        fx.UltimateFXModule = info.UltimateFXModule or actionFX(info.UltimateAbility and info.UltimateAbility.action)
+        local def = SkinCines[name]
+        local ult = wi.UltimateAbilities[wi.DefaultUltimate or (def and def.move)]
+        local rec = {
+            name = name, wep = wep, pick = pick, key = key, mod = mod, base = base,
+            crit = base.CriticalStrike or wi.CriticalStrikes.Default,
+            ult = base.UltimateAbility or ult,
+        }
+        skins.drawn[name] = rec
+        local good, err = pcall(self.swapSkin, self, wep, pick.key, pick.mod, fx)
+        if good then
+            rec.fx = fx
+        else
+            self:clearSkin(rec, true)
+            warn("[Dueling Grounds] Skin: " .. tostring(err))
         end
-    end
-    if skins.root and not next(skins.drawn) then
-        skins.root:Destroy()
-        skins.root = nil
     end
 end
 
-function App:drawSkins()
+function App:activeSkin(model)
     local skins = S.skins
-    if not skins or not skins.root then return end
-    for _, rec in skins.drawn do
-        for _, layer in rec.layers do
-            local copy = layer.copy
-            if not layer.orig:IsDescendantOf(workspace) or layer.boot and not rec.wep.IsHolding then
-                if copy.Parent then copy.Parent = nil end
-                continue
+    local h = skins and skins.char
+    if not h or not model or h.OriginalModel ~= Player.Character or (model ~= h.OriginalModel and model ~= h.Model) then return end
+    local rec = skins.drawn[h.EquippedWeapon]
+    if rec and rec.fx and rec.wep == h.WeaponToHandler[h.EquippedWeapon] and rec.wep.CosmeticInfo == rec.fx then return rec end
+end
+
+function App:skinCine(rec, props)
+    local def = SkinCines[rec.name]
+    if not def then return props end
+    local cfg = rec.fx[(def.key or def.move) .. "CinematicSettings"]
+    local cam = cfg and cfg.cameraOptions
+    local out = table.clone(props)
+    out.cameraOptions = table.clone(props.cameraOptions or {})
+    out.cameraOptions.FOV = cam and cam.FOV or def.fov
+    if cam and cam.animation then out.cameraOptions.animation = cam.animation end
+    out.lightingOptions = table.clone(cfg and cfg.lightingOptions or {
+        exposure = -5, ambientBrightness = 10, directLightBrightness = 70, backlightBrightness = 200,
+        ambient = Color3.fromRGB(50, def.ambG, 0), directLight = Color3.fromRGB(255, 0, def.lightB),
+        backlight = Color3.fromRGB(255, 255, 255),
+    })
+    return out
+end
+
+function App:skinAnim(anim)
+    local skins = S.skins
+    local h = skins and skins.char
+    local props = anim.Properties
+    if not h or h.OriginalModel ~= Player.Character or not props or not props.characterHandler or not props.animation then return end
+    local char, mod = props.characterHandler, props.animation.Parent
+    local act = h.ActionManager and h.ActionManager.CurrentAction
+    if char == h then
+        local rec = skins.drawn.Katana
+        if not rec or not rec.fx or rec.wep.CosmeticInfo ~= rec.fx then return end
+        local base, info, fx = rec.base, rec.pick.info, rec.fx
+        local clip
+        if base.CriticalStrike and mod == base.CriticalStrike.action then
+            clip = "CriticalFXModule"
+        elseif base.UltimateAbility and mod == base.UltimateAbility.action then
+            clip = "UltimateFXModule"
+        elseif (base.ReadySequence or info.ReadySequence) and mod == (base.ReadySequence or rec.wep.WeaponInfo.Readys.Default) then
+            local out = table.clone(props)
+            out.fxModule = actionFX(info.ReadySequence)
+            anim.Properties = out
+        end
+        if clip then
+            local out = table.clone(props)
+            out.fxModule = fx[clip]
+            out.fxProperties = table.clone(props.fxProperties or {})
+            if act and act.Properties then
+                out.fxProperties.targetCharacter = act.Properties.targetCharacter
+                out.fxProperties.alignCFrame = act.AlignCFrame
             end
-            for _, row in layer.move do
-                local part, source, offset = row[1], row[2], row[3]
-                local cf = source.CFrame * offset
-                if part.CFrame ~= cf then part.CFrame = cf end
-            end
-            for obj in layer.hide do
-                local alpha = obj.LocalTransparencyModifier
-                if alpha ~= 1 then
-                    layer.hide[obj] = alpha
-                    obj.LocalTransparencyModifier = 1
-                end
-            end
-            local active = layer.active
-            table.clear(active)
-            for obj, key in layer.oldFX do
-                if obj.Enabled then active[key] = true end
-            end
-            for trail, key in layer.trails do
-                local on = active[key] == true
-                if trail.Enabled ~= on then trail.Enabled = on end
-            end
-            if copy.Parent ~= skins.root then copy.Parent = skins.root end
+            anim.Properties = out
+        end
+        return
+    end
+
+    local hit = skins.hit
+    local rec = hit and hit.char == char.OriginalModel and hit.mod == mod and os.clock() < hit.ends and hit.rec
+    if not rec and act and act.Properties and (act.ActionType == "Ultimate" or act.ActionType == "CriticalStrike")
+        and act.Properties.targetCharacter == char.OriginalModel then
+        rec = self:activeSkin(h.OriginalModel)
+    end
+    if not rec or not rec.fx or rec.wep.CosmeticInfo ~= rec.fx then return end
+    local ult = rec.ult and mod == rec.ult.reaction
+    if not ult and not (rec.crit and mod == rec.crit.reaction) then return end
+    local fx = rec.fx
+    local out = table.clone(props)
+    if ult and rec.name == "CurvedBlades" then
+        out.cosmeticFxModule = fx.UltimateReactionFXModule
+    elseif ult and rec.name == "Naginata" then
+        out.fxModule = fx.UltimateReactionFXModule or mod:FindFirstChild("ImpaleAndThrowFX")
+    end
+    if props.fxProperties then
+        out.fxProperties = table.clone(props.fxProperties)
+        out.fxProperties.impactFXModule = fx.ImpactFX
+        if ult then
+            out.fxProperties.groundSlamFXModule = fx.GroundSlamFX
+            out.fxProperties.abilitySound = fx.UltimateSound
         end
     end
+    anim.Properties = out
+end
+
+function App:startSkinFX(combat, cine, anim)
+    local skins = S.skins
+    local function route(obj, key, fn)
+        local old = obj and obj[key]
+        if type(old) ~= "function" then return end
+        local wrap = function(...) return fn(old, ...) end
+        obj[key] = wrap
+        table.insert(skins.routes, { obj, key, old, wrap })
+    end
+    route(combat, "Impact", function(old, ctrl, fx, kind, attacker, ...)
+        local rec = self:activeSkin(attacker)
+        if rec and (not fx or fx == rec.base.ImpactFX) then fx = rec.fx.ImpactFX end
+        return old(ctrl, fx, kind, attacker, ...)
+    end)
+    route(cine, "PlayCinematic", function(old, ctrl, props, ...)
+        local rec = props.isUltimate and props.characters and self:activeSkin(props.characters[1])
+        if rec then
+            if props.characters[2] and rec.ult and rec.ult.reaction then
+                skins.hit = { char = props.characters[2], mod = rec.ult.reaction, rec = rec, ends = os.clock() + 8 }
+            end
+            props = self:skinCine(rec, props)
+        end
+        return old(ctrl, props, ...)
+    end)
+    route(anim, "Play", function(old, clip, ...)
+        self:skinAnim(clip)
+        return old(clip, ...)
+    end)
+    local switch = C.updates and C.updates:FindFirstChild("SwitchToActionModule")
+    self:link(switch and switch.OnClientEvent, function(char, mod, data)
+        local rec = data and self:activeSkin(data.attackerCharacter)
+        if rec and (rec.ult and mod == rec.ult.reaction or rec.crit and mod == rec.crit.reaction) then
+            skins.hit = { char = char, mod = mod, rec = rec, ends = os.clock() + 8 }
+        elseif skins.hit and skins.hit.char == char then
+            skins.hit = nil
+        end
+    end)
+end
+
+function App:stopSkins()
+    local skins = S.skins
+    if not skins then return end
+    for _, route in skins.routes do
+        if route[1][route[2]] == route[4] then route[1][route[2]] = route[3] end
+    end
+    for _, rec in skins.drawn do self:clearSkin(rec) end
+    S.skins = nil
 end
 
 function App:musicOptions(key)
@@ -2450,7 +2512,6 @@ function App:step(dt)
         self:watchPrefs(now)
         self:syncSkins()
     end
-    self:drawSkins()
     if now - S.lastBind >= 0.5 then
         S.lastBind = now
         self:bind()
@@ -2517,11 +2578,7 @@ function App:cleanup()
     if UI.save and not UI.loading and self:flag("AutoSave", true) then pcall(self.savePrefs, self, false) end
     S.alive, S.ready = false, false
     pcall(self.stopMusic, self)
-    if S.skins then
-        for _, rec in S.skins.drawn do self:clearSkin(rec) end
-        if S.skins.root then S.skins.root:Destroy() end
-        S.skins = nil
-    end
+    pcall(self.stopSkins, self)
     pcall(self.halt, self)
     self:drop(S.cons)
     self:drop(S.own)

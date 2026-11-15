@@ -413,6 +413,216 @@ mirror.addHook = function(b, x, y, seed, imit, ...)
     return p
 end
 
+local allies = {
+    list = {},
+    units = setmetatable({}, {__mode = "k"}),
+    hooks = {},
+    selected = 0,
+    armed = false,
+    repeatPlace = false,
+    count = 1,
+    zt = enums.ZombieType,
+    phase = enums.ZombiePhase
+}
+
+do
+    local names = {
+        "Normal", "Flag", "Conehead", "Pole Vaulting", "Buckethead", "Newspaper", "Screen Door",
+        "Football", "Dancing", "Backup Dancer", "Ducky Tube", "Snorkel", "Zamboni", "Bobsled",
+        "Dolphin Rider", "Jack-in-the-Box", "Balloon", "Digger", "Pogo", "Yeti", "Bungee",
+        "Ladder", "Catapult", "Gargantuar", "Imp", "Dr. Zomboss", "Peashooter Head", "Wall-nut Head",
+        "Jalapeno Head", "Gatling Head", "Squash Head", "Tall-nut Head", "Red-eye Gargantuar", "Zombatar"
+    }
+    for i, name in names do allies.list[i - 1] = name end
+end
+
+function allies.ready(b)
+    return mirror.isPlay(b) and not b.mPaused and b.mBoardFadeOutCounter < 0
+        and not b.mApp:IsIZombieLevel() and not b.mApp:IsWallnutBowlingLevel()
+        and b.mApp.mGameMode ~= enums.GameMode.GAMEMODE_CHALLENGE_ZOMBIQUARIUM
+end
+
+function allies.valid(b, x, y, kind)
+    if not allies.ready(b) or kind == allies.zt.ZOMBIE_BOSS then return false end
+    local col = b.mGridSquareType[x]
+    local tile = col and col[y]
+    if not tile or tile == gt.GRIDSQUARE_NONE or tile == gt.GRIDSQUARE_DIRT then return false end
+    local water = tile == gt.GRIDSQUARE_POOL
+    local aquatic = kind == 10 or kind == 11 or kind == 14
+    if aquatic and not water then return false end
+    if water and not (aquatic or kind == 16 or lawn.Zombie.ZombieTypeCanGoInPool(kind)) then return false end
+    return b:RowCanHaveZombies(y)
+end
+
+function allies.report(msg, bad)
+    if allies.info then
+        allies.info.Text = msg
+        allies.info.TextColor3 = bad and Color3.fromRGB(247, 148, 148) or Color3.fromRGB(134, 214, 176)
+    end
+end
+
+function allies.spawn(b, x, y, kind)
+    if not allies.valid(b, x, y, kind) then return nil, "Choose a compatible lawn tile." end
+    if b.mZombies.mSize >= b.mZombies.mMaxSize - 5 then return nil, "Zombie limit reached." end
+    local z
+    local okSpawn, err = pcall(function()
+        z = b.mZombies:DataArrayAlloc()
+        z:ZombieInitialize(y, kind, false, nil, lawn.Zombie.ZOMBIE_WAVE_DEBUG)
+        z:StartMindControlled()
+        z.mMindControlled = true
+        local special = kind == 8 or kind == 9 or kind >= 12 and kind <= 23 or kind >= 26 and kind <= 32
+        local water = b:IsPoolSquare(x, y)
+        if water then special = true end
+        allies.units[z] = {kind = kind, custom = special, tick = 0, b = b, id = b:ZombieGetID(z)}
+        z.mPosX = b:GridToPixelX(x, y) - 25
+        z.mPosY = z:GetPosYBasedOnRow(y)
+        z.mX, z.mY = math.floor(z.mPosX), math.floor(z.mPosY)
+        z.mInPool = water
+        if special then
+            z.mPhaseCounter = 0
+            if kind ~= 16 and kind ~= 20 and kind ~= 13 then
+                z.mZombiePhase = allies.phase.PHASE_ZOMBIE_NORMAL
+                pcall(z.StartWalkAnim, z, 0)
+            elseif kind == 20 then
+                z.mZombiePhase = allies.phase.PHASE_BUNGEE_AT_BOTTOM
+                z.mAltitude = 0
+            end
+        end
+        z:UpdateReanim()
+    end)
+    if not okSpawn then
+        if z then
+            allies.units[z] = nil
+            pcall(z.DieNoLoot, z)
+        end
+        return nil, tostring(err)
+    end
+    return z
+end
+
+function allies.place(b, x, y)
+    local kind = allies.selected
+    local n = 0
+    for _ = 1, allies.count do
+        local z, err = allies.spawn(b, x, y, kind)
+        if not z then
+            allies.report(err, true)
+            return n > 0
+        end
+        n += 1
+    end
+    allies.report("Placed " .. n .. " friendly " .. allies.list[kind] .. ".")
+    if not allies.repeatPlace then allies.armed = false end
+    if allies.arm then allies.arm.Text = allies.armed and "Cancel placement" or "Place on lawn" end
+    return true
+end
+
+function allies.get(z)
+    local info = allies.units[z]
+    if info and z.mMindControlled and z.mBoard == info.b and info.b:ZombieTryToGet(info.id) == z then
+        return info
+    end
+    allies.units[z] = nil
+end
+
+function allies.target(z, range)
+    local best, dist
+    for other in z.mBoard:IterateZombies() do
+        if other ~= z and not other.mMindControlled and not other:IsDeadOrDying() and other.mRow == z.mRow then
+            local dx = other.mPosX - z.mPosX
+            if dx >= -60 and dx <= range and (not dist or math.abs(dx) < dist) then
+                best, dist = other, math.abs(dx)
+            end
+        end
+    end
+    return best
+end
+
+function allies.update(z, info)
+    local kind = info.kind
+    if z:IsDeadOrDying() then return end
+    if z.mPosX > 850 then z:DieNoLoot(); return end
+    if z:IsImmobilizied() then return end
+    info.tick += 1
+    local ranged = kind == 20 or kind == 22 or kind == 26 or kind == 29
+    local heavy = kind == 12 or kind == 23 or kind == 32
+    local burst = kind == 15 or kind == 28 or kind == 30
+    local range = ranged and 480 or burst and 130 or heavy and 95 or 65
+    if info.tick % 12 == 1 then
+        info.target = allies.target(z, range)
+        info.targetId = info.target and z.mBoard:ZombieGetID(info.target)
+    end
+    local target = info.target
+    if target and (z.mBoard:ZombieTryToGet(info.targetId) ~= target or target.mMindControlled or target:IsDeadOrDying() or target.mRow ~= z.mRow
+        or math.abs(target.mPosX - z.mPosX) > range + 30) then
+        target, info.target = nil, nil
+    end
+    if target then
+        local delay = ranged and 55 or heavy and 35 or burst and 20 or 12
+        if info.tick % delay == 0 then
+            if burst then
+                for enemy in z.mBoard:IterateZombies() do
+                    if not enemy.mMindControlled and not enemy:IsDeadOrDying() and enemy.mRow == z.mRow
+                        and math.abs(enemy.mPosX - z.mPosX) <= (kind == 28 and 900 or 145) then
+                        enemy:TakeDamage(kind == 30 and 900 or 1800, 9)
+                    end
+                end
+                z:DieNoLoot()
+                return
+            end
+            target:TakeDamage(heavy and 180 or ranged and (kind == 29 and 80 or 60) or 24, 9)
+        end
+        if not ranged and not heavy and not burst and not z.mIsEating then pcall(z.StartEating, z) end
+    else
+        if z.mIsEating then pcall(z.StopEating, z) end
+        local speed = heavy and 0.35 or kind == 16 and 0.7 or kind == 13 and 0.85 or math.clamp(z.mVelX or 0.3, 0.25, 0.9)
+        z.mPosX += speed
+        z.mPosY = z:GetPosYBasedOnRow(z.mRow)
+    end
+end
+
+function allies.hook(tbl, name, fn)
+    local old = tbl[name]
+    if type(old) ~= "function" then return end
+    local new = function(...) return fn(old, ...) end
+    tbl[name] = new
+    table.insert(allies.hooks, {tbl, name, old, new})
+end
+
+allies.hook(lawn.Zombie, "UpdatePlaying", function(old, z, ...)
+    local info = allies.get(z)
+    if info and info.custom then return allies.update(z, info) end
+    return old(z, ...)
+end)
+for _, name in {"UpdateZombieBungee", "UpdateZombiePogo"} do
+    allies.hook(lawn.Zombie, name, function(old, z, ...)
+        local info = allies.get(z)
+        if info and info.custom then return end
+        return old(z, ...)
+    end)
+end
+allies.hook(lawn.Zombie, "CanTargetPlant", function(old, z, ...)
+    if allies.get(z) then return false end
+    return old(z, ...)
+end)
+allies.hook(lawn.Board, "MouseDown", function(old, b, px, py, btn, ...)
+    if allies.armed and allies.ready(b) then
+        if btn < 0 then
+            allies.armed = false
+            if allies.arm then allies.arm.Text = "Place on lawn" end
+            allies.report("Placement cancelled.")
+            return
+        end
+        local x, y = b:PixelToGridX(px, py), b:PixelToGridY(px, py)
+        if btn > 0 and x >= 0 and x <= 8 and y >= 0 and y <= 5 and px >= 40 and py >= 70 then
+            b.mIgnoreMouseUp = true
+            allies.place(b, x, y)
+            return
+        end
+    end
+    return old(b, px, py, btn, ...)
+end)
+
 local keepPlant
 local dieHook = function(p, ...)
     if keepPlant and p == keepPlant then return end
@@ -610,7 +820,7 @@ create("UIListLayout", {
     VerticalAlignment = Enum.VerticalAlignment.Center
 }, nav)
 
-local tabCount = mobile and 5 or 4
+local tabCount = mobile and 6 or 5
 local function tabButton(name, title, order)
     local b = create("TextButton", {
         Name = name,
@@ -632,7 +842,8 @@ local cheatsTab = tabButton("SettingsTab", "Settings", 1)
 local speedTab = tabButton("SpeedTab", "Speed", 2)
 local unlockTab = tabButton("UnlockTab", "Unlocks", 3)
 local plantTab = tabButton("PlantTab", "Plants", 4)
-local touchTab = tabButton("TouchTab", "Touch", 5)
+allies.tab = tabButton("ZombieTab", "Zombies", 5)
+local touchTab = tabButton("TouchTab", "Touch", 6)
 touchTab.Visible = mobile
 
 local BODY_Y = HEAD + 40
@@ -691,6 +902,7 @@ local speedPage = makePage("SpeedControls")
 local unlockPage = makePage("UnlockControls")
 local plantPage = makePage("PlantControls")
 local touchPage = makePage("TouchControls")
+allies.page = makePage("ZombieControls")
 
 local function section(parent, title)
     return create("TextLabel", {
@@ -1012,6 +1224,57 @@ section(plantPage, "Details")
 local infoCard = card(plantPage)
 label(infoCard, "Stack normal and upgraded plants, or skip upgrade bases. Anywhere includes craters.", 11, textMuted, true)
 
+do
+    section(allies.page, "Friendly zombie placement")
+    local c = card(allies.page)
+    allies.info = label(c, "Select a zombie below.", 11, textMuted, true)
+    allies.arm = wideButton(c, "Place on lawn", true, 32)
+    local repeatBtn, repeatChip = toggleRow(c, "Continuous placement")
+    local countBox, countSet = inputRow(c, "1", "Apply", "Count")
+    label(c, "Select a zombie, tap Place on lawn, then tap a tile.", 10, textDim, true)
+    connect(allies.arm.Activated, function()
+        if allies.selected == allies.zt.ZOMBIE_BOSS then
+            allies.report("Zomboss uses separate boss-level logic.", true)
+            return
+        end
+        allies.armed = not allies.armed
+        allies.arm.Text = allies.armed and "Cancel placement" or "Place on lawn"
+        allies.report(allies.armed and ("Tap a tile for " .. allies.list[allies.selected]) or "Placement cancelled.")
+    end)
+    connect(repeatBtn.Activated, function()
+        allies.repeatPlace = not allies.repeatPlace
+        chipState(repeatChip, allies.repeatPlace)
+    end)
+    local function setCount()
+        local n = tonumber(countBox.Text)
+        if n and n == n then allies.count = math.clamp(math.floor(n), 1, 10) end
+        countBox.Text = tostring(allies.count)
+    end
+    connect(countSet.Activated, setCount)
+    connect(countBox.FocusLost, function(ok) if ok then setCount() end end)
+
+    section(allies.page, "Zombie roster")
+    local roster = card(allies.page)
+    allies.btns = {}
+    for i = 0, allies.zt.NUM_ZOMBIE_TYPES - 1 do
+        local id = i
+        local btn = wideButton(roster, allies.list[id] or tostring(id), id == allies.selected, 28)
+        allies.btns[id] = btn
+        connect(btn.Activated, function()
+            allies.selected = id
+            if id == allies.zt.ZOMBIE_BOSS then
+                allies.armed = false
+                allies.arm.Text = "Place on lawn"
+            end
+            for k, v in allies.btns do
+                v.BackgroundColor3 = k == id and accent or rowBg
+                v.TextColor3 = k == id and accentText or textMain
+            end
+            allies.report(id == allies.zt.ZOMBIE_BOSS and "Zomboss is not supported yet." or ("Selected: " .. allies.list[id]), id == allies.zt.ZOMBIE_BOSS)
+        end)
+    end
+end
+
 section(touchPage, "Key controls")
 local keyCard = card(touchPage)
 local esc, cancel = buttonPair(keyCard, "ESC / Pause", "Right-click / Cancel")
@@ -1241,12 +1504,14 @@ local function openTab(name)
     unlockPage.Visible = isUnlock
     touchPage.Visible = isTouch
     plantPage.Visible = isPlant
+    allies.page.Visible = name == "Zombies"
     currentTab = name
     setTabStyle(cheatsTab, isSettings)
     setTabStyle(speedTab, isSpeed)
     setTabStyle(unlockTab, isUnlock)
     setTabStyle(touchTab, isTouch)
     setTabStyle(plantTab, isPlant)
+    setTabStyle(allies.tab, name == "Zombies")
     syncFields()
     syncToggles()
     paintPresets()
@@ -1257,6 +1522,7 @@ connect(speedTab.Activated, function() openTab("Speed") end)
 connect(unlockTab.Activated, function() openTab("Unlocks") end)
 connect(touchTab.Activated, function() openTab("Touch") end)
 connect(plantTab.Activated, function() openTab("Plants") end)
+connect(allies.tab.Activated, function() openTab("Zombies") end)
 openTab("Settings")
 
 connect(esc.Activated, function() key(27) end)
@@ -1438,6 +1704,17 @@ local function cleanup()
     if lawn.Board.MouseDownWithPlant == mouseHook then lawn.Board.MouseDownWithPlant = oldMouse end
     if lawn.Board.AddPlant == mirror.addHook then lawn.Board.AddPlant = mirror.oldAdd end
     mirror.ctx = nil
+    allies.armed = false
+    for z, info in allies.units do
+        if info.b == board() and allies.get(z) and not z.mDead and not z:IsDeadOrDying() then
+            pcall(z.DieNoLoot, z)
+        end
+    end
+    table.clear(allies.units)
+    for _, h in allies.hooks do
+        if h[1][h[2]] == h[4] then h[1][h[2]] = h[3] end
+    end
+    table.clear(allies.hooks)
     if lawn.Plant.Die == dieHook then lawn.Plant.Die = oldDie end
     keepPlant = nil
     for _, conn in conns do conn:Disconnect() end

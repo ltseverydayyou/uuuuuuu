@@ -48,6 +48,12 @@ if prev then
     local stop = prev:FindFirstChild("Stop")
     if stop and stop:IsA("BindableEvent") then
         stop:Fire()
+        local deadline = os.clock() + 2
+        while prev.Parent and os.clock() < deadline do task.wait() end
+        if prev.Parent then
+            warn("[Zombies vs. Plants] Previous panel did not unload.")
+            return
+        end
     else
         prev:Destroy()
     end
@@ -64,7 +70,11 @@ local opts = {
     unlockAll = true,
     stack = false,
     direct = false,
-    terrain = false
+    terrain = false,
+    pattern = "Off",
+    awake = false,
+    pickupSun = false,
+    pickupCoins = false
 }
 
 local conns = {}
@@ -235,7 +245,7 @@ local function safeCob(b, x, y)
     local tile = col and col[y]
     if not tile or tile == gt.GRIDSQUARE_NONE or tile == gt.GRIDSQUARE_DIRT then return false end
     local plants = b:GetPlantsOnLawn(x + 1, y, lawn.Board.NewPlantsOnLawn())
-    return not plants or not plants.mNormalPlant
+    return not plants or not plants.mNormalPlant or b:IsValidCobCannonSpot(x, y)
 end
 local canHook = function(b, x, y, seed)
     local reason = oldCan(b, x, y, seed)
@@ -251,6 +261,9 @@ local canHook = function(b, x, y, seed)
     local plants = b:GetPlantsOnLawn(x, y, lawn.Board.NewPlantsOnLawn())
     local normal = plants and plants.mNormalPlant
     local upStack = opts.stack and up and normal and lawn.Plant.IsUpgrade(normal.mSeedType)
+    local base = up and normal and normal:IsUpgradableTo(seed)
+    local layered = seed == st.SEED_LILYPAD or seed == st.SEED_FLOWERPOT
+        or seed == st.SEED_PUMPKINSHELL or lawn.Plant.IsFlying(seed)
     local canStack = opts.stack and normal and not lawn.Plant.IsFlying(seed)
         and (not stackSkip[seed] or upStack and seed ~= st.SEED_COBCANNON)
 
@@ -267,8 +280,8 @@ local canHook = function(b, x, y, seed)
         return pr.PLANTING_OK
     end
 
-    if opts.terrain and terrainErr[reason] and (not up or opts.direct or upStack) then
-        if normal and not canStack then return reason end
+    if opts.terrain and terrainErr[reason] and (not up or opts.direct or upStack or base) then
+        if normal and not (canStack or base or layered) then return reason end
         if plants then
             if plants.mUnderPlant and (seed == st.SEED_LILYPAD or seed == st.SEED_FLOWERPOT) then return reason end
             if plants.mFlyingPlant and lawn.Plant.IsFlying(seed) then return reason end
@@ -281,6 +294,125 @@ local canHook = function(b, x, y, seed)
     return reason
 end
 
+local mirror = {ctx = nil, buttons = {}, care = {}, oldAdd = lawn.Board.AddPlant, careTime = 0}
+
+function mirror.isPlay(b)
+    return b and b.mApp.mGameScene == enums.GameScenes.SCENE_PLAYING
+        and not b.mLevelComplete
+        and b.mApp.mGameMode ~= enums.GameMode.GAMEMODE_CHALLENGE_ZEN_GARDEN
+end
+
+function mirror.allowed(b)
+    if not mirror.isPlay(b) then return false end
+    local a = b.mApp
+    local gm = enums.GameMode
+    local mode = a.mGameMode
+    return mode ~= gm.GAMEMODE_CHALLENGE_COLUMN
+        and mode ~= gm.GAMEMODE_CHALLENGE_BEGHOULED
+        and mode ~= gm.GAMEMODE_CHALLENGE_BEGHOULED_TWIST
+        and mode ~= gm.GAMEMODE_CHALLENGE_ZOMBIQUARIUM
+        and not a:IsWallnutBowlingLevel()
+        and not a:IsIZombieLevel()
+        and not a:IsArtChallenge()
+end
+
+function mirror.valid(b, x, y, seed)
+    if type(seed) ~= "number" or seed < 0 or seed >= st.NUM_SEED_TYPES then return false end
+    local col = b.mGridSquareType[x]
+    local tile = col and col[y]
+    if not tile or tile == gt.GRIDSQUARE_NONE or tile == gt.GRIDSQUARE_DIRT then return false end
+    if b:CanPlantAt(x, y, seed) ~= pr.PLANTING_OK then return false end
+    local found = b:GetPlantsOnLawn(x, y, lawn.Board.NewPlantsOnLawn()) or {}
+    local normal = found.mNormalPlant
+    if seed == st.SEED_LILYPAD or seed == st.SEED_FLOWERPOT then
+        return not found.mUnderPlant, found
+    elseif seed == st.SEED_PUMPKINSHELL then
+        return true, found
+    elseif lawn.Plant.IsFlying(seed) then
+        return not found.mFlyingPlant, found
+    elseif seed == st.SEED_COBCANNON then
+        local nextCol = b.mGridSquareType[x + 1]
+        local nextTile = nextCol and nextCol[y]
+        if not nextTile or nextTile == gt.GRIDSQUARE_NONE or nextTile == gt.GRIDSQUARE_DIRT then return false end
+        for p in b:IteratePlants() do
+            if not p.mDead and p.mSeedType == st.SEED_COBCANNON and p.mRow == y
+                and math.abs(p.mPlantCol - x) <= 1 then return false end
+        end
+        local nextFound = b:GetPlantsOnLawn(x + 1, y, lawn.Board.NewPlantsOnLawn()) or {}
+        local other = nextFound.mNormalPlant
+        if normal and normal:IsUpgradableTo(seed) and other and other.mSeedType == st.SEED_KERNELPULT then
+            return true, found, other
+        end
+        return opts.direct and not normal and not other, found
+    elseif seed == st.SEED_CATTAIL then
+        return not normal or opts.stack, found
+    elseif lawn.Plant.IsUpgrade(seed) then
+        return (normal and normal:IsUpgradableTo(seed)) or opts.stack and normal ~= nil or opts.direct and not normal, found
+    elseif seed == st.SEED_GRAVEBUSTER or seed == st.SEED_INSTANT_COFFEE then
+        return true, found
+    end
+    return not normal or opts.stack and not stackSkip[seed]
+        or normal.mSeedType == seed and (seed == st.SEED_WALLNUT or seed == st.SEED_TALLNUT), found
+end
+
+function mirror.place(b, x, y, seed, imit, kind)
+    local ok, found, other = mirror.valid(b, x, y, kind)
+    if not ok then return end
+    local normal = found.mNormalPlant
+    local awake, wake = false, 0
+    if normal and normal:IsUpgradableTo(kind) then
+        if kind == st.SEED_GLOOMSHROOM then
+            awake, wake = not normal.mIsAsleep, normal.mWakeUpCounter
+        end
+        normal:Die()
+        normal = nil
+    end
+    if kind == st.SEED_WALLNUT or kind == st.SEED_TALLNUT then
+        if normal and normal.mSeedType == kind and not opts.stack then normal:Die() end
+    elseif kind == st.SEED_PUMPKINSHELL then
+        if found.mPumpkinPlant then found.mPumpkinPlant:Die() end
+    elseif kind == st.SEED_COBCANNON then
+        if other then other:Die() end
+    elseif kind == st.SEED_CATTAIL then
+        if found.mUnderPlant and found.mUnderPlant.mSeedType == st.SEED_LILYPAD then found.mUnderPlant:Die() end
+        if normal and not opts.stack then normal:Die() end
+    end
+    local p = mirror.oldAdd(b, x, y, seed, imit)
+    if p and kind == st.SEED_GLOOMSHROOM then
+        if awake then p:SetSleeping(false) else p.mWakeUpCounter = wake or 0 end
+    end
+    return p
+end
+
+function mirror.fill(ctx)
+    local b, x, y, seed, imit = ctx.b, ctx.x, ctx.y, ctx.seed, ctx.imit
+    local kind = seed == st.SEED_IMITATER and imit or seed
+    if type(kind) ~= "number" or kind == st.SEED_IMITATER then return end
+    local mode = ctx.mode
+    for cx = 0, 8 do
+        for cy = 0, 5 do
+            if (cx ~= x or cy ~= y)
+                and (mode == "Lawn" or mode == "Column" and cx == x
+                    or mode == "Row" and cy == y or mode == "Cross" and (cx == x or cy == y))
+                then
+                mirror.place(b, cx, cy, seed, imit, kind)
+            end
+        end
+    end
+end
+
+mirror.addHook = function(b, x, y, seed, imit, ...)
+    local p = mirror.oldAdd(b, x, y, seed, imit, ...)
+    local ctx = mirror.ctx
+    if ctx and ctx.b == b and p then
+        ctx.n += 1
+        if ctx.n == 1 and x == ctx.x and y == ctx.y then
+            ctx.seed, ctx.imit = seed, imit
+        end
+    end
+    return p
+end
+
 local keepPlant
 local dieHook = function(p, ...)
     if keepPlant and p == keepPlant then return end
@@ -288,24 +420,43 @@ local dieHook = function(p, ...)
 end
 
 local mouseHook = function(b, px, py, btn, ...)
+    local ctx
+    if alive and opts.pattern ~= "Off" and btn >= 0 and not mirror.ctx and mirror.allowed(b) then
+        local seed = b:GetSeedTypeInCursor()
+        if seed and seed ~= noSeed then
+            ctx = {
+                b = b,
+                x = b:PlantingPixelToGridX(px, py, seed),
+                y = b:PlantingPixelToGridY(px, py, seed),
+                n = 0,
+                mode = opts.pattern
+            }
+        end
+    end
     if alive and opts.stack and btn >= 0 then
         local seed = b:GetSeedTypeInCursor()
-        if seed == st.SEED_CATTAIL then
+        if seed == st.SEED_CATTAIL or seed == st.SEED_WALLNUT or seed == st.SEED_TALLNUT then
             local x = b:PlantingPixelToGridX(px, py, seed)
             local y = b:PlantingPixelToGridY(px, py, seed)
             local col = b.mGridSquareType[x]
             if col and col[y] then
                 local found = b:GetPlantsOnLawn(x, y, lawn.Board.NewPlantsOnLawn())
                 local normal = found and found.mNormalPlant
-                if normal and lawn.Plant.IsUpgrade(normal.mSeedType) then
+                if normal and (seed == st.SEED_CATTAIL or normal.mSeedType == seed) then
                     keepPlant = normal
                 end
             end
         end
     end
+    if ctx then mirror.ctx = ctx end
     local res = table.pack(pcall(oldMouse, b, px, py, btn, ...))
+    if ctx then mirror.ctx = nil end
     keepPlant = nil
     if not res[1] then error(res[2], 0) end
+    if ctx and ctx.n == 1 and ctx.seed ~= nil and alive and mirror.allowed(b) then
+        local okFill, err = pcall(mirror.fill, ctx)
+        if not okFill then warn("[Zombies vs. Plants] Pattern planting: " .. tostring(err)) end
+    end
     return table.unpack(res, 2, res.n)
 end
 
@@ -315,6 +466,7 @@ app.Step = stepHook
 lawn.Board.CanPlantAt = canHook
 lawn.Board.PlantingRequirementsMet = reqHook
 lawn.Board.MouseDownWithPlant = mouseHook
+lawn.Board.AddPlant = mirror.addHook
 lawn.Plant.Die = dieHook
 
 local gui = Instance.new("ScreenGui")
@@ -839,6 +991,23 @@ local stackBtn, stackChip = toggleRow(plantCard, "Plant stacking")
 local directBtn, directChip = toggleRow(plantCard, "Direct upgrades")
 local terrainBtn, terrainChip = toggleRow(plantCard, "Any terrain")
 
+do
+section(plantPage, "Planting patterns")
+local patCard = card(plantPage)
+for _, entry in {{"Column", "Column planting"}, {"Row", "Row planting"}, {"Cross", "Cross planting"}, {"Lawn", "Full lawn planting"}} do
+    local btn, chip = toggleRow(patCard, entry[2])
+    mirror.buttons[entry[1]] = {btn = btn, chip = chip}
+end
+label(patCard, "One placement follows your planting rules, including stacking and upgrades.", 10, textDim, true)
+
+section(plantPage, "Plant care")
+local careCard = card(plantPage)
+for _, entry in {{"awake", "Keep mushrooms awake"}, {"pickupSun", "Auto collect sun"}, {"pickupCoins", "Auto collect coins"}} do
+    local btn, chip = toggleRow(careCard, entry[2])
+    mirror.care[entry[1]] = {btn = btn, chip = chip}
+end
+end
+
 section(plantPage, "Details")
 local infoCard = card(plantPage)
 label(infoCard, "Stack normal and upgraded plants, or skip upgrade bases. Anywhere includes craters.", 11, textMuted, true)
@@ -878,6 +1047,12 @@ local function syncToggles()
     chipState(stackChip, opts.stack)
     chipState(directChip, opts.direct)
     chipState(terrainChip, opts.terrain)
+    for opt, item in mirror.care do
+        chipState(item.chip, opts[opt])
+    end
+    for mode, item in mirror.buttons do
+        chipState(item.chip, opts.pattern == mode)
+    end
 end
 
 local function feedback(s, err)
@@ -958,6 +1133,19 @@ end
 bindPlant(stackBtn, stackChip, "stack")
 bindPlant(directBtn, directChip, "direct")
 bindPlant(terrainBtn, terrainChip, "terrain")
+for opt, item in mirror.care do
+    bindPlant(item.btn, item.chip, opt)
+end
+
+for mode, item in mirror.buttons do
+    local key = mode
+    connect(item.btn.Activated, function()
+        opts.pattern = opts.pattern == key and "Off" or key
+        for name, row in mirror.buttons do
+            chipState(row.chip, opts.pattern == name)
+        end
+    end)
+end
 
 local function setSpeed(value)
     local n = tonumber(value)
@@ -1214,6 +1402,29 @@ connect(RunService.Heartbeat, function(dt)
     if not b then return end
     if opts.autoSun and b.mSunMoney ~= opts.sun then b.mSunMoney = opts.sun end
     if opts.customCd then patchBank(b) end
+    mirror.careTime += 0.05
+    if mirror.careTime < 0.2 then return end
+    mirror.careTime = 0
+    if not mirror.isPlay(b) then return end
+    if opts.awake then
+        for p in b:IteratePlants() do
+            if p.mIsAsleep and not p.mDead and lawn.Plant.IsFungus(p.mSeedType) then
+                p:SetSleeping(false)
+            end
+        end
+    end
+    if opts.pickupSun or opts.pickupCoins then
+        local count = 0
+        for c in b:IterateCoins() do
+            if not c.mDead and not c.mIsBeingCollected
+                and not c:IsLevelAward()
+                and (opts.pickupSun and c:IsSun() or opts.pickupCoins and c:IsMoney()) then
+                c:Collect()
+                count += 1
+                if count >= 30 then break end
+            end
+        end
+    end
 end)
 
 local function cleanup()
@@ -1225,6 +1436,8 @@ local function cleanup()
     if lawn.Board.CanPlantAt == canHook then lawn.Board.CanPlantAt = oldCan end
     if lawn.Board.PlantingRequirementsMet == reqHook then lawn.Board.PlantingRequirementsMet = oldReq end
     if lawn.Board.MouseDownWithPlant == mouseHook then lawn.Board.MouseDownWithPlant = oldMouse end
+    if lawn.Board.AddPlant == mirror.addHook then lawn.Board.AddPlant = mirror.oldAdd end
+    mirror.ctx = nil
     if lawn.Plant.Die == dieHook then lawn.Plant.Die = oldDie end
     keepPlant = nil
     for _, conn in conns do conn:Disconnect() end

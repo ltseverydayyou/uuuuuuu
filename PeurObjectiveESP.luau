@@ -20,7 +20,8 @@ local cols = {
     box = Color3.fromRGB(255, 140, 55),
     clue = Color3.fromRGB(75, 210, 255),
     lift = Color3.fromRGB(100, 255, 140),
-    page = Color3.fromRGB(255, 90, 210)
+    page = Color3.fromRGB(255, 90, 210),
+    entity = Color3.fromRGB(255, 65, 65)
 }
 
 local function mark(obj, part, name, col, seen, pos)
@@ -150,6 +151,22 @@ local function update()
 
                     mark(v, v, name, cols.clue, seen, pos)
                 end
+            end
+        end
+    end
+
+    local mobs = workspace:FindFirstChild("Monster")
+
+    if mobs then
+        for _, v in mobs:GetChildren() do
+            if v:IsA("Model") or v:IsA("BasePart") then
+                local p = v:IsA("BasePart") and v
+                    or v:FindFirstChild("HumanoidRootPart", true)
+                    or v:FindFirstChild("RootPart", true)
+                    or v.PrimaryPart
+                    or v:FindFirstChildWhichIsA("BasePart", true)
+
+                mark(v, p, v.Name:upper(), cols.entity, seen, pos)
             end
         end
     end

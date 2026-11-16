@@ -8,8 +8,9 @@ for _, name in {"ObjectiveESP", "CodePageESP"} do
     end
 end
 
-local root = Instance.new("Folder")
+local root = Instance.new("ScreenGui")
 root.Name = "ObjectiveESP"
+root.ResetOnSpawn = false
 root.Parent = pg
 
 local marks = {}
@@ -31,10 +32,18 @@ local function mark(obj, part, name, col, seen, pos)
 
     local m = marks[obj]
 
+    if m and (m.gui.Parent ~= root or m.hi.Parent ~= root) then
+        m.gui:Destroy()
+        m.hi:Destroy()
+        marks[obj] = nil
+        m = nil
+    end
+
     if not m then
         local gui = Instance.new("BillboardGui")
         gui.Name = "Objective"
         gui.AlwaysOnTop = true
+        gui.ResetOnSpawn = false
         gui.Size = UDim2.fromOffset(200, 45)
         gui.StudsOffsetWorldSpace = Vector3.new(0, 1.6, 0)
         gui.Adornee = part
@@ -107,13 +116,9 @@ local function update()
 
     if puzzles then
         for _, v in puzzles:GetChildren() do
-            local idx = v:GetAttribute("CodeIndex")
-
             if v.Name == "CodePage" then
                 local p = v:IsA("BasePart") and v or v:FindFirstChildWhichIsA("BasePart", true)
                 mark(v, p, "CODE PAGE - READ THIS", cols.page, seen, pos)
-            elseif idx and v:IsA("BasePart") then
-                mark(v, v, "CODE CLUE " .. idx, cols.clue, seen, pos)
             elseif v.Name == "Keypad" or v.Name == "FuseBox" or v.Name == "ElevatorCar" then
                 local p = v:FindFirstChildWhichIsA("ProximityPrompt", true)
                 local part = p and p.Parent or v:FindFirstChild("EscapeZone", true)
@@ -122,6 +127,29 @@ local function update()
                     or "EXIT LIFT"
 
                 mark(v, part, name, cols.lift, seen, pos)
+            end
+        end
+
+        for _, v in puzzles:GetDescendants() do
+            if v:IsA("BasePart") then
+                local idx = v:GetAttribute("CodeIndex")
+
+                if idx then
+                    local gui = v:FindFirstChildWhichIsA("SurfaceGui")
+                    local letter = gui and gui:FindFirstChild("Letter")
+                    local digit = gui and gui:FindFirstChild("Digits")
+                    local name = "CODE CLUE " .. idx
+
+                    if letter and letter:IsA("TextLabel") and letter.Text:match("^[PEUR]$") then
+                        name = "CODE CLUE " .. letter.Text
+
+                        if digit and digit:IsA("TextLabel") and digit.Text:match("^%d$") then
+                            name ..= " = " .. digit.Text
+                        end
+                    end
+
+                    mark(v, v, name, cols.clue, seen, pos)
+                end
             end
         end
     end

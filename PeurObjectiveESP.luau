@@ -285,8 +285,35 @@ local function params(skipDoors)
 end
 
 local function ground(p, rp)
-    local hit = workspace:Raycast(p + Vector3.new(0, 2, 0), Vector3.new(0, -18, 0), rp)
+    local map = workspace:FindFirstChild("Map")
+    local struct = map and map:FindFirstChild("Structure")
+    local floors = struct and struct:FindFirstChild("Floors")
+    local hit
+
+    if floors then
+        local fp = RaycastParams.new()
+        fp.FilterType = Enum.RaycastFilterType.Include
+        fp.FilterDescendantsInstances = {floors}
+        hit = workspace:Raycast(p + Vector3.new(0, 5, 0), Vector3.new(0, -25, 0), fp)
+    end
+
+    hit = hit or workspace:Raycast(p + Vector3.new(0, 2, 0), Vector3.new(0, -18, 0), rp)
     return hit and hit.Position
+end
+
+local function hideExit(pos)
+    local spots = workspace:FindFirstChild("HidingSpots")
+    if not spots then return end
+
+    for _, v in spots:GetChildren() do
+        local inside = v:FindFirstChild("Inside", true)
+        local exit = v:FindFirstChild("Exit", true)
+
+        if inside and inside:IsA("BasePart") and exit and exit:IsA("BasePart")
+            and (inside.Position - pos).Magnitude < 2 then
+            return exit.Position
+        end
+    end
 end
 
 local function line(a, b, rp)
@@ -439,7 +466,7 @@ local function draw(pts, col, rp)
 
     for _, p in pts do
         local hit = ground(p, rp)
-        local at = hit and hit + Vector3.new(0, 0.07, 0) or p - Vector3.new(0, 2.9, 0)
+        local at = hit and hit + Vector3.new(0, 0.24, 0) or p - Vector3.new(0, 2.9, 0)
         if last then
             local d = (at - last).Magnitude
             if d > 0.15 then
@@ -458,8 +485,8 @@ local function draw(pts, col, rp)
                     segs[count] = part
                 end
                 part.Color = col
-                part.Transparency = 0.12
-                part.Size = Vector3.new(0.32, 0.07, d + 0.1)
+                part.Transparency = 0
+                part.Size = Vector3.new(0.65, 0.16, d + 0.15)
                 part.CFrame = CFrame.lookAt((last + at) * 0.5, at)
             end
         end
@@ -534,9 +561,11 @@ local function reroute(hrp)
 
     local rp = params(false)
     local plan = params(true)
-    local floor = ground(pos, rp)
-    local y = floor and floor.Y + 3 or pos.Y
-    local a = flat(pos, y)
+    local exit = hideExit(pos)
+    local start = exit or pos
+    local floor = ground(start, rp)
+    local y = floor and floor.Y + 3 or start.Y
+    local a = flat(start, y)
     local gui = part:FindFirstChildWhichIsA("SurfaceGui")
     local delta = gui and flat(part.CFrame:VectorToWorldSpace(Vector3.FromNormalId(gui.Face)), 0)
         or flat(a - part.Position, 0)
@@ -598,7 +627,9 @@ local function reroute(hrp)
 
     draw(safe, (blocked or not full) and Color3.fromRGB(255, 170, 45) or m.col, rp)
     local label = m.name or "Objective"
-    if #safe < 2 then
+    if exit then
+        toggle.Text = "Exit hiding spot | " .. label
+    elseif #safe < 2 then
         toggle.Text = "Route: blocked | " .. label
     elseif blocked or not full then
         toggle.Text = "Route: partial | " .. label

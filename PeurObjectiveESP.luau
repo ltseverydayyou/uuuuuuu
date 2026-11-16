@@ -1,17 +1,26 @@
 local plr = game:GetService("Players").LocalPlayer
 local pg = plr:WaitForChild("PlayerGui")
+local UIP = loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/UIprotector.luau"))()
+local parent = UIP.parent()
 
-for _, name in {"ObjectiveESP", "CodePageESP"} do
-    local old = pg:FindFirstChild(name)
-    if old then
-        old:Destroy()
+if not parent then
+    warn("[PEUR] UI parent unavailable")
+    return
+end
+
+for _, host in {parent, pg} do
+    for _, name in {"ObjectiveESP", "CodePageESP"} do
+        local old = host:FindFirstChild(name)
+        if old then
+            UIP.cleanup(old)
+            old:Destroy()
+        end
     end
 end
 
 local root = Instance.new("ScreenGui")
 root.Name = "ObjectiveESP"
 root.ResetOnSpawn = false
-root.Parent = pg
 
 local marks = {}
 
@@ -182,20 +191,6 @@ local function update()
         end
     end
 end
-
-update()
-
-task.spawn(function()
-    while root.Parent do
-        task.wait(0.35)
-
-        if root.Parent then
-            update()
-        end
-    end
-
-    table.clear(marks)
-end)
 
 local ps = game:GetService("PathfindingService")
 local prompts = game:GetService("ProximityPromptService")
@@ -664,11 +659,42 @@ end)
 
 root.Destroying:Once(function()
     conn:Disconnect()
+    UIP.cleanup(root)
     route:Destroy()
     table.clear(segs)
     table.clear(nodes)
     table.clear(edges)
     table.clear(visited)
+end)
+
+local ok, gui = pcall(UIP.protectUI, root, {
+    name = "ObjectiveESP",
+    keepName = true,
+    harden = true,
+    deep = true,
+    watch = true,
+    rename = false,
+    ignoreGuiInset = false
+})
+
+if not ok or not gui or not root.Parent then
+    root:Destroy()
+    warn("[PEUR] UI initialization failed", gui)
+    return
+end
+
+update()
+
+task.spawn(function()
+    while root.Parent do
+        task.wait(0.35)
+
+        if root.Parent then
+            update()
+        end
+    end
+
+    table.clear(marks)
 end)
 
 task.spawn(function()

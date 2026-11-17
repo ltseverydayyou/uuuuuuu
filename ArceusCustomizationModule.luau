@@ -1,16 +1,18 @@
+local isV5
+do
+    local identify = identifyexecutor or identityexecutor or getexecutorname
+    if type(identify) ~= "function" then return end
+    local ok, name = pcall(identify)
+    if not ok or (name ~= "Arceus X" and name ~= "Arceus X v5") then return end
+    isV5 = name == "Arceus X v5"
+end
+
 local function loadHelper(name)
     local ok, mod = pcall(function()
         return loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/" .. name))()
     end)
     if ok and type(mod) == "table" then return mod end
     warn("[Arceus Customizer] " .. name .. " unavailable: " .. tostring(mod))
-end
-
-local identify = identifyexecutor or identityexecutor
-local isV5 = false
-if type(identify) == "function" then
-    local ok, name = pcall(identify)
-    isV5 = ok and name == "Arceus X v5"
 end
 
 local SR = loadHelper("ServiceResolver.luau")

@@ -301,6 +301,26 @@ local function applyFps()
         if cfg.fpsOn or cfg.idleOn then return false, "FPS control is unavailable in this executor." end
         return true
     end
+    if isV5 then
+        local ctl = state.fpsCtl
+        if on and not ctl then
+            ctl = type(shared) == "table" and rawget(shared, "__lt_arceus_fps")
+            if not ctl then ctl = loadHelper("uuuuuuu/ArceusFPS.luau") end
+            if not state.alive then return false, "The customizer was unloaded." end
+            if not ctl then return false, "Could not load Arceus V5 FPS control." end
+            state.fpsCtl = ctl
+            on = cfg.fpsOn or (cfg.idleOn and not state.focused)
+        end
+        if not ctl then return true end
+        local target = cfg.fpsOn and cfg.fpsCap or ctl.native()
+        if cfg.idleOn and not state.focused then
+            target = target and target > 0 and math.min(target, cfg.idleFps) or cfg.idleFps
+        end
+        local ok, err = ctl.set("Customizer", on and target or nil)
+        if ok then state.fpsTouched = on end
+        return ok, err
+    end
+
     local target = cfg.fpsOn and cfg.fpsCap or state.fpsBase
     if cfg.idleOn and not state.focused then
         target = target > 0 and math.min(target, cfg.idleFps) or cfg.idleFps
@@ -1010,7 +1030,9 @@ function api.unload()
     stopAnims(false)
     disconnect(state.conns)
     if state.perfConn then state.perfConn:Disconnect(); state.perfConn = nil end
-    if state.fpsTouched and fpsSet and state.fpsBase ~= nil then
+    if state.fpsCtl then
+        state.fpsCtl.set("Customizer", nil)
+    elseif state.fpsTouched and fpsSet and state.fpsBase ~= nil then
         syncFps(state.fpsBase, true)
         pcall(fpsSet, state.fpsBase)
     end
@@ -1617,7 +1639,10 @@ statText.Position = UDim2.fromScale(0.3, 0)
 statText.Size = UDim2.fromScale(0.7, 1)
 local function drawPerf(fps)
     local cap = readFps()
-    statText.Text = (fps and tostring(math.floor(fps + 0.5)) or "--") .. " FPS  /  Cap " .. (cap == 0 and "Unlimited" or cap and tostring(cap) or "--")
+    local free = cap == 0 or (isV5 and cap == 1000)
+    local ctl = state.fpsCtl or (type(shared) == "table" and rawget(shared, "__lt_arceus_fps"))
+    local owner = isV5 and ctl and ctl.owner() == "NA" and " (NA)" or ""
+    statText.Text = (fps and tostring(math.floor(fps + 0.5)) or "--") .. " FPS  /  Cap " .. (free and "Unlimited" or cap and tostring(cap) or "--") .. owner
 end
 watchPerf = function()
     local on = state.alive and state.focused and panel.Visible and not state.panelClosing and active == "Client"

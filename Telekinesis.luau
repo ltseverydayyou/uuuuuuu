@@ -18,12 +18,15 @@ end
 
 local S = {
 	connections = {},
+	toolConns = {},
+	uiOnly = (...) == "ui",
+	enabled = false,
 	frozen = {},
 	hold = nil,
 	holds = {},
 	multi = false,
 	pickViewArmed = false,
-	skipMouseReleaseOnce = false,
+	mouseHeld = false,
 	noclip = false,
 	groupDistance = 15,
 	groupLift = 0,
@@ -60,11 +63,10 @@ local GuiService = Services.GuiService
 local CoreGui = Services.CoreGui
 local HttpService = Services.HttpService
 local LocalPlayer = Players.LocalPlayer
-local Backpack = LocalPlayer:WaitForChild("Backpack")
 local hiddenProperty = type(sethiddenproperty) == "function" and sethiddenproperty or nil
 
 S.mobile = UIS.TouchEnabled and (not UIS.KeyboardEnabled or not UIS.MouseEnabled)
-S.character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+S.character = LocalPlayer.Character
 
 local COLORS = {
 	bg = Color3.fromRGB(10, 6, 18),
@@ -99,6 +101,7 @@ local ACTION_META = {
 	{action = "lower", name = "Lower", description = "-10 studs", default = "LeftBracket"},
 	{action = "lift", name = "Lift", description = "+10 studs", default = "RightBracket"},
 	{action = "owners", name = "Phys Owners", description = "Ownership view", default = "K"},
+	{action = "toggle", name = "Toggle Control", description = "Enable or disable UI-only telekinesis", default = "G", settingsOnly = true},
 	{action = "ui", name = "Show / Hide UI", description = "Toggle interface", default = "H", settingsOnly = true},
 }
 
@@ -141,7 +144,7 @@ end
 local function rebuildKeyActions()
 	table.clear(S.keyActions)
 	for action, keyName in pairs(S.keybinds) do
-		if action ~= "ui" then
+		if action ~= "ui" and action ~= "toggle" then
 			local keyCode = Enum.KeyCode[keyName]
 			if keyCode then
 				S.keyActions[keyCode] = action
@@ -320,6 +323,10 @@ local function setStatus(text, tone)
 	end
 end
 
+local function controlActive()
+	return S.character ~= nil and (S.equipped or (S.uiOnly and S.enabled))
+end
+
 local function updateGrabButton()
 	local button = S.ui.grabButton
 	local sub = S.ui.grabSub
@@ -331,7 +338,7 @@ local function updateGrabButton()
 		button.Text = "RELEASE"
 		sub.Text = summary .. "  •  " .. tostring(math.floor(S.groupDistance + 0.5)) .. " studs" .. (S.multi and "  •  MULTI" or "") .. (S.pickViewArmed and "  •  PICK VIEW" or "") .. (S.noclip and "  •  NOCLIP" or "")
 		tween(button, {BackgroundColor3 = COLORS.accent}, 0.12)
-	elseif S.equipped then
+	elseif controlActive() then
 		button.Text = "GRAB"
 		if S.pickViewArmed then
 			sub.Text = S.hold and (S.mobile and "Tap the world again to drop the group" or "Click the world again to drop the group") or (S.mobile and "Tap the world to grab all viewport parts" or "Click the world to grab all viewport parts")
@@ -342,19 +349,23 @@ local function updateGrabButton()
 		end
 		tween(button, {BackgroundColor3 = COLORS.panel2}, 0.12)
 	else
-		button.Text = "EQUIP TOOL"
-		sub.Text = "Equip Telekinesis to begin"
+		button.Text = S.uiOnly and "ENABLE CONTROL" or "EQUIP TOOL"
+		sub.Text = S.uiOnly and "Enable Telekinesis to grab parts" or "Equip Telekinesis to begin"
 		tween(button, {BackgroundColor3 = COLORS.panel2}, 0.12)
 	end
 end
 
 local function updateStatus()
 	updateGrabButton()
+	if S.ui.toggle then
+		S.ui.toggle.Visible = S.uiOnly
+		S.ui.toggle.Text = S.enabled and "ON" or "OFF"
+	end
 	local summary, count = heldSummary()
 	if count > 0 then
 		setStatus("Holding " .. summary .. (S.multi and "  •  MULTI" or "") .. (S.pickViewArmed and "  •  PICK VIEW" or "") .. (S.noclip and "  •  NOCLIP" or ""), "accent")
-	elseif not S.equipped then
-		setStatus("Equip Telekinesis to begin", "warn")
+	elseif not controlActive() then
+		setStatus(S.uiOnly and "Controls off" or "Equip Telekinesis to begin", "warn")
 	else
 		local frozen = countFrozen()
 		local prefix = "Ready" .. (S.multi and "  •  MULTI" or "") .. (S.pickViewArmed and "  •  PICK VIEW" or "") .. (S.noclip and "  •  NOCLIP" or "")
@@ -441,10 +452,6 @@ local function aimPoint()
 		return centerPoint()
 	end
 	return Vector2.new(Mouse.X, Mouse.Y)
-end
-
-local function controlActive()
-	return S.equipped
 end
 
 local function rayFromPoint(point)
@@ -604,10 +611,13 @@ local function clearFrozen()
 end
 
 local function attachBeam(part)
-	if not S.tool or S.tool.Parent ~= S.character then
-		return nil, nil, nil
+	local originPart
+	if S.equipped and S.tool then
+		originPart = S.tool:FindFirstChild("Handle")
+	elseif S.character then
+		originPart = S.character:FindFirstChild("RightHand") or S.character:FindFirstChild("Right Arm")
+			or S.character:FindFirstChild("HumanoidRootPart")
 	end
-	local originPart = S.tool:FindFirstChild("Handle")
 	if not originPart or not originPart:IsA("BasePart") then
 		return nil, nil, nil
 	end
@@ -1094,9 +1104,25 @@ local function togglePhysicsOwners()
 	return true
 end
 
+local function stopControl()
+	S.mouseHeld = false
+	S.distanceInput.pull, S.distanceInput.push = false, false
+	releaseHeld(false)
+end
+
+local function setControl(enabled)
+	if not S.uiOnly then return false end
+	S.enabled = enabled == true
+	if not S.enabled then stopControl() end
+	updateStatus()
+	return S.enabled
+end
+
 local perform
 perform = function(action)
-	if action == "multi" then
+	if action == "toggle" then
+		return setControl(not S.enabled)
+	elseif action == "multi" then
 		return multiAction()
 	elseif action == "pickview" then
 		return pickViewToggle()
@@ -1132,7 +1158,8 @@ perform = function(action)
 			releaseHeld(false)
 			return true
 		end
-		if not S.equipped then
+		if not controlActive() then
+			if S.uiOnly then return setControl(true) end
 			local character = LocalPlayer.Character
 			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 			if humanoid and S.tool and S.tool.Parent then
@@ -1148,8 +1175,18 @@ perform = function(action)
 	return false
 end
 
+local function disconnectTool()
+	for _, conn in S.toolConns do conn:Disconnect() end
+	table.clear(S.toolConns)
+end
+
 local function createTool()
-	if S.unloaded then
+	if S.unloaded or S.uiOnly then return end
+	local bag = LocalPlayer:FindFirstChildOfClass("Backpack") or LocalPlayer:WaitForChild("Backpack", 3)
+	if S.unloaded then return end
+	if not bag then
+		S.uiOnly = true
+		updateStatus()
 		return
 	end
 	local tool = Instance.new("Tool")
@@ -1167,29 +1204,31 @@ local function createTool()
 	handle.Massless = true
 	handle.Parent = tool
 	S.tool = tool
-	bind(tool.Equipped, function()
+	local function on(sig, fn)
+		table.insert(S.toolConns, sig:Connect(fn))
+	end
+	local function removed()
+		if S.unloaded or S.tool ~= tool then return end
+		disconnectTool()
+		S.tool, S.equipped = nil, false
+		S.uiOnly = true
+		setControl(false)
+	end
+	on(tool.Equipped, function()
 		S.equipped = true
 		S.character = tool.Parent
 		updateStatus()
 	end)
-	bind(tool.Unequipped, function()
+	on(tool.Unequipped, function()
 		S.equipped = false
-		releaseHeld(false)
+		stopControl()
 		updateStatus()
 	end)
-	bind(tool.AncestryChanged, function(_, parent)
-		if parent == nil and not S.unloaded then
-			S.Unload()
-		end
+	on(tool.AncestryChanged, function()
+		if not tool.Parent then removed() end
 	end)
-	pcall(function()
-		bind(tool.Destroying, function()
-			if not S.unloaded then
-				S.Unload(true)
-			end
-		end)
-	end)
-	tool.Parent = Backpack
+	on(tool.Destroying, removed)
+	tool.Parent = bag
 	updateStatus()
 end
 
@@ -1204,7 +1243,7 @@ local reopen = Instance.new("TextButton")
 reopen.Name = "Reopen"
 reopen.AnchorPoint = Vector2.new(1, 1)
 reopen.Position = UDim2.new(1, -16, 1, -16)
-reopen.Size = UDim2.fromOffset(S.mobile and 64 or 54, S.mobile and 48 or 38)
+reopen.Size = UDim2.fromOffset(44, 44)
 reopen.BackgroundColor3 = COLORS.panel2
 reopen.BorderSizePixel = 0
 reopen.AutoButtonColor = false
@@ -1214,7 +1253,7 @@ reopen.TextColor3 = COLORS.accent2
 reopen.TextSize = S.mobile and 14 or 12
 reopen.Visible = false
 reopen.Parent = screen
-rounded(reopen, 12)
+Instance.new("UICorner", reopen).CornerRadius = UDim.new(0.5, 0)
 stroke(reopen, COLORS.accentDark, 1, 0.12)
 local reopenScale = Instance.new("UIScale")
 reopenScale.Parent = reopen
@@ -1279,7 +1318,7 @@ headerMask.Parent = header
 local title = Instance.new("TextLabel")
 title.BackgroundTransparency = 1
 title.Position = UDim2.fromOffset(S.mobile and 12 or 14, S.mobile and 5 or 7)
-title.Size = UDim2.new(1, S.mobile and -238 or -150, 0, 21)
+title.Size = UDim2.new(1, S.mobile and -150 or -82, 0, 21)
 title.Font = Enum.Font.GothamBold
 title.Text = "TELEKINESIS"
 title.TextColor3 = COLORS.text
@@ -1290,7 +1329,7 @@ title.Parent = header
 local subtitle = Instance.new("TextLabel")
 subtitle.BackgroundTransparency = 1
 subtitle.Position = UDim2.fromOffset(S.mobile and 12 or 14, S.mobile and 26 or 28)
-subtitle.Size = UDim2.new(1, S.mobile and -238 or -150, 0, 15)
+subtitle.Size = UDim2.new(1, S.mobile and -150 or -82, 0, 15)
 subtitle.Font = Enum.Font.GothamMedium
 subtitle.Text = S.mobile and "TOUCH CONTROL" or "DESKTOP CONTROL"
 subtitle.TextColor3 = COLORS.accent2
@@ -1334,10 +1373,9 @@ end
 
 local floatingPickerButton
 if S.mobile then
-	floatingPickerButton = headerButton("FloatingPicker", "+", -153, 38)
+	floatingPickerButton = headerButton("FloatingPicker", "+", -100, 38)
 	floatingPickerButton.TextSize = 18
 end
-local hide = headerButton("Hide", "HIDE", S.mobile and -104 or -74, S.mobile and 54 or 44)
 local minimize = headerButton("Minimize", "—", S.mobile and -55 or -40, S.mobile and 38 or 28)
 minimize.TextSize = S.mobile and 16 or 14
 local close = headerButton("Unload", "×", S.mobile and -10 or -8, S.mobile and 38 or 28)
@@ -1379,6 +1417,25 @@ statusText.TextSize = S.mobile and 11 or 10
 statusText.TextXAlignment = Enum.TextXAlignment.Left
 statusText.TextTruncate = Enum.TextTruncate.AtEnd
 statusText.Parent = statusFrame
+
+local toggle = Instance.new("TextButton")
+toggle.Name = "ControlToggle"
+toggle.AnchorPoint = Vector2.new(1, 0.5)
+toggle.Position = UDim2.new(1, -4, 0.5, 0)
+toggle.Size = UDim2.fromOffset(42, S.mobile and 32 or 26)
+toggle.BackgroundColor3 = COLORS.panel2
+toggle.BorderSizePixel = 0
+toggle.Font = Enum.Font.GothamBold
+toggle.TextColor3 = COLORS.accent2
+toggle.TextSize = 12
+toggle.Visible = S.uiOnly
+toggle.Parent = statusFrame
+rounded(toggle, 6)
+bind(toggle.Activated, function() perform("toggle") end)
+bind(toggle:GetPropertyChangedSignal("Visible"), function()
+	statusText.Size = UDim2.new(1, toggle.Visible and -78 or -38, 1, 0)
+end)
+if S.uiOnly then statusText.Size = UDim2.new(1, -78, 1, 0) end
 
 local grabWrap = Instance.new("Frame")
 grabWrap.Name = "GrabWrap"
@@ -1991,6 +2048,7 @@ S.ui.main = main
 S.ui.content = content
 S.ui.statusText = statusText
 S.ui.statusDot = statusDot
+S.ui.toggle = toggle
 S.ui.grabButton = grabButton
 S.ui.grabSub = grabSub
 S.ui.selection = selection
@@ -2051,7 +2109,6 @@ local function getResponsiveSize()
 		keybindPage.Position = grid.Position
 		keybindPage.Size = grid.Size
 
-		reopen.Size = UDim2.fromOffset(64, 48)
 		return UDim2.fromOffset(width, height)
 	end
 	local width = math.clamp(viewport.X - 24, 310, 340)
@@ -2272,36 +2329,6 @@ end
 local dragCleanup = NAgui.dragger(main, header)
 table.insert(S.connections, {Disconnect = dragCleanup})
 
-local collapsed = false
-bind(minimize.Activated, function()
-	collapsed = not collapsed
-	if collapsed then
-		S.ui.expandedPosition = main.Position
-		S.ui.expandedSize = getResponsiveSize()
-		S.ui.openPosition = main.Position
-		tween(mainScale, {Scale = 0.985}, 0.1)
-		tween(main, {Size = UDim2.fromOffset(main.AbsoluteSize.X, S.mobile and 48 or 54)}, 0.22)
-		task.delay(0.12, function()
-			if collapsed and content and content.Parent then content.Visible = false end
-		end)
-		minimize.Text = "+"
-	else
-		local restorePosition = S.ui.expandedPosition or main.Position
-		local restoreSize = getResponsiveSize()
-		main.Position = restorePosition
-		S.ui.openPosition = restorePosition
-		content.Visible = false
-		tween(main, {Size = restoreSize}, 0.26)
-		tween(mainScale, {Scale = 1}, 0.22)
-		task.delay(0.08, function()
-			if not collapsed and content and content.Parent then
-				content.Visible = true
-			end
-		end)
-		minimize.Text = "—"
-	end
-end)
-
 local function offsetHidden(position)
 	if S.mobile then
 		return UDim2.new(position.X.Scale, position.X.Offset, position.Y.Scale, position.Y.Offset + 72)
@@ -2311,8 +2338,9 @@ end
 
 local function toggleUIVisibility(forceVisible)
 	local targetVisible = forceVisible
-	if targetVisible == nil then targetVisible = not (S.ui.visibleWanted ~= false and main.Visible) end
-	S.ui.visibleWanted = targetVisible == true
+	if targetVisible == nil then targetVisible = not S.ui.visibleWanted end
+	if S.ui.visibleWanted == targetVisible then return targetVisible end
+	S.ui.visibleWanted = targetVisible
 	if targetVisible then
 		main.Visible = true
 		reopen.Visible = false
@@ -2344,8 +2372,17 @@ local reopenMoved = false
 local reopenStart
 local reopenStartPosition
 local reopenInput
+local function moveReopen(pos)
+	local view = screen.AbsoluteSize
+	if view.X <= 0 or view.Y <= 0 then return end
+	local size = reopen.AbsoluteSize
+	local x = math.clamp(pos.X.Scale * view.X + pos.X.Offset, math.min(view.X, size.X), view.X)
+	local y = math.clamp(pos.Y.Scale * view.Y + pos.Y.Offset, math.min(view.Y, size.Y), view.Y)
+	reopen.Position = UDim2.fromScale(x / view.X, y / view.Y)
+end
+bind(screen:GetPropertyChangedSignal("AbsoluteSize"), function() moveReopen(reopen.Position) end)
 bind(reopen.InputBegan, function(input)
-	if not S.mobile then return end
+	if reopenDragging then return end
 	if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
 	reopenDragging = true
 	reopenMoved = false
@@ -2354,7 +2391,7 @@ bind(reopen.InputBegan, function(input)
 	reopenInput = input
 end)
 bind(UIS.InputChanged, function(input)
-	if not (S.mobile and reopenDragging) then return end
+	if not reopenDragging then return end
 	if reopenInput and reopenInput.UserInputType == Enum.UserInputType.Touch then
 		if input ~= reopenInput or input.UserInputType ~= Enum.UserInputType.Touch then return end
 	elseif input.UserInputType ~= Enum.UserInputType.MouseMovement then
@@ -2363,21 +2400,17 @@ bind(UIS.InputChanged, function(input)
 	local delta = input.Position - reopenStart
 	if delta.Magnitude >= 8 then reopenMoved = true end
 	if reopenMoved and reopenStartPosition then
-		reopen.Position = UDim2.new(
-			reopenStartPosition.X.Scale,
-			reopenStartPosition.X.Offset + delta.X,
-			reopenStartPosition.Y.Scale,
-			reopenStartPosition.Y.Offset + delta.Y
-		)
+		moveReopen(reopenStartPosition + UDim2.fromOffset(delta.X, delta.Y))
 	end
 end)
 bind(UIS.InputEnded, function(input)
 	if not reopenDragging then return end
-	if input ~= reopenInput and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+	if input ~= reopenInput then return end
 	reopenDragging = false
+	reopenInput = nil
 end)
 
-bind(hide.Activated, function() toggleUIVisibility(false) end)
+bind(minimize.Activated, function() toggleUIVisibility(false) end)
 bind(reopen.Activated, function()
 	if reopenMoved then
 		reopenMoved = false
@@ -2422,12 +2455,17 @@ bind(UIS.InputBegan, function(input, processed)
 		end
 		return
 	end
+	if processed or UIS:GetFocusedTextBox() then return end
 	local uiKey = Enum.KeyCode[S.keybinds.ui]
-	if uiKey and input.KeyCode == uiKey and not processed then
+	if uiKey and input.KeyCode == uiKey then
 		toggleUIVisibility()
 		return
 	end
-	if processed or not controlActive() then return end
+	if S.uiOnly and input.KeyCode == Enum.KeyCode[S.keybinds.toggle] then
+		perform("toggle")
+		return
+	end
+	if not controlActive() then return end
 	local pullKey = Enum.KeyCode[S.keybinds.pull]
 	local pushKey = Enum.KeyCode[S.keybinds.push]
 	if pullKey and input.KeyCode == pullKey then
@@ -2443,7 +2481,6 @@ bind(UIS.InputBegan, function(input, processed)
 	if not S.mobile and input.UserInputType == Enum.UserInputType.MouseButton1 then
 		if pointInsideMain(input.Position) then return end
 		if S.pickViewArmed then
-			S.skipMouseReleaseOnce = true
 			if heldCount() > 0 then
 				releaseHeld(false)
 				setStatus("Dropped Pick View group", "good")
@@ -2453,7 +2490,7 @@ bind(UIS.InputBegan, function(input, processed)
 			updateGrabButton()
 			return
 		end
-		grabAt(Vector2.new(input.Position.X, input.Position.Y), S.multi)
+		S.mouseHeld = grabAt(Vector2.new(input.Position.X, input.Position.Y), S.multi) and not S.multi
 	end
 end)
 
@@ -2468,14 +2505,9 @@ bind(UIS.InputEnded, function(input)
 	if S.unloaded or S.mobile then
 		return
 	end
-	if input.UserInputType == Enum.UserInputType.MouseButton1 then
-		if S.skipMouseReleaseOnce then
-			S.skipMouseReleaseOnce = false
-			return
-		end
-		if S.hold and not S.multi then
-			releaseHeld(false)
-		end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 and S.mouseHeld then
+		S.mouseHeld = false
+		if S.hold and not S.multi then releaseHeld(false) end
 	end
 end)
 
@@ -2560,27 +2592,24 @@ local function bindViewport()
 	end
 	local camera = currentCamera()
 	if camera then
-		viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-			if not collapsed then
-				applyResponsiveSize()
-			end
-		end)
-		table.insert(S.connections, viewportConnection)
+		viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(applyResponsiveSize)
 	end
 end
 bindViewport()
 bind(Workspace:GetPropertyChangedSignal("CurrentCamera"), function()
 	bindViewport()
-	if not collapsed then
-		applyResponsiveSize()
-	end
+	applyResponsiveSize()
 end)
 
-bind(LocalPlayer.CharacterAdded, function(character)
-	S.character = character
-	S.equipped = false
-	releaseHeld(false)
+bind(LocalPlayer.CharacterRemoving, function(character)
+	if S.character ~= character then return end
+	S.character, S.equipped = nil, false
+	stopControl()
 	clearFrozen()
+end)
+bind(LocalPlayer.CharacterAdded, function(character)
+	S.character, S.equipped = character, false
+	updateStatus()
 end)
 
 function S.Unload(skipToolDestroy)
@@ -2588,12 +2617,11 @@ function S.Unload(skipToolDestroy)
 		return
 	end
 	S.unloaded = true
-	releaseHeld(false)
+	stopControl()
 	clearFrozen()
-	S.distanceInput.pull = false
-	S.distanceInput.push = false
 	S.pickViewArmed = false
-	S.skipMouseReleaseOnce = false
+	if viewportConnection then viewportConnection:Disconnect(); viewportConnection = nil end
+	disconnectTool()
 	S.bindingCapture = nil
 	if S.physicsOwners.changed and S.physicsOwners.service and S.physicsOwners.original ~= nil then
 		pcall(function()
@@ -2637,6 +2665,8 @@ S.API = {
 		return {
 			loaded = not S.unloaded,
 			equipped = S.equipped,
+			uiOnly = S.uiOnly,
+			active = controlActive(),
 			mobile = S.mobile,
 			holding = S.hold and safeName(S.hold.part) or nil,
 			heldCount = heldCount(),
@@ -2653,6 +2683,7 @@ S.API = {
 }
 
 ENV.__Telekinesis = S
+bind(screen.Destroying, function() if not S.unloaded then S.Unload() end end)
 bind(close.Activated, function()
 	S.Unload()
 end)

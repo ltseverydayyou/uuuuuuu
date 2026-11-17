@@ -75,12 +75,24 @@ local U = __lt.cs("UserInputService", cloneref);
 local R = __lt.cs("RunService", cloneref);
 local pl = P.LocalPlayer;
 local pg = pl:WaitForChild("PlayerGui");
+local home = pg;
+if __NAUIProtector and type(__NAUIProtector.parent) == "function" then
+	local ok, root = pcall(__NAUIProtector.parent);
+	if ok and typeof(root) == "Instance" then home = root end;
+end;
+local old = home:FindFirstChild("NAAnimPlayer") or pg:FindFirstChild("NAAnimPlayer");
+if old then
+	local runtime = old:FindFirstChild("Runtime");
+	if runtime and runtime:IsA("BindableFunction") then pcall(runtime.Invoke, runtime) end;
+	if old.Parent then old:Destroy() end;
+end;
 local sg = Instance.new("ScreenGui");
+sg.Name = "NAAnimPlayer";
 sg.ResetOnSpawn = false;
 sg.IgnoreGuiInset = true;
 sg.ZIndexBehavior = Enum.ZIndexBehavior.Global;
 sg.DisplayOrder = 1000;
-if not __NAProtectUI(sg, { keepName = false }) then
+if not __NAProtectUI(sg, { name = "NAAnimPlayer", keepName = true, rename = false }) then
 	sg.Parent = pg;
 end;
 local cons, alive = {}, true;
@@ -155,48 +167,47 @@ local function tween(inst, info, props)
 	return tw;
 end;
 
+local function place(ui, pos)
+	local view = sg.AbsoluteSize;
+	if view.X <= 0 or view.Y <= 0 then return end;
+	local size, anchor = ui.AbsoluteSize, ui.AnchorPoint;
+	local minX, minY = size.X * anchor.X, size.Y * anchor.Y;
+	local maxX = math.max(minX, view.X - size.X * (1 - anchor.X));
+	local maxY = math.max(minY, view.Y - size.Y * (1 - anchor.Y));
+	local x = math.clamp(pos.X.Scale * view.X + pos.X.Offset, minX, maxX);
+	local y = math.clamp(pos.Y.Scale * view.Y + pos.Y.Offset, minY, maxY);
+	ui.Position = UDim2.fromScale(x / view.X, y / view.Y);
+end;
+
 local function NAdrag(ui, dragui)
-	dragui = dragui or ui;
-	local dragging, dragInput, dragStart, startPos;
-	local function update(input)
-		local parent = ui.Parent;
-		if not parent then
+	local pointer, origin, start, moved;
+	on(dragui.InputBegan, function(input)
+		if pointer then return end;
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			pointer, origin, start, moved = input, input.Position, ui.Position, false;
+		end;
+	end);
+	on(U.InputChanged, function(input)
+		if not pointer then return end;
+		if pointer.UserInputType == Enum.UserInputType.Touch then
+			if input ~= pointer then return end;
+		elseif input.UserInputType ~= Enum.UserInputType.MouseMovement then
 			return;
 		end;
-		local delta = input.Position - dragStart;
-		local newXOffset = startPos.X.Offset + delta.X;
-		local newYOffset = startPos.Y.Offset + delta.Y;
-		local sz = parent.AbsoluteSize;
-		local newXScale = startPos.X.Scale + newXOffset / math.max(sz.X, 1);
-		local newYScale = startPos.Y.Scale + newYOffset / math.max(sz.Y, 1);
-		ui.Position = UDim2.new(newXScale, 0, newYScale, 0);
-	end;
-	on(dragui.InputBegan, function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			dragging = true;
-			dragStart = i.Position;
-			startPos = ui.Position;
-			on(i.Changed, function()
-				if i.UserInputState == Enum.UserInputState.End then
-					dragging = false;
-				end;
-			end);
-		end;
+		local delta = input.Position - origin;
+		if delta.Magnitude >= 6 then moved = true end;
+		if moved then place(ui, start + UDim2.fromOffset(delta.X, delta.Y)) end;
 	end);
-	on(dragui.InputChanged, function(i)
-		if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
-			dragInput = i;
-		end;
-	end);
-	on(U.InputChanged, function(i)
-		if dragging and i == dragInput then
-			update(i);
-		end;
+	on(U.InputEnded, function(input)
+		if input == pointer then pointer = nil end;
 	end);
 	ui.Active = true;
+	dragui.Active = true;
+	return function() return moved end;
 end;
 
 local main = make("Frame", sg, {
+	Name = "Main";
 	AnchorPoint = Vector2.new(0.5, 0);
 	Position = UDim2.new(0.5, 0, 0.025, 0);
 	Size = UDim2.new(0, 660, 0, 455);
@@ -205,6 +216,38 @@ local main = make("Frame", sg, {
 });
 corner(main, 10);
 stroke(main, 0.25);
+local scale = make("UIScale", main, {});
+local restore = make("TextButton", sg, {
+	Name = "Restore";
+	AnchorPoint = Vector2.new(1, 1);
+	Position = UDim2.new(1, -68, 1, -16);
+	Size = UDim2.fromOffset(44, 44);
+	BackgroundColor3 = Color3.fromRGB(41, 36, 54);
+	BorderSizePixel = 0;
+	Text = "AP";
+	TextSize = 14;
+	TextColor3 = Color3.fromRGB(245, 245, 250);
+	Font = Enum.Font.GothamBold;
+	Visible = false;
+});
+make("UICorner", restore, { CornerRadius = UDim.new(0.5, 0) });
+stroke(restore, 0.25);
+local moved = NAdrag(restore, restore);
+on(restore.Activated, function()
+	if not moved() then
+		restore.Visible = false;
+		main.Visible = true;
+	end;
+end);
+local function fit()
+	local view = sg.AbsoluteSize;
+	if view.X <= 0 or view.Y <= 0 then return end;
+	scale.Scale = math.clamp(math.min((view.X - 12) / 660, (view.Y - 12) / 455), 0.1, 1);
+	place(restore, restore.Position);
+	task.defer(function() if not gone() then place(main, main.Position) end end);
+end;
+on(sg:GetPropertyChangedSignal("AbsoluteSize"), fit);
+fit();
 
 local header = make("Frame", main, {
 	Size = UDim2.new(1, 0, 0, 40);
@@ -213,7 +256,7 @@ local header = make("Frame", main, {
 });
 corner(header, 10);
 local title = make("TextLabel", header, {
-	Size = UDim2.new(1, -130, 1, 0);
+	Size = UDim2.new(1, -162, 1, 0);
 	Position = UDim2.new(0, 14, 0, 0);
 	BackgroundTransparency = 1;
 	Font = Enum.Font.SourceSansBold;
@@ -235,7 +278,25 @@ local refreshBtn = make("TextButton", header, {
 });
 corner(refreshBtn, 6);
 fitButtonText(refreshBtn, 14);
+local minBtn = make("TextButton", header, {
+	Name = "Minimize";
+	Size = UDim2.fromOffset(26, 26);
+	Position = UDim2.new(1, -126, 0, 7);
+	BackgroundColor3 = Color3.fromRGB(55, 55, 55);
+	BorderSizePixel = 0;
+	Text = "−";
+	TextColor3 = Color3.new(1, 1, 1);
+	Font = Enum.Font.GothamBold;
+	TextSize = 16;
+});
+corner(minBtn, 6);
+on(minBtn.Activated, function()
+	main.Visible = false;
+	restore.Visible = true;
+end);
+
 local closeBtn = make("TextButton", header, {
+	Name = "Close";
 	Size = UDim2.new(0, 26, 0, 26);
 	Position = UDim2.new(1, -30, 0, 7);
 	BackgroundColor3 = Color3.fromRGB(65, 45, 45);
@@ -1150,7 +1211,7 @@ on(R.Heartbeat, function()
 	end);
 end);
 
-local function kill()
+local function kill(destroying)
 	if not alive then
 		return;
 	end;
@@ -1159,12 +1220,12 @@ local function kill()
 	stopCurrent();
 	clearHumanoidWatch();
 	off();
-	if sg then
-		pcall(function()
-			sg:Destroy();
-		end);
-	end;
+	if __NAUIProtector and type(__NAUIProtector.cleanup) == "function" then pcall(__NAUIProtector.cleanup, sg) end;
+	if not destroying then sg:Destroy() end;
 end;
-on(closeBtn.MouseButton1Click, kill);
+local runtime = make("BindableFunction", sg, { Name = "Runtime" });
+runtime.OnInvoke = function() kill() end;
+on(closeBtn.Activated, function() kill() end);
+on(sg.Destroying, function() kill(true) end);
 
 refreshScan();

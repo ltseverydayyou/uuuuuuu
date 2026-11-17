@@ -22,7 +22,7 @@ The **Window → Interface** section has an **Animations** switch, animation spe
 
 In **Client**, editing **FPS cap** enables the custom cap. Switching **Custom FPS cap** off restores the cap from before the module loaded. **Lower FPS when unfocused** is optional and uses Roblox's focus events; its cap never exceeds the foreground cap. Returning to Roblox restores the foreground cap. **Restore** disables both overrides. The requested cap is a limit, not a promise that the device will reach that frame rate. The live FPS counter runs only while this tab is visible and Roblox is focused.
 
-The FPS override also synchronizes Arceus's native **Set FPS cap** control, so its controller does not reset your selection. Disabling the override restores the previous native control state. The counter displays **Unlimited** when the executor reports an uncapped frame rate.
+On V5, the customizer holds its cap when the native **FPS Cap** presets change. The last native preset takes effect after the override is disabled. Nameless Admin’s `fpscap` command takes priority until you run `unfpscap`. On earlier Arceus builds, the customizer synchronizes the native **Set FPS cap** field and restores that field when the override is disabled. The counter displays **Unlimited** when Arceus reports an uncapped frame rate.
 
 For a clearer background image, raise **Panel transparency**. **Image opacity** controls the image itself. A white tint preserves its original colors. There is no extra dimming overlay.
 

@@ -1,6 +1,6 @@
 # ExecUI
 
-Standalone restorations of the Android Codex, Trigon and Vega X interfaces published by AlysseTeam. Execute one complete `.luau` file with your Android Roblox executor. The interface code is bundled into each file; no shared loader is required.
+Standalone Android executor interfaces and recovered UI scripts. Execute a complete `.luau` file with your Android Roblox executor. Interface code is bundled into each file; optional images can be downloaded separately.
 
 ## Files
 
@@ -9,8 +9,20 @@ Standalone restorations of the Android Codex, Trigon and Vega X interfaces publi
 | `CodexUI.luau` | Original animated sidebar, highlighted editor, tabs, local library, saved scripts, script hub and settings. |
 | `TrigonUI.luau` | Original loading animation, topbar button, bottom navigation, editor, tabs, script hub, saved scripts, console and player controls. |
 | `VegaXUI.luau` | Original striped intro, sidebar, editor, tab arrows and renaming, script hub, saved scripts, accent and FPS settings. |
+| `FluxusX.luau` | Recovered Fluxus X with Main and Coral modes, in-session switching, safe-area positioning and language options. |
+| `DeltaUI.luau` | Delta public-source snapshot with compatibility fallbacks for executors lacking Delta-native services. |
 
 The obsolete interface key/whitelist services and Trigon's old startup request have been removed. Loading an interface does not erase or overwrite host executor globals.
+
+## Image assets
+
+Codex, Trigon, Vega X and Fluxus X use `assetImg()` for their numeric Roblox image IDs. They prefer local `getcustomasset("ExecIcons/<asset-id>.png")`. Missing files are fetched from:
+
+https://ltseverydayyou.gitlab.io/uuuuuuu/ExecUI/ExecIcons/<asset-id>.png
+
+The script saves the PNG to the executor's `ExecIcons` folder before using it. If filesystem access, downloading or custom asset loading fails, the original `rbxassetid://` URI is used.
+
+The `ExecIcons/` directory holds 56 images and `asset_index.json`. Images are Roblox public thumbnail PNGs, not guaranteed original-resolution assets. `ExecIcons/InstallIcons.luau` can cache and test the entire icon set in an executor. No localhost server is required.
 
 ## Controls
 

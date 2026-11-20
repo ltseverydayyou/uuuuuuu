@@ -1,3 +1,38 @@
+local iconCache = {}
+local iconSrv = true
+local function assetImg(raw)
+    local id = type(raw) == "string" and raw:match("^rbxassetid://(%d+)$")
+    if not id then return raw end
+    local cached = iconCache[id]
+    if cached then return cached end
+    if type(getcustomasset) ~= "function" or type(isfile) ~= "function" then
+        iconCache[id] = raw
+        return raw
+    end
+    local path = "ExecIcons/" .. id .. ".png"
+    local ok, exists = pcall(isfile, path)
+    if (not ok or not exists) and iconSrv and type(writefile) == "function" and type(makefolder) == "function" then
+        local got, data = pcall(game.HttpGet, game, "https://ltseverydayyou.gitlab.io/uuuuuuu/ExecUI/ExecIcons/" .. id .. ".png")
+        if got and type(data) == "string" and data:sub(1, 4) == "\137PNG" then
+            pcall(function()
+                if type(isfolder) == "function" and not isfolder("ExecIcons") then
+                    makefolder("ExecIcons")
+                end
+                writefile(path, data)
+            end)
+        else
+            iconSrv = false
+        end
+    end
+    local yes, img = pcall(getcustomasset, path)
+    if yes and type(img) == "string" and img ~= "" then
+        iconCache[id] = img
+    else
+        iconCache[id] = raw
+    end
+    return iconCache[id]
+end
+
 local rt = (function(tag)
     local clock = task
     local api = Instance
@@ -936,31 +971,31 @@ do
 		{
 			title = "Dark Dex V4",
 			description = "A powerful game explorer GUI. Shows every instance of the game and all their properties. Useful for developers.",
-			icon = "rbxassetid://14806198159",
+			icon = assetImg("rbxassetid://14806198159"),
 			content = "loadstring(game:HttpGet(\"https://gist.githubusercontent.com/DinosaurXxX/b757fe011e7e600c0873f967fe427dc2/raw/ee5324771f017073fc30e640323ac2a9b3bfc550/dark%2520dex%2520v4\"))()"
 		},
 		{
 			title = "Unnamed ESP",
 			description = "Player ESP for Roblox, fully undetectable, uses built in drawing API.",
-			icon = "rbxassetid://14806221310",
+			icon = assetImg("rbxassetid://14806221310"),
 			content = "pcall(function() loadstring(game:HttpGet(\"https://raw.githubusercontent.com/ic3w0lf22/Unnamed-ESP/master/UnnamedESP.lua\"))(); end);"
 		},
 		{
 			title = "Hydroxide",
 			description = "General purpose pen-testing tool for games on the Roblox engine",
-			icon = "rbxassetid://14806229032",
+			icon = assetImg("rbxassetid://14806229032"),
 			content = "loadstring(game:HttpGetAsync(\"https://raw.githubusercontent.com/Upbolt/Hydroxide/revision/init.lua\"))(); loadstring(game:HttpGetAsync(\"https://raw.githubusercontent.com/Upbolt/Hydroxide/revision/ui/main.lua\"))();"
 		},
 		{
 			title = "Infinite Yield",
 			description = "Admin command line script with 300+ commands and 6 years of development",
-			icon = "rbxassetid://14806239733",
+			icon = assetImg("rbxassetid://14806239733"),
 			content = "loadstring(game:HttpGetAsync(\"https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source\"))();"
 		},
 		{
 			title = "Owl Hub",
 			description = "Owl Hub is a free Roblox script hub developed by Google Chrome and CriShoux. It currently has 30+ games.",
-			icon = "rbxassetid://14806252030",
+			icon = assetImg("rbxassetid://14806252030"),
 			content = "loadstring(game:HttpGet(\"https://raw.githubusercontent.com/CriShoux/OwlHub/master/OwlHub.txt\"))();"
 		}
 	};
@@ -1226,7 +1261,7 @@ do
 					AnchorPoint = Vector2.new(0.5, 0.5), 
 					BackgroundTransparency = 1, 
 					BorderSizePixel = 0, 
-					Image = "rbxassetid://11559270573", 
+					Image = assetImg("rbxassetid://11559270573"), 
 					ImageTransparency = 1, 
 					Name = "glow", 
 					Position = UDim2.new(0.5, 0, 0.5, 0), 
@@ -1253,7 +1288,7 @@ do
 				AnchorPoint = Vector2.new(0, 0.5), 
 				BackgroundTransparency = 1, 
 				BorderSizePixel = 0, 
-				Image = "rbxassetid://11558444554", 
+				Image = assetImg("rbxassetid://11558444554"), 
 				Name = "arrow", 
 				Position = UDim2.new(0, 224, 0.5, 0), 
 				Size = UDim2.new(0, 16, 0, 16),
@@ -1352,7 +1387,7 @@ do
 				AutoButtonColor = false,
 				BackgroundTransparency = 1, 
 				BorderSizePixel = 0, 
-				Image = "rbxassetid://14808246706", 
+				Image = assetImg("rbxassetid://14808246706"), 
 				Name = "close", 
 				Position = UDim2.new(1, -6, 0.5, 0), 
 				Size = UDim2.new(0, 20, 0, 20)
@@ -2170,7 +2205,7 @@ do
 		}, {
 			instanceUtils:Create("ImageLabel", {
 				BackgroundTransparency = 1,
-				Image = "rbxassetid://14840862230",
+				Image = assetImg("rbxassetid://14840862230"),
 				ImageColor3 = Color3.fromRGB(235, 69, 69),
 				ImageTransparency = 1,
 				Name = "icon",
@@ -2231,7 +2266,7 @@ do
 			ImageTransparency = 1
 		}).Completed:Wait();
 		self.tween:Cancel();
-		icon.Image = "rbxassetid://14840859703";
+		icon.Image = assetImg("rbxassetid://14840859703");
 		icon.Rotation = 0;
 		instanceUtils:Tween(icon, 0.4, {
 			ImageTransparency = 0
@@ -2404,7 +2439,7 @@ do
 				instanceUtils:Create("ImageLabel", { 
 					BackgroundTransparency = 1, 
 					BorderSizePixel = 0, 
-					Image = "rbxassetid://11558559086", 
+					Image = assetImg("rbxassetid://11558559086"), 
 					Name = "codexIcon", 
 					Position = UDim2.new(0, 20, 0, 30), 
 					Size = UDim2.new(0, 36, 0, 36),
@@ -3254,7 +3289,7 @@ do
 					BackgroundTransparency = 1, 
 					BorderColor3 = Color3.fromHex("000000"), 
 					BorderSizePixel = 0, 
-					Image = "rbxassetid://14967733915", 
+					Image = assetImg("rbxassetid://14967733915"), 
 					ImageColor3 = Color3.fromHex("9fa4ba"), 
 					Name = "icon", 
 					Position = UDim2.new(1, -8, 0.5, 0), 
@@ -3529,7 +3564,7 @@ do
 
 	local exploitSettings = {
 		title = "Exploit Settings",
-		icon = "rbxassetid://11558196447",
+		icon = assetImg("rbxassetid://11558196447"),
 		overwritePosition = UDim2.new(0, 0, 1, -66),
 		selected = nil
 	};
@@ -4097,7 +4132,7 @@ do
 
 	local editor = {
 		title = "Editor",
-		icon = "rbxassetid://11558196842",
+		icon = assetImg("rbxassetid://11558196842"),
 		selected = nil,
 		text = ""
 	};
@@ -4122,21 +4157,21 @@ do
 		end
 	
 		do
-			editorButton("New Tab", "rbxassetid://14808232261", {
+			editorButton("New Tab", assetImg("rbxassetid://14808232261"), {
 				MouseButton1Click = function()
 					tabSystem:Add("Script " .. tostring(tabSystem.accumulator + 1));
 				end,
 				Parent = base.buttons
 			});
 			
-			editorButton("Save Current Tab", "rbxassetid://14883119324", {
+			editorButton("Save Current Tab", assetImg("rbxassetid://14883119324"), {
 				MouseButton1Click = function()
 					popups:Show("saveCurrentTab", select(-1, tabSystem:Get(self.selected)));
 				end,
 				Parent = base.buttons
 			});
 			
-			editorButton("Execute Clipboard", "rbxassetid://14808228630", {
+			editorButton("Execute Clipboard", assetImg("rbxassetid://14808228630"), {
 				MouseButton1Click = function()
 					if getclipboard then
 						internalUtils:Execute(getclipboard());
@@ -4145,14 +4180,14 @@ do
 				Parent = base.buttons
 			});
 	
-			editorButton("Clear", "rbxassetid://14808219001", {
+			editorButton("Clear", assetImg("rbxassetid://14808219001"), {
 				MouseButton1Click = function()
 					self:SetText("");
 				end,
 				Parent = base.buttons
 			});
 	
-			editorButton("Execute", "rbxassetid://14808225296", {
+			editorButton("Execute", assetImg("rbxassetid://14808225296"), {
 				BackgroundColor3 = Color3.fromRGB(235, 69, 69),
 				MouseButton1Click = function()
 					internalUtils:Execute(self.text);
@@ -4258,7 +4293,7 @@ do
 					AnchorPoint = Vector2.new(0.5, 0.5), 
 					BackgroundTransparency = 1, 
 					BorderSizePixel = 0, 
-					Image = "rbxassetid://13075469149", 
+					Image = assetImg("rbxassetid://13075469149"), 
 					Name = "icon", 
 					Position = UDim2.new(0.5, 0, 0.5, 0), 
 					Size = UDim2.new(0, 18, 0, 18)
@@ -4626,7 +4661,7 @@ do
 
 	local localScripts = {
 		title = "Local Scripts",
-		icon = "rbxassetid://11558196718",
+		icon = assetImg("rbxassetid://11558196718"),
 		selected = nil
 	};
 	
@@ -4874,7 +4909,7 @@ do
 
 	local globalScripts = {
 		title = "Global Scripts",
-		icon = "rbxassetid://13449277995",
+		icon = assetImg("rbxassetid://13449277995"),
 		isSearching = false
 	};
 	

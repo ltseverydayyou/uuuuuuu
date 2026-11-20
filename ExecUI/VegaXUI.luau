@@ -1,3 +1,38 @@
+local iconCache = {}
+local iconSrv = true
+local function assetImg(raw)
+    local id = type(raw) == "string" and raw:match("^rbxassetid://(%d+)$")
+    if not id then return raw end
+    local cached = iconCache[id]
+    if cached then return cached end
+    if type(getcustomasset) ~= "function" or type(isfile) ~= "function" then
+        iconCache[id] = raw
+        return raw
+    end
+    local path = "ExecIcons/" .. id .. ".png"
+    local ok, exists = pcall(isfile, path)
+    if (not ok or not exists) and iconSrv and type(writefile) == "function" and type(makefolder) == "function" then
+        local got, data = pcall(game.HttpGet, game, "https://ltseverydayyou.gitlab.io/uuuuuuu/ExecUI/ExecIcons/" .. id .. ".png")
+        if got and type(data) == "string" and data:sub(1, 4) == "\137PNG" then
+            pcall(function()
+                if type(isfolder) == "function" and not isfolder("ExecIcons") then
+                    makefolder("ExecIcons")
+                end
+                writefile(path, data)
+            end)
+        else
+            iconSrv = false
+        end
+    end
+    local yes, img = pcall(getcustomasset, path)
+    if yes and type(img) == "string" and img ~= "" then
+        iconCache[id] = img
+    else
+        iconCache[id] = raw
+    end
+    return iconCache[id]
+end
+
 local rt = (function(tag)
     local clock = task
     local api = Instance
@@ -578,7 +613,7 @@ v.CloseB.LayoutOrder = 6
 v.CloseB.Position = UDim2.new(1, -5, 0, 45)
 v.CloseB.Size = UDim2.new(0, 25, 0, 25)
 v.CloseB.ZIndex = 2
-v.CloseB.Image = "rbxassetid://3926307971"
+v.CloseB.Image = assetImg("rbxassetid://3926307971")
 v.CloseB.ImageRectOffset = Vector2.new(884, 284)
 v.CloseB.ImageRectSize = Vector2.new(36, 36)
 
@@ -646,7 +681,7 @@ v.VegaXLogo.BorderSizePixel = 0
 v.VegaXLogo.Position = UDim2.new(0, 25, 0.5, 0)
 v.VegaXLogo.Size = UDim2.new(0, 52, 0, 52)
 v.VegaXLogo.ZIndex = 21
-v.VegaXLogo.Image = "rbxassetid://15861930865"
+v.VegaXLogo.Image = assetImg("rbxassetid://15861930865")
 
 v.S2.Name = "S2"
 v.S2.Parent = v.ScrollingFrame
@@ -694,7 +729,7 @@ v.SubmitFPS.LayoutOrder = 10
 v.SubmitFPS.Position = UDim2.new(1, -59, 0.5, 0)
 v.SubmitFPS.Size = UDim2.new(0, 34, 0, 34)
 v.SubmitFPS.ZIndex = 2
-v.SubmitFPS.Image = "rbxassetid://3926305904"
+v.SubmitFPS.Image = assetImg("rbxassetid://3926305904")
 v.SubmitFPS.ImageRectOffset = Vector2.new(124, 924)
 v.SubmitFPS.ImageRectSize = Vector2.new(36, 36)
 
@@ -729,7 +764,7 @@ v.ResetFPS.LayoutOrder = 10
 v.ResetFPS.Position = UDim2.new(1, -20, 0.5, 0)
 v.ResetFPS.Size = UDim2.new(0, 34, 0, 34)
 v.ResetFPS.ZIndex = 2
-v.ResetFPS.Image = "rbxassetid://3926307971"
+v.ResetFPS.Image = assetImg("rbxassetid://3926307971")
 v.ResetFPS.ImageRectOffset = Vector2.new(404, 84)
 v.ResetFPS.ImageRectSize = Vector2.new(36, 36)
 
@@ -782,7 +817,7 @@ v.SubmitCode.LayoutOrder = 10
 v.SubmitCode.Position = UDim2.new(1, -59, 0.5, 0)
 v.SubmitCode.Size = UDim2.new(0, 34, 0, 34)
 v.SubmitCode.ZIndex = 2
-v.SubmitCode.Image = "rbxassetid://3926305904"
+v.SubmitCode.Image = assetImg("rbxassetid://3926305904")
 v.SubmitCode.ImageRectOffset = Vector2.new(124, 924)
 v.SubmitCode.ImageRectSize = Vector2.new(36, 36)
 
@@ -817,7 +852,7 @@ v.ResetCode.LayoutOrder = 10
 v.ResetCode.Position = UDim2.new(1, -20, 0.5, 0)
 v.ResetCode.Size = UDim2.new(0, 34, 0, 34)
 v.ResetCode.ZIndex = 2
-v.ResetCode.Image = "rbxassetid://3926305904"
+v.ResetCode.Image = assetImg("rbxassetid://3926305904")
 v.ResetCode.ImageRectOffset = Vector2.new(644, 724)
 v.ResetCode.ImageRectSize = Vector2.new(36, 36)
 
@@ -880,7 +915,7 @@ v.SubmitAccent.LayoutOrder = 10
 v.SubmitAccent.Position = UDim2.new(1, -59, 0.5, 0)
 v.SubmitAccent.Size = UDim2.new(0, 34, 0, 34)
 v.SubmitAccent.ZIndex = 2
-v.SubmitAccent.Image = "rbxassetid://3926305904"
+v.SubmitAccent.Image = assetImg("rbxassetid://3926305904")
 v.SubmitAccent.ImageRectOffset = Vector2.new(124, 924)
 v.SubmitAccent.ImageRectSize = Vector2.new(36, 36)
 
@@ -992,7 +1027,7 @@ v.CloseB_2.LayoutOrder = 6
 v.CloseB_2.Position = UDim2.new(1, -5, 0, 45)
 v.CloseB_2.Size = UDim2.new(0, 25, 0, 25)
 v.CloseB_2.ZIndex = 2
-v.CloseB_2.Image = "rbxassetid://3926307971"
+v.CloseB_2.Image = assetImg("rbxassetid://3926307971")
 v.CloseB_2.ImageRectOffset = Vector2.new(884, 284)
 v.CloseB_2.ImageRectSize = Vector2.new(36, 36)
 
@@ -1023,7 +1058,7 @@ v.Execute.LayoutOrder = 10
 v.Execute.Position = UDim2.new(1, -23, 0.5, 0)
 v.Execute.Size = UDim2.new(0, 34, 0, 34)
 v.Execute.ZIndex = 2
-v.Execute.Image = "rbxassetid://3926307971"
+v.Execute.Image = assetImg("rbxassetid://3926307971")
 v.Execute.ImageRectOffset = Vector2.new(764, 244)
 v.Execute.ImageRectSize = Vector2.new(36, 36)
 
@@ -1038,7 +1073,7 @@ v.ImageLabel.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 v.ImageLabel.BackgroundTransparency = 1.000
 v.ImageLabel.BorderSizePixel = 0
 v.ImageLabel.Size = UDim2.new(1, 0, 1, 0)
-v.ImageLabel.Image = "rbxassetid://11716682263"
+v.ImageLabel.Image = assetImg("rbxassetid://11716682263")
 v.ImageLabel.ScaleType = Enum.ScaleType.Crop
 
 v.UICorner_18.CornerRadius = UDim.new(0, 10)
@@ -1102,7 +1137,7 @@ v.SearchButton.Position = UDim2.new(1, -115, 0, 99)
 v.SearchButton.Size = UDim2.new(0, 25, 0, 25)
 v.SearchButton.ZIndex = 2
 v.SearchButton.AutoButtonColor = false
-v.SearchButton.Image = "rbxassetid://3926305904"
+v.SearchButton.Image = assetImg("rbxassetid://3926305904")
 v.SearchButton.ImageRectOffset = Vector2.new(964, 324)
 v.SearchButton.ImageRectSize = Vector2.new(36, 36)
 
@@ -1139,7 +1174,7 @@ v.LeftPage.LayoutOrder = 5
 v.LeftPage.Rotation = 180.000
 v.LeftPage.Size = UDim2.new(0, 25, 1, 0)
 v.LeftPage.ZIndex = 2
-v.LeftPage.Image = "rbxassetid://3926307971"
+v.LeftPage.Image = assetImg("rbxassetid://3926307971")
 v.LeftPage.ImageRectOffset = Vector2.new(764, 244)
 v.LeftPage.ImageRectSize = Vector2.new(36, 36)
 v.LeftPage.ScaleType = Enum.ScaleType.Fit
@@ -1152,7 +1187,7 @@ v.RightPage.LayoutOrder = 5
 v.RightPage.Position = UDim2.new(1, 0, 0, 0)
 v.RightPage.Size = UDim2.new(0, 25, 1, 0)
 v.RightPage.ZIndex = 2
-v.RightPage.Image = "rbxassetid://3926307971"
+v.RightPage.Image = assetImg("rbxassetid://3926307971")
 v.RightPage.ImageRectOffset = Vector2.new(764, 244)
 v.RightPage.ImageRectSize = Vector2.new(36, 36)
 v.RightPage.ScaleType = Enum.ScaleType.Fit
@@ -1221,7 +1256,7 @@ v.CloseB_3.LayoutOrder = 6
 v.CloseB_3.Position = UDim2.new(1, -5, 0, 45)
 v.CloseB_3.Size = UDim2.new(0, 25, 0, 25)
 v.CloseB_3.ZIndex = 2
-v.CloseB_3.Image = "rbxassetid://3926307971"
+v.CloseB_3.Image = assetImg("rbxassetid://3926307971")
 v.CloseB_3.ImageRectOffset = Vector2.new(884, 284)
 v.CloseB_3.ImageRectSize = Vector2.new(36, 36)
 
@@ -1329,7 +1364,7 @@ v.EditTabName.BackgroundTransparency = 1.000
 v.EditTabName.Position = UDim2.new(1, -40, 0, 0)
 v.EditTabName.Size = UDim2.new(0, 20, 0, 30)
 v.EditTabName.ZIndex = 2
-v.EditTabName.Image = "rbxassetid://3926305904"
+v.EditTabName.Image = assetImg("rbxassetid://3926305904")
 v.EditTabName.ImageRectOffset = Vector2.new(924, 364)
 v.EditTabName.ImageRectSize = Vector2.new(36, 36)
 v.EditTabName.ScaleType = Enum.ScaleType.Fit
@@ -1419,7 +1454,7 @@ v.HappyGuy.BackgroundTransparency = 1.000
 v.HappyGuy.BorderSizePixel = 0
 v.HappyGuy.Position = UDim2.new(0.5, 0, 1, 0)
 v.HappyGuy.Size = UDim2.new(1, 0, 1, -90)
-v.HappyGuy.Image = "rbxassetid://13329667664"
+v.HappyGuy.Image = assetImg("rbxassetid://13329667664")
 v.HappyGuy.ImageTransparency = 0.500
 v.HappyGuy.ScaleType = Enum.ScaleType.Fit
 
@@ -1430,7 +1465,7 @@ v.VegaXLogo_2.BackgroundTransparency = 1.000
 v.VegaXLogo_2.BorderSizePixel = 0
 v.VegaXLogo_2.Position = UDim2.new(0, 10, 0, 50)
 v.VegaXLogo_2.Size = UDim2.new(0, 25, 0, 25)
-v.VegaXLogo_2.Image = "rbxassetid://15861930865"
+v.VegaXLogo_2.Image = assetImg("rbxassetid://15861930865")
 
 v.TitleLabel.Name = "TitleLabel"
 v.TitleLabel.Parent = v.Banner
@@ -1556,7 +1591,7 @@ v.ImageLabel_2.BackgroundTransparency = 1.000
 v.ImageLabel_2.BorderSizePixel = 0
 v.ImageLabel_2.Position = UDim2.new(0.5, 0, 0.5, 0)
 v.ImageLabel_2.Size = UDim2.new(0.800000012, 0, 0.800000012, 0)
-v.ImageLabel_2.Image = "rbxassetid://3926307971"
+v.ImageLabel_2.Image = assetImg("rbxassetid://3926307971")
 v.ImageLabel_2.ImageRectOffset = Vector2.new(764, 244)
 v.ImageLabel_2.ImageRectSize = Vector2.new(36, 36)
 
@@ -1612,7 +1647,7 @@ v.ImageLabel_3.BackgroundTransparency = 1.000
 v.ImageLabel_3.BorderSizePixel = 0
 v.ImageLabel_3.Position = UDim2.new(0.5, 0, 0.5, 0)
 v.ImageLabel_3.Size = UDim2.new(0.800000012, 0, 0.800000012, 0)
-v.ImageLabel_3.Image = "rbxassetid://3926307971"
+v.ImageLabel_3.Image = assetImg("rbxassetid://3926307971")
 v.ImageLabel_3.ImageRectOffset = Vector2.new(804, 404)
 v.ImageLabel_3.ImageRectSize = Vector2.new(36, 36)
 
@@ -1668,7 +1703,7 @@ v.ImageLabel_4.BackgroundTransparency = 1.000
 v.ImageLabel_4.BorderSizePixel = 0
 v.ImageLabel_4.Position = UDim2.new(0.5, 0, 0.5, 0)
 v.ImageLabel_4.Size = UDim2.new(0.800000012, 0, 0.800000012, 0)
-v.ImageLabel_4.Image = "rbxassetid://3926307971"
+v.ImageLabel_4.Image = assetImg("rbxassetid://3926307971")
 v.ImageLabel_4.ImageRectOffset = Vector2.new(324, 124)
 v.ImageLabel_4.ImageRectSize = Vector2.new(36, 36)
 
@@ -1709,7 +1744,7 @@ v.ImageLabel_5.BorderSizePixel = 0
 v.ImageLabel_5.Position = UDim2.new(0.5, 0, 0.5, 0)
 v.ImageLabel_5.Size = UDim2.new(0.699999988, 0, 0.699999988, 0)
 v.ImageLabel_5.ZIndex = 11
-v.ImageLabel_5.Image = "rbxassetid://15861930865"
+v.ImageLabel_5.Image = assetImg("rbxassetid://15861930865")
 
 v.DragTouch.Name = "DragTouch"
 v.DragTouch.Parent = v.VegaXMenuToggleFrame
@@ -1720,7 +1755,7 @@ v.DragTouch.BorderSizePixel = 0
 v.DragTouch.Position = UDim2.new(1, 0, 0, 0)
 v.DragTouch.Size = UDim2.new(0, 32, 0, 32)
 v.DragTouch.ZIndex = 11
-v.DragTouch.Image = "rbxassetid://3926307971"
+v.DragTouch.Image = assetImg("rbxassetid://3926307971")
 v.DragTouch.ImageRectOffset = Vector2.new(564, 364)
 v.DragTouch.ImageRectSize = Vector2.new(36, 36)
 
@@ -1953,7 +1988,7 @@ v.VegaXLogo_4.BorderSizePixel = 0
 v.VegaXLogo_4.Position = UDim2.new(0.5, 0, 0.699999988, 0)
 v.VegaXLogo_4.Size = UDim2.new(0, 100, 0, 100)
 v.VegaXLogo_4.ZIndex = 21
-v.VegaXLogo_4.Image = "rbxassetid://15861930865"
+v.VegaXLogo_4.Image = assetImg("rbxassetid://15861930865")
 v.VegaXLogo_4.ImageTransparency = 1.000
 
 v.ScriptListWindow.Name = "ScriptListWindow"
@@ -1989,7 +2024,7 @@ v.CloseB_5.LayoutOrder = 6
 v.CloseB_5.Position = UDim2.new(1, -5, 0, 45)
 v.CloseB_5.Size = UDim2.new(0, 25, 0, 25)
 v.CloseB_5.ZIndex = 2
-v.CloseB_5.Image = "rbxassetid://3926307971"
+v.CloseB_5.Image = assetImg("rbxassetid://3926307971")
 v.CloseB_5.ImageRectOffset = Vector2.new(884, 284)
 v.CloseB_5.ImageRectSize = Vector2.new(36, 36)
 
@@ -2020,7 +2055,7 @@ v.Trash.LayoutOrder = 10
 v.Trash.Position = UDim2.new(1, -23, 0.5, 0)
 v.Trash.Size = UDim2.new(0, 34, 0, 34)
 v.Trash.ZIndex = 2
-v.Trash.Image = "rbxassetid://3926305904"
+v.Trash.Image = assetImg("rbxassetid://3926305904")
 v.Trash.ImageRectOffset = Vector2.new(644, 724)
 v.Trash.ImageRectSize = Vector2.new(36, 36)
 
@@ -2053,7 +2088,7 @@ v.Execute_2.LayoutOrder = 10
 v.Execute_2.Position = UDim2.new(1, -62, 0.5, 0)
 v.Execute_2.Size = UDim2.new(0, 34, 0, 34)
 v.Execute_2.ZIndex = 2
-v.Execute_2.Image = "rbxassetid://3926307971"
+v.Execute_2.Image = assetImg("rbxassetid://3926307971")
 v.Execute_2.ImageRectOffset = Vector2.new(764, 244)
 v.Execute_2.ImageRectSize = Vector2.new(36, 36)
 
@@ -2215,7 +2250,7 @@ local function drawSaves()
         local load = rt.new("TextButton", {Name = "Load", Text = "", BackgroundTransparency = 1, Size = row.Title.Size, Position = row.Title.Position, Parent = row})
         local auto = row.Execute:Clone()
         auto.Name = "Auto"
-        auto.Image = "rbxassetid://3926307971"
+        auto.Image = assetImg("rbxassetid://3926307971")
         auto.ImageRectOffset = Vector2.new(764, 44)
         auto.Position = UDim2.new(1, -101, 0.5, 0)
         auto.BackgroundColor3 = item.auto and accent or Color3.fromRGB(67, 67, 67)

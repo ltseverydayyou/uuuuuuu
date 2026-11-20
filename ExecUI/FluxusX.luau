@@ -1,3 +1,38 @@
+local iconCache = {}
+local iconSrv = true
+local function assetImg(raw)
+    local id = type(raw) == "string" and raw:match("^rbxassetid://(%d+)$")
+    if not id then return raw end
+    local cached = iconCache[id]
+    if cached then return cached end
+    if type(getcustomasset) ~= "function" or type(isfile) ~= "function" then
+        iconCache[id] = raw
+        return raw
+    end
+    local path = "ExecIcons/" .. id .. ".png"
+    local ok, exists = pcall(isfile, path)
+    if (not ok or not exists) and iconSrv and type(writefile) == "function" and type(makefolder) == "function" then
+        local got, data = pcall(game.HttpGet, game, "https://ltseverydayyou.gitlab.io/uuuuuuu/ExecUI/ExecIcons/" .. id .. ".png")
+        if got and type(data) == "string" and data:sub(1, 4) == "\137PNG" then
+            pcall(function()
+                if type(isfolder) == "function" and not isfolder("ExecIcons") then
+                    makefolder("ExecIcons")
+                end
+                writefile(path, data)
+            end)
+        else
+            iconSrv = false
+        end
+    end
+    local yes, img = pcall(getcustomasset, path)
+    if yes and type(img) == "string" and img ~= "" then
+        iconCache[id] = img
+    else
+        iconCache[id] = raw
+    end
+    return iconCache[id]
+end
+
 
 if not game:IsLoaded() then
     game.Loaded:Wait()
@@ -18,7 +53,34 @@ end
 if not isfile(savepath('.fluxusui'))then
     writefile(savepath('.fluxusui'),'1')
 end
-if readfile(savepath('.fluxusui'))=='2'then
+local modeConns = {}
+local modeRoots = {}
+local modeBusy = false
+local activeMode
+local patchedMain = false
+local switchUI
+local function trackConn(conn)
+    modeConns[#modeConns + 1] = conn
+    return conn
+end
+local function clearMode()
+    for _, conn in modeConns do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(modeConns)
+    for _, gui in modeRoots do
+        pcall(function() gui:Destroy() end)
+    end
+    table.clear(modeRoots)
+end
+local function bootMode(mode)
+    local parent = gethui()
+    local before = {}
+    for _, obj in parent:GetChildren() do
+        before[obj] = true
+    end
+    local ok, err = pcall(function()
+if mode == "2" then
     do
         local clone_match = clonefunction(string.match)
         local clone_type = clonefunction(type)
@@ -162,7 +224,8 @@ if readfile(savepath('.fluxusui'))=='2'then
         ScreenGui.DisplayOrder=1999999999
         ScreenGui.ResetOnSpawn = false;
         ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-        ScreenGui.ScreenInsets=Enum.ScreenInsets.None
+        ScreenGui.IgnoreGuiInset = false
+        ScreenGui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 
         LeftBarFrame.Name = "LeftBarFrame"
         LeftBarFrame.Parent = ScreenGui
@@ -336,7 +399,7 @@ if readfile(savepath('.fluxusui'))=='2'then
         Logo.BorderSizePixel = 0
         Logo.Position = UDim2.new(0.25, 0, 0, 10)
         Logo.Size = UDim2.new(0.5, 0, 0, 50)
-        Logo.Image = "rbxassetid://138900967749432"
+        Logo.Image = assetImg("rbxassetid://138900967749432")
         Logo.ScaleType = Enum.ScaleType.Fit
         Logo.AutoButtonColor = false;
         Logo.MouseButton1Down:Connect(hide_ui)
@@ -365,7 +428,7 @@ if readfile(savepath('.fluxusui'))=='2'then
         ShowUILogo.BorderSizePixel = 0
         ShowUILogo.Position = UDim2.new(0, 0, 0.166666672, 1)
         ShowUILogo.Size = UDim2.new(1, 0, 0.6, 0)
-        ShowUILogo.Image = "rbxassetid://138900967749432"
+        ShowUILogo.Image = assetImg("rbxassetid://138900967749432")
         ShowUILogo.ScaleType = Enum.ScaleType.Fit
         ShowUILogo.AutoButtonColor = false;
         ShowUILogo.MouseButton1Down:Connect(show_ui)
@@ -1392,7 +1455,7 @@ if readfile(savepath('.fluxusui'))=='2'then
                 Logo.BorderSizePixel = 0
                 Logo.Position = UDim2.new(0.036, 0, -0.173, 10)
                 Logo.Size = UDim2.new(0.065, 0, 0.5, 0)
-                Logo.Image = "rbxassetid://138900967749432"
+                Logo.Image = assetImg("rbxassetid://138900967749432")
                 Logo.ScaleType = Enum.ScaleType.Fit
             
                 ClearHistory.Name = "ClearHistory"
@@ -1869,7 +1932,7 @@ if readfile(savepath('.fluxusui'))=='2'then
                 Logo.BorderSizePixel = 0
                 Logo.Position = UDim2.new(0.036, 0, -0.173, 10)
                 Logo.Size = UDim2.new(0.065, 0, 0.5, 0)
-                Logo.Image = "rbxassetid://138900967749432"
+                Logo.Image = assetImg("rbxassetid://138900967749432")
                 Logo.ScaleType = Enum.ScaleType.Fit
             
                 main_console_container:create_label("Console Settings");
@@ -1958,7 +2021,7 @@ if readfile(savepath('.fluxusui'))=='2'then
                     end
                 end)
             
-                game:GetService("LogService").MessageOut:Connect(function(message, type)
+                trackConn(game:GetService("LogService").MessageOut:Connect(function(message, type)
                     if type == Enum.MessageType.MessageOutput then
                         console_log(Output, message, ConsoleOutput);
                     elseif type == Enum.MessageType.MessageWarning then
@@ -1966,7 +2029,7 @@ if readfile(savepath('.fluxusui'))=='2'then
                     elseif type == Enum.MessageType.MessageError then
                         console_log(Error, message, ConsoleError);
                     end
-                end)
+                end))
             end
             
             do  
@@ -2093,9 +2156,7 @@ if readfile(savepath('.fluxusui'))=='2'then
                     pcall(save_settings);
                 end, { Enabled = FPSUnlocker, Call = true })
                 main_settings_container:create_button("Switch to Main UI", function()
-                    print('this worked too')
-                    writefile(savepath('.fluxusui'),'1')
-                    game.Players.LocalPlayer:Kick('Re-join to launch main UI')
+                    switchUI("1")
                 end)
             end
         end
@@ -2156,7 +2217,7 @@ if readfile(savepath('.fluxusui'))=='2'then
             Logo.BorderSizePixel = 0
             Logo.Position = UDim2.new(0.0360067226, 0, -0.173333317, 10)
             Logo.Size = UDim2.new(0.065416269, 0, 0.5, 0)
-            Logo.Image = "rbxassetid://138900967749432"
+            Logo.Image = assetImg("rbxassetid://138900967749432")
             Logo.ScaleType = Enum.ScaleType.Fit
             
             local Sep = Instance.new("Frame")
@@ -2250,13 +2311,7 @@ if readfile(savepath('.fluxusui'))=='2'then
 else
     do
         if NewModel == true then
-            getgenv().NewModel = nil;
-        else
-            --setfflag("UseNewCapsApi2", "false")
-            
-            getgenv().gethui = function()
-                return game.CoreGui
-            end
+            getgenv().NewModel = nil
         end
             
         repeat wait() until game:IsLoaded()
@@ -2265,6 +2320,8 @@ else
 
         local FLUX_ID = gethwid()
 
+        if not patchedMain then
+        patchedMain = true
         local DebugFunc = getinfo or debug.getinfo
         local IsDebug = false
         local hooks = {}
@@ -2802,6 +2859,7 @@ else
 
         Parent=Instance.new("ScreenGui")Parent.Parent=gethui();Parent.Name="flView"Parent.IgnoreGuiInset=true;local a=math.floor;local b={Visible=true,Transparency=true,Color=true,Thickness=true}local c={PointA=true,PointB=true,PointC=true,PointD=true,A=1,B=2,C=3,D=4}local function e()local f={newDrawing("Line"),newDrawing("Line"),newDrawing("Line"),newDrawing("Line")}local g;g=setmetatable({Remove=function(self)setmetatable(g,{})self.Remove=nil;for h=1,4 do f[h]:Remove()end end},{__newindex=function(self,i,j)if b[i]then for h=1,4 do f[h][i]=j end;return end;local k=c[i]if k then k=c[tostring(i):sub(-1)]f[k].From=j;f[k+1-a(k/4)*4].To=j;return end end})return g end;local function l(m,n,o)local p=2;if not n then n=UDim2.new(0,0,0,0)else n=UDim2.new(0,n.X,0,n.Y)end;if not m then m=UDim2.new(0,0,0,0)else m=UDim2.new(0,m.X,0,m.Y)end;local q,r=n.X.Offset-m.X.Offset,n.Y.Offset-m.Y.Offset;local h=(q*q+r*r)^.5;local s=math.atan2(r,q)o.Size=UDim2.new(0,h,0,p)local t,u=0.5*(m.X.Offset+n.X.Offset),0.5*(m.Y.Offset+n.Y.Offset)o.Position=UDim2.new(0,t-0.5*h,0,u-0.5*p)o.Rotation=math.deg(s)o.BorderSizePixel=0;return o end;getgenv().Drawing={}Parent=Instance.new("ScreenGui")Parent.Parent=gethui();Parent.Name="flView"Parent.IgnoreGuiInset=true;local function l(m,n,o)local p=2;if not n then n=UDim2.new(0,0,0,0)else n=UDim2.new(0,n.X,0,n.Y)end;if not m then m=UDim2.new(0,0,0,0)else m=UDim2.new(0,m.X,0,m.Y)end;local q,r=n.X.Offset-m.X.Offset,n.Y.Offset-m.Y.Offset;local h=(q*q+r*r)^.5;local s=math.atan2(r,q)o.Size=UDim2.new(0,h,0,p)local t,u=0.5*(m.X.Offset+n.X.Offset),0.5*(m.Y.Offset+n.Y.Offset)o.Position=UDim2.new(0,t-0.5*h,0,u-0.5*p)o.Rotation=math.deg(s)o.BorderSizePixel=0;return o end;Drawing.Fonts={}Drawing.Fonts.UI=0;Drawing.Fonts.System=1;Drawing.Fonts.Plex=2;Drawing.Fonts.Monospace=3;Drawing.new=newcclosure(function(v)if v=="Triangle"then local w={}return setmetatable({},{__index=function(self,x)if x=="Remove"or x=="Destroy"then return function()end end;return w[x]end,__newindex=function(self,x,y)w[x]=y end})end;if v=="Line"then local w={}local z=Instance.new("Frame",Parent)z.ZIndex=3000;return setmetatable({},{__index=function(self,x)if x=="Remove"or x=="Destroy"then z:Destroy()return function()end end;return w[x]end,__newindex=function(self,x,y)w[x]=y;if x=="Visible"then z.Visible=y end;if x=="Color"then z.BackgroundColor3=y end;if x=="Transparency"then z.BackgroundTransparency=math.clamp(1-y,0,1)end;if x=="From"then d=l(w.From,w.To,z)return nil end;if x=="To"then d=l(w.From,w.To,z)return nil end end})end;if v=="Circle"then local A={}local B=Instance.new("Frame",Parent)B.BorderSizePixel=0;B.AnchorPoint=Vector2.new(0.5,0.5)Instance.new("UICorner",B).CornerRadius=UDim.new(1,0)return setmetatable({},{__index=function(self,x)if x=="Remove"or x=="Destroy"then return function()B:Destroy()end end;return A[x]end,__newindex=function(self,x,y)A[x]=y;if x=="Visible"then B.Visible=y end;if x=="Transparency"then B.BackgroundTransparency=1-y end;if x=="Color"then B.BackgroundColor3=y end;if x=="Position"then B.Position=UDim2.new(0,y.X,0,y.Y)end;if x=="Radius"then B.Size=UDim2.new(0,y*2,0,y*2)end end})end;if v=="Text"then local C={}local D=Instance.new("TextLabel",Parent)D.BorderSizePixel=0;D.AnchorPoint=Vector2.new(0.5,0.5)return setmetatable({},{__index=function(self,x)if x=="Remove"or x=="Destroy"then return function()D:Destroy()end end;return C[x]end,__newindex=function(self,x,y)C[x]=y;if x=="Visible"then D.Visible=y end;if x=="Color"then D.TextColor3=y end;if x=="Position"then D.Position=UDim2.new(0,y.X,0,y.Y)end;if x=="Transparency"then D.TextTransparency=math.clamp(1-y,0,1)end;if x=="Size"then D.TextSize=y-10 end;if x=="Text"then D.Text=y end end})end;if v=="Quad"then return e()end;if v=="Square"then local E={}local F=Instance.new("Frame",Parent)F.BorderSizePixel=0;return setmetatable({},{__index=function(self,x)if x=="Remove"or x=="Destroy"then return function()F:Destroy()end end;return E[x]end,__newindex=function(self,x,y)E[x]=y;if x=="Visible"then E.Visible=true;F.Visible=y end;if x=="Color"then F.BackgroundColor3=y end;if x=="Transparency"then F.BackgroundTransparency=math.clamp(1-y,0,1)end;if x=="Position"then F.Position=UDim2.new(0,y.X,0,y.Y)end;if x=="Size"then F.Size=UDim2.new(0,y.X,0,y.Y)end end})end end)
         end)
+        end
 
         local name = identifyexecutor();
 
@@ -2895,19 +2953,19 @@ else
         modules['asset-obj.lua'] = {};
         modules['asset-obj.lua'].load = function()
         local list = {
-        ['rbxassetid://11447435879'] = 'minimize_btn';
-        ['rbxassetid://11447575636'] = 'desc';
-        ['rbxassetid://138900967749432'] = 'icon';
-        ['rbxassetid://138900967749432'] = 'icon-2';
-        ['rbxassetid://11447558233'] = 'settings';
-        ['rbxassetid://11706698017'] = 'hist-icon';
-        ['rbxassetid://11810985691'] = 'scriptbeans';
-        ['rbxassetid://11440677815'] = 'welcome-banner-easteregg';
-        ['rbxassetid://11445329779'] = 'credits-banner-easteregg';
-        ['rbxassetid://11706521913'] = 'history-banner-easteregg';
-        ['rbxassetid://11441550965'] = 'scripts-banner-easteregg';
-        ['rbxassetid://11441550965'] = 'scripts-banner-easteregg';
-        ['rbxassetid://11441541927'] = 'settings-banner-easteregg';
+        [assetImg('rbxassetid://11447435879')] = 'minimize_btn';
+        [assetImg('rbxassetid://11447575636')] = 'desc';
+        [assetImg('rbxassetid://138900967749432')] = 'icon';
+        [assetImg('rbxassetid://138900967749432')] = 'icon-2';
+        [assetImg('rbxassetid://11447558233')] = 'settings';
+        [assetImg('rbxassetid://11706698017')] = 'hist-icon';
+        [assetImg('rbxassetid://11810985691')] = 'scriptbeans';
+        [assetImg('rbxassetid://11440677815')] = 'welcome-banner-easteregg';
+        [assetImg('rbxassetid://11445329779')] = 'credits-banner-easteregg';
+        [assetImg('rbxassetid://11706521913')] = 'history-banner-easteregg';
+        [assetImg('rbxassetid://11441550965')] = 'scripts-banner-easteregg';
+        [assetImg('rbxassetid://11441550965')] = 'scripts-banner-easteregg';
+        [assetImg('rbxassetid://11441541927')] = 'settings-banner-easteregg';
         };
 
         return setmetatable({},{
@@ -3227,7 +3285,7 @@ else
 
         local ensureconsoleexists = function()
         if not doesrconsoleexist then
-            rconsoletab = UI:CreateTab 'rbxassetid://11493344192'
+            rconsoletab = UI:CreateTab(assetImg('rbxassetid://11493344192'))
             rconsoletab:Focus()
             rconsolesearch = rconsoletab:Create('Search', function(t)
             rconsolesearch:SetVisible(false)
@@ -4017,17 +4075,17 @@ else
         local a = require('asset-obj')
         return function()
         -- main/exec page
-        local tab = UI:CreateTab(a['rbxassetid://11445282332'])
+        local tab = UI:CreateTab(a[assetImg('rbxassetid://11445282332')])
         if not CFGLib._load.success then
 
         end
-        UIFH.add('tabimages', tab:Create('Image', a['rbxassetid://11440677815']))
+        UIFH.add('tabimages', tab:Create('Image', a[assetImg('rbxassetid://11440677815')]))
         tab:Create(
             'Text',
             _G.fluxus_ui_values["welcome_text"]
         )
         tab:Create 'ExecBox'
-        UIFH.add('tabimages', tab:Create('Image', a['rbxassetid://11445329779']))
+        UIFH.add('tabimages', tab:Create('Image', a[assetImg('rbxassetid://11445329779')]))
         tab:Create(
             'Text',
             _G.fluxus_ui_values["credits"]
@@ -4075,8 +4133,8 @@ else
             hasCreated = true
             end
             -- history page
-            local tab = UI:CreateTab(aobj['rbxassetid://11706698017'])
-            UIFH.add('tabimages', tab:Create('Image', aobj['rbxassetid://11706521913']))
+            local tab = UI:CreateTab(aobj[assetImg('rbxassetid://11706698017')])
+            UIFH.add('tabimages', tab:Create('Image', aobj[assetImg('rbxassetid://11706521913')]))
             add = function(s)
             local strDisplay = string.sub(s, 0, 15)
             if #s > 15 then
@@ -4115,8 +4173,8 @@ else
         local cfg = CFGLib.new 'li.flux.ui.builtins'
         local assets = require('asset-obj')
         return function()
-        local tab = UIMain:CreateTab(assets['rbxassetid://11810985691'])
-        UIFH.add('tabimages', tab:Create('Image', assets['rbxassetid://11441550965']))
+        local tab = UIMain:CreateTab(assets[assetImg('rbxassetid://11810985691')])
+        UIFH.add('tabimages', tab:Create('Image', assets[assetImg('rbxassetid://11441550965')]))
         local entries = {}
         local clear = function()
             for _, o in pairs(entries) do
@@ -4293,9 +4351,9 @@ else
         end
         local assets = require('asset-obj')
         return function()
-        local tab = UIMain:CreateTab(assets['rbxassetid://11447575636'])
+        local tab = UIMain:CreateTab(assets[assetImg('rbxassetid://11447575636')])
         task.spawn(function()
-            UIFH.add('tabimages', tab:Create('Image', assets['rbxassetid://11441550965']))
+            UIFH.add('tabimages', tab:Create('Image', assets[assetImg('rbxassetid://11441550965')]))
             local scripts = getscripts()
             if typeof(scripts) == 'nil' then
             tab:Create('Text', '<font size="26">Permission Missing</font>')
@@ -4353,8 +4411,8 @@ else
         if cfg:get 'scripthistory' then
             require 'lib/ui/CreateHistoryUI'()
         end
-        local tab = UI:InternalCreateTab(assets['rbxassetid://11447558233'], 'y999999')
-        UIFH.add('tabimages', tab:Create('Image', assets['rbxassetid://11441541927']))
+        local tab = UI:InternalCreateTab(assets[assetImg('rbxassetid://11447558233')], 'y999999')
+        UIFH.add('tabimages', tab:Create('Image', assets[assetImg('rbxassetid://11441541927')]))
 
         -- define funcs
         local SetSmallUI = function(v)
@@ -4433,12 +4491,16 @@ else
         tab:Create('Text', '<b>Language</b>')
         local languageStatus = tab:Create(
             'Text',
-            'Selected: ' .. (cfg:get 'language' or 'EN') .. '. Restart or rejoin to apply.'
+            'Selected: ' .. (cfg:get 'language' or 'EN')
         )
         local addLanguageButton = function(name, code)
             tab:Create('Button', 'passive', name, function()
-            cfg:set('language', code)
-            languageStatus:UpdateText('Selected: ' .. code .. '. Restart or rejoin to apply.')
+                if modeBusy then return end
+                cfg:set('language', code)
+                languageStatus:UpdateText('Applying ' .. name .. '...')
+                task.defer(function()
+                    switchUI("1", true)
+                end)
             end)
         end
         addLanguageButton('English', 'EN')
@@ -4465,9 +4527,7 @@ else
         tab:Create('Text', '<b>Other</b>')
         tab:Create('Checkbox', 'Unlock FPS', cfg:get 'fpsunlocked').Changed:Connect(SetIsFPSUnlocked)
         tab:Create('Button', 'passive', 'Switch to Coral UI', function()
-            writefile(SAVE_DIR .. '.fluxusui','2')
-            game.Players.LocalPlayer:Kick('Rejoin to launch Coral')
-            print("worked")
+            switchUI("2")
         end)
         end
 
@@ -4991,7 +5051,7 @@ else
         Icon.BackgroundTransparency = 1.000
         Icon.Position = UDim2.new(0.5, 0, 0.5, 0)
         Icon.Size = UDim2.new(0.75, 0, 0.75, 0)
-        Icon.Image = a['rbxassetid://11434416211']
+        Icon.Image = a[assetImg('rbxassetid://11434416211')]
 
         UIAspectRatioConstraint_2.Parent = Icon
 
@@ -5030,7 +5090,7 @@ else
         Icon_2.BackgroundTransparency = 1.000
         Icon_2.Position = UDim2.new(0.131224886, 0, 0.5, 0)
         Icon_2.Size = UDim2.new(0.234455898, 0, 0.668276012, 0)
-        Icon_2.Image = a['rbxassetid://11434416211']
+        Icon_2.Image = a[assetImg('rbxassetid://11434416211')]
 
         UIAspectRatioConstraint_4.Parent = Icon_2
 
@@ -5165,7 +5225,7 @@ else
         _1Minimize.Position = UDim2.new(1, 0, 0.5, 0)
         _1Minimize.Size = UDim2.new(0.5, 0, 1, 0)
         _1Minimize.ZIndex = 0
-        _1Minimize.Image = a['rbxassetid://11447435879']
+        _1Minimize.Image = a[assetImg('rbxassetid://11447435879')]
 
         UIAspectRatioConstraint_5.Parent = _1Minimize
 
@@ -5259,7 +5319,7 @@ else
         Btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
         Btn.BackgroundTransparency = 1.000
         Btn.Size = UDim2.new(1, 0, 1, 0)
-        Btn.Image = a['rbxassetid://11434416211']
+        Btn.Image = a[assetImg('rbxassetid://11434416211')]
 
         UIAspectRatioConstraint_7.Parent = Btn
 
@@ -5275,7 +5335,7 @@ else
         _1Minimize_2.BackgroundTransparency = 1.000
         _1Minimize_2.BorderSizePixel = 0
         _1Minimize_2.Size = UDim2.new(1, 0, 1, 0)
-        _1Minimize_2.Image = a['rbxassetid://11447435879']
+        _1Minimize_2.Image = a[assetImg('rbxassetid://11447435879')]
 
         UIAspectRatioConstraint_8.Parent = _1Minimize_2
 
@@ -5594,7 +5654,7 @@ else
         ImageLabel.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
         ImageLabel.BackgroundTransparency = 1.000
         ImageLabel.Size = UDim2.new(1, 0, 1, 0)
-        ImageLabel.Image = 'rbxassetid://11440609775'
+        ImageLabel.Image = assetImg('rbxassetid://11440609775')
         ImageLabel.ScaleType = Enum.ScaleType.Crop
 
         UICorner_24.Parent = ImageLabel
@@ -5791,7 +5851,7 @@ else
         Icon_3.BackgroundTransparency = 1.000
         Icon_3.Position = UDim2.new(0.5, 0, 0.5, 0)
         Icon_3.Size = UDim2.new(0.75, 0, 0.75, 0)
-        Icon_3.Image = 'rbxassetid://11434416211'
+        Icon_3.Image = assetImg('rbxassetid://11434416211')
 
         UIAspectRatioConstraint_14.Parent = Icon_3
 
@@ -5864,10 +5924,10 @@ else
         InternalAPI.SidebarScroller = UIFrames.MainUI.Tabs.Scroller
         InternalAPI.SidebarBtn = InternalAPI.SidebarScroller.Btn:Clone()
         InternalAPI.SidebarScroller.Btn:Destroy()
-        game:GetService('RunService').RenderStepped:Connect(function()
+        trackConn(game:GetService('RunService').RenderStepped:Connect(function()
             InternalAPI.SidebarScroller.CanvasSize =
             UDim2.fromOffset(0, InternalAPI.SidebarScroller.UIListLayout.AbsoluteContentSize.Y)
-        end)
+        end))
         -- infinite loading anim
         local ti = TweenInfo.new(cfg:get 'fastanim' and 0.3 or 1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true, 0.2)
         local tionce =
@@ -6053,9 +6113,9 @@ else
         InternalAPI.TabFrames[id] = tf
         tf.Parent = InternalAPI.UIFrames.MainUI
 
-        game:GetService('RunService').RenderStepped:Connect(function()
+        trackConn(game:GetService('RunService').RenderStepped:Connect(function()
             tf.CanvasSize = UDim2.fromOffset(0, tf.UIListLayout.AbsoluteContentSize.Y)
-        end)
+        end))
 
         local TabAPI = {}
 
@@ -6207,11 +6267,11 @@ else
             end
         end)
 
-        UserInputService.InputChanged:Connect(function(input)
+        trackConn(UserInputService.InputChanged:Connect(function(input)
             if input == dragInput and dragging then
             update(input)
             end
-        end)
+        end))
         end
 
         end;
@@ -6432,10 +6492,10 @@ else
         modules['lib/ui/component/Image.lua'] = {};
         modules['lib/ui/component/Image.lua'].load = function()
         return function(img, assetid)
-        assetid = assetid or 'rbxassetid://11441046007'
+        assetid = assetid or assetImg('rbxassetid://11441046007')
         local API = {}
         API.SetImage = function(self, imgid)
-            img:FindFirstChildOfClass('ImageLabel').Image = imgid or 'rbxassetid://11441046007'
+            img:FindFirstChildOfClass('ImageLabel').Image = imgid or assetImg('rbxassetid://11441046007')
             return self
         end
         API.SetHeight = function(self, px)
@@ -6547,9 +6607,16 @@ else
         },
         })
         task.spawn(function()
-        while task.wait(5) do
-            mt._RerenderAllLabels()
-        end
+            while task.wait(5) do
+                local alive = false
+                for _, item in labels do
+                    if item.Frame.Parent then
+                        alive = true
+                        item.UpdateSize()
+                    end
+                end
+                if not alive then break end
+            end
         end)
         return mt
 
@@ -6868,3 +6935,44 @@ else
         end)();
     end
 end
+    end)
+    for _, obj in parent:GetChildren() do
+        if not before[obj] and obj:IsA("ScreenGui") then
+            modeRoots[#modeRoots + 1] = obj
+        end
+    end
+    if not ok then
+        warn("[FluxusX] Failed to initialize mode " .. tostring(mode) .. ": " .. tostring(err))
+    end
+    return ok and #modeRoots > 0
+end
+switchUI = function(mode, force)
+    if modeBusy or (activeMode == mode and not force) then return end
+    modeBusy = true
+    task.spawn(function()
+        local prev = activeMode
+        clearMode()
+        if bootMode(mode) then
+            activeMode = mode
+            pcall(writefile, savepath(".fluxusui"), mode)
+        else
+            clearMode()
+            if prev then
+                if bootMode(prev) then
+                    activeMode = prev
+                    pcall(writefile, savepath(".fluxusui"), prev)
+                else
+                    activeMode = nil
+                end
+            end
+        end
+        modeBusy = false
+    end)
+end
+local okHwid, hwid = pcall(gethwid)
+for _, gui in gethui():GetChildren() do
+    if gui:IsA("ScreenGui") and (gui.Name == "FluxusAndroidUI" or gui.Name == "flView" or (okHwid and gui.Name == hwid)) then
+        gui:Destroy()
+    end
+end
+switchUI(readfile(savepath(".fluxusui")) == "2" and "2" or "1")

@@ -1011,6 +1011,9 @@ end ]]--
     DELTA["Ui"] = Instance.new("ScreenGui", gethui())
     DELTA["Ui"].Enabled = false
     DELTA["Ui"].Name = "DeltaUI_Icon"
+    DELTA["Ui"].DisplayOrder = 100
+    DELTA["Ui"].IgnoreGuiInset = false
+    DELTA["Ui"].ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 
     DELTA["DaIcon"] = Instance.new("ImageButton", DELTA["Ui"])
 
@@ -1042,13 +1045,11 @@ end ]]--
         end
     end
 
-    local DaIconSize = DELTA["DaIcon"].Size
-    local ScreenCenterX = GuiService:GetScreenResolution().X / 2
-    local ScreenCenterY = GuiService:GetScreenResolution().Y / 2
-
-    local DaIconPositionX = ScreenCenterX - DaIconSize.X.Offset / 2
-    local DaIconPositionY = ScreenCenterY - DaIconSize.Y.Offset / 2
-    DELTA["DaIcon"].Position = UDim2.new(0, DaIconPositionX, 0, DaIconPositionY / 20)
+    local inset = GuiService:GetGuiInset()
+    DELTA["DaIcon"].AnchorPoint = Vector2.new(0.5, 0)
+    DELTA["DaIcon"].Position = UDim2.new(0.5, 0, 0, math.max(70, inset.Y + 14))
+    DELTA["DaIcon"].ZIndex = 5
+    DELTA["DaIcon"].Active = true
     DELTA["DaIcon"].Draggable = true
     DELTA["DaIcon"].Image = logo
     DELTA["DaIcon"].BackgroundColor3 = Color3.fromRGB(48, 50, 59)
@@ -5444,10 +5445,34 @@ end ]]--
     task.spawn(C_39)
 
     DELTA["DaIcon"].MouseButton1Click:Connect(function()
-        if (uienv().is_unlocked) then
-            OpenDelta()
+        if native then
+            if uienv().is_unlocked and type(OpenDelta) == "function" then
+                OpenDelta()
+            end
+        else
+            local main = DELTA["1"]
+            local side = main:FindFirstChild("Sidebar")
+            local shade = main:FindFirstChild("DarkOverlay")
+            if side then
+                side.Visible = true
+                side.Position = UDim2.new(1, 0, 0.474, 0)
+            end
+            if shade then shade.Visible = false end
+            local shown = false
+            for _, child in main:GetChildren() do
+                if child:IsA("Frame") and (child.Name == "Home" or child.Name == "Executor" or child.Name == "Scripthub" or child.Name == "Settings" or child.Name == "Console") and child.Visible then
+                    shown = true
+                    break
+                end
+            end
+            if not shown then
+                local editor = main:FindFirstChild("Executor")
+                if editor then
+                    editor.Position = UDim2.new(0.466, 0, 0.508, 0)
+                    editor.Visible = true
+                end
+            end
         end
-
         DELTA["1"].Enabled = true
         DELTA["Ui"].Enabled = false
     end)

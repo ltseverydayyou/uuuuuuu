@@ -1,3 +1,38 @@
+local iconCache = {}
+local iconSrv = true
+local function assetImg(raw)
+    local id = type(raw) == "string" and raw:match("^rbxassetid://(%d+)$")
+    if not id then return raw end
+    local cached = iconCache[id]
+    if cached then return cached end
+    if type(getcustomasset) ~= "function" or type(isfile) ~= "function" then
+        iconCache[id] = raw
+        return raw
+    end
+    local path = "ExecIcons/" .. id .. ".png"
+    local ok, exists = pcall(isfile, path)
+    if (not ok or not exists) and iconSrv and type(writefile) == "function" and type(makefolder) == "function" then
+        local got, data = pcall(game.HttpGet, game, "https://ltseverydayyou.gitlab.io/uuuuuuu/ExecUI/ExecIcons/" .. id .. ".png")
+        if got and type(data) == "string" and data:sub(1, 4) == "\137PNG" then
+            pcall(function()
+                if type(isfolder) == "function" and not isfolder("ExecIcons") then
+                    makefolder("ExecIcons")
+                end
+                writefile(path, data)
+            end)
+        else
+            iconSrv = false
+        end
+    end
+    local yes, img = pcall(getcustomasset, path)
+    if yes and type(img) == "string" and img ~= "" then
+        iconCache[id] = img
+    else
+        iconCache[id] = raw
+    end
+    return iconCache[id]
+end
+
 local rt = (function(tag)
     local clock = task
     local api = Instance
@@ -588,7 +623,7 @@ local function topbar(ButtonName,Image,Left)
                         tbl.pulseimg.ScaleType = Enum.ScaleType.Fit
                         tbl.pulseimg.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
                         tbl.pulseimg.ImageTransparency = 0.2
-                        tbl.pulseimg.Image = "rbxassetid://11953711609"
+                        tbl.pulseimg.Image = assetImg("rbxassetid://11953711609")
                         tbl.pulseimg.Size = UDim2.new(19.75, 0, 20.8125, 0)
                         tbl.pulseimg.Name = "pulseimg"
                         tbl.pulseimg.BackgroundTransparency = 1
@@ -740,7 +775,7 @@ local function loader()
     tbl.ImageLabel.BorderSizePixel = 0
     tbl.ImageLabel.ScaleType = Enum.ScaleType.Fit
     tbl.ImageLabel.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    tbl.ImageLabel.Image = "rbxassetid://15844306310"
+    tbl.ImageLabel.Image = assetImg("rbxassetid://15844306310")
     tbl.ImageLabel.Size = UDim2.new(1, 0, 0.233923, 0)
     tbl.ImageLabel.BorderColor3 = Color3.fromRGB(0, 0, 0)
     tbl.ImageLabel.BackgroundTransparency = 1
@@ -909,7 +944,7 @@ local function loader()
     tbl.ImageLabel_1.BorderSizePixel = 0
     tbl.ImageLabel_1.ScaleType = Enum.ScaleType.Fit
     tbl.ImageLabel_1.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    tbl.ImageLabel_1.Image = "rbxassetid://15865854441"
+    tbl.ImageLabel_1.Image = assetImg("rbxassetid://15865854441")
     tbl.ImageLabel_1.Size = UDim2.new(0.769, 0, 0.691, 0)
     tbl.ImageLabel_1.BorderColor3 = Color3.fromRGB(0, 0, 0)
     tbl.ImageLabel_1.BackgroundTransparency = 1
@@ -965,7 +1000,7 @@ local function loader()
     tbl.ImageLabel_2.BorderSizePixel = 0
     tbl.ImageLabel_2.ScaleType = Enum.ScaleType.Fit
     tbl.ImageLabel_2.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    tbl.ImageLabel_2.Image = "rbxassetid://15865857319"
+    tbl.ImageLabel_2.Image = assetImg("rbxassetid://15865857319")
     tbl.ImageLabel_2.Size = UDim2.new(0.768635, 0, 0.690602, 0)
     tbl.ImageLabel_2.BorderColor3 = Color3.fromRGB(0, 0, 0)
     tbl.ImageLabel_2.BackgroundTransparency = 1
@@ -1011,7 +1046,7 @@ local function loader()
     tbl.ImageLabel_3.BorderSizePixel = 0
     tbl.ImageLabel_3.ScaleType = Enum.ScaleType.Fit
     tbl.ImageLabel_3.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    tbl.ImageLabel_3.Image = "rbxassetid://15865858307"
+    tbl.ImageLabel_3.Image = assetImg("rbxassetid://15865858307")
     tbl.ImageLabel_3.Size = UDim2.new(0.769, 0, 0.691, 0)
     tbl.ImageLabel_3.BorderColor3 = Color3.fromRGB(0, 0, 0)
     tbl.ImageLabel_3.BackgroundTransparency = 1
@@ -1060,7 +1095,7 @@ local function loader()
     tbl.CloseBtn.BorderSizePixel = 0
     tbl.CloseBtn.ScaleType = Enum.ScaleType.Fit
     tbl.CloseBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    tbl.CloseBtn.Image = "rbxassetid://15866029769"
+    tbl.CloseBtn.Image = assetImg("rbxassetid://15866029769")
     tbl.CloseBtn.Size = UDim2.new(0.0711809, 0, 0.124451, 0)
     tbl.CloseBtn.BorderColor3 = Color3.fromRGB(0, 0, 0)
     tbl.CloseBtn.Name = "CloseBtn"
@@ -1083,7 +1118,7 @@ local function loader()
     tbl.ImageLabel_4.BorderSizePixel = 0
     tbl.ImageLabel_4.ScaleType = Enum.ScaleType.Fit
     tbl.ImageLabel_4.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    tbl.ImageLabel_4.Image = "rbxassetid://15844306310"
+    tbl.ImageLabel_4.Image = assetImg("rbxassetid://15844306310")
     tbl.ImageLabel_4.Size = UDim2.new(1, 0, 0.387093, 0)
     tbl.ImageLabel_4.BorderColor3 = Color3.fromRGB(0, 0, 0)
     tbl.ImageLabel_4.BackgroundTransparency = 1
@@ -1144,7 +1179,7 @@ local function loader()
     tbl.CloseBtn_1.BorderSizePixel = 0
     tbl.CloseBtn_1.ScaleType = Enum.ScaleType.Fit
     tbl.CloseBtn_1.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    tbl.CloseBtn_1.Image = "rbxassetid://15866029769"
+    tbl.CloseBtn_1.Image = assetImg("rbxassetid://15866029769")
     tbl.CloseBtn_1.Size = UDim2.new(0.0711809, 0, 0.124451, 0)
     tbl.CloseBtn_1.BorderColor3 = Color3.fromRGB(0, 0, 0)
     tbl.CloseBtn_1.Name = "CloseBtn"
@@ -1158,7 +1193,7 @@ local function loader()
     tbl.TrigonLogo.BorderSizePixel = 0
     tbl.TrigonLogo.ScaleType = Enum.ScaleType.Fit
     tbl.TrigonLogo.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    tbl.TrigonLogo.Image = "rbxassetid://15844306310"
+    tbl.TrigonLogo.Image = assetImg("rbxassetid://15844306310")
     tbl.TrigonLogo.Size = UDim2.new(0.5, 0, 0.747768, 0)
     tbl.TrigonLogo.BorderColor3 = Color3.fromRGB(0, 0, 0)
     tbl.TrigonLogo.Name = "TrigonLogo"
@@ -1204,7 +1239,7 @@ local function loader()
         ProgressBar(50, "Checking for game scripts...", 1)
         wait(1)
         ProgressBar(20, "Finalizing everything...", 1)
-        local buttonx23 = topbar("Trigon", "rbxassetid://15844306310", true)
+        local buttonx23 = topbar("Trigon", assetImg("rbxassetid://15844306310"), true)
         wait(1)
         ProgressBar(30, "Setup Complete!", 1)
         wait(0.5)
@@ -1496,7 +1531,7 @@ trii.Icon.BorderSizePixel = 0
 trii.Icon.ScaleType = Enum.ScaleType.Fit
 trii.Icon.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 trii.Icon.AnchorPoint = Vector2.new(0.5, 0.5)
-trii.Icon.Image = "rbxassetid://15879382339"
+trii.Icon.Image = assetImg("rbxassetid://15879382339")
 trii.Icon.Size = UDim2.new(0.834218, 0, 12.9208, 0)
 trii.Icon.BorderColor3 = Color3.fromRGB(0, 0, 0)
 trii.Icon.Name = "Icon"
@@ -1539,7 +1574,7 @@ trii.Icon_1.BorderSizePixel = 0
 trii.Icon_1.ScaleType = Enum.ScaleType.Fit
 trii.Icon_1.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 trii.Icon_1.AnchorPoint = Vector2.new(0.5, 0.5)
-trii.Icon_1.Image = "rbxassetid://15844306310"
+trii.Icon_1.Image = assetImg("rbxassetid://15844306310")
 trii.Icon_1.Size = UDim2.new(0.83136, 0, 0.783259, 0)
 trii.Icon_1.BorderColor3 = Color3.fromRGB(0, 0, 0)
 trii.Icon_1.Name = "Icon"
@@ -1588,7 +1623,7 @@ trii.Icon_2.BorderSizePixel = 0
 trii.Icon_2.ScaleType = Enum.ScaleType.Fit
 trii.Icon_2.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 trii.Icon_2.AnchorPoint = Vector2.new(0.5, 0.5)
-trii.Icon_2.Image = "rbxassetid://15982534656"
+trii.Icon_2.Image = assetImg("rbxassetid://15982534656")
 trii.Icon_2.Size = UDim2.new(0.858703, 0, 0.887424, 0)
 trii.Icon_2.BorderColor3 = Color3.fromRGB(0, 0, 0)
 trii.Icon_2.Name = "Icon"
@@ -1620,7 +1655,7 @@ trii.Icon_3.BorderSizePixel = 0
 trii.Icon_3.ScaleType = Enum.ScaleType.Fit
 trii.Icon_3.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 trii.Icon_3.AnchorPoint = Vector2.new(0.5, 0.5)
-trii.Icon_3.Image = "rbxassetid://15845222401"
+trii.Icon_3.Image = assetImg("rbxassetid://15845222401")
 trii.Icon_3.Size = UDim2.new(0.858703, 0, 0.887424, 0)
 trii.Icon_3.BorderColor3 = Color3.fromRGB(0, 0, 0)
 trii.Icon_3.Name = "Icon"
@@ -1661,7 +1696,7 @@ trii.Icon_4.BorderSizePixel = 0
 trii.Icon_4.ScaleType = Enum.ScaleType.Fit
 trii.Icon_4.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 trii.Icon_4.AnchorPoint = Vector2.new(0.5, 0.5)
-trii.Icon_4.Image = "rbxassetid://15982538173"
+trii.Icon_4.Image = assetImg("rbxassetid://15982538173")
 trii.Icon_4.Size = UDim2.new(0.858703, 0, 0.887424, 0)
 trii.Icon_4.BorderColor3 = Color3.fromRGB(0, 0, 0)
 trii.Icon_4.Name = "Icon"
@@ -1698,7 +1733,7 @@ trii.Icon_5.BorderSizePixel = 0
 trii.Icon_5.ScaleType = Enum.ScaleType.Fit
 trii.Icon_5.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 trii.Icon_5.AnchorPoint = Vector2.new(0.5, 0.5)
-trii.Icon_5.Image = "rbxassetid://15845262087"
+trii.Icon_5.Image = assetImg("rbxassetid://15845262087")
 trii.Icon_5.Size = UDim2.new(0.858703, 0, 0.887424, 0)
 trii.Icon_5.BorderColor3 = Color3.fromRGB(0, 0, 0)
 trii.Icon_5.Name = "Icon"
@@ -1749,7 +1784,7 @@ trii.logOutput.Parent = trii.logButtons
 
 trii.Button_1.ZIndex = 2
 trii.Button_1.ScaleType = Enum.ScaleType.Fit
-trii.Button_1.Image = "rbxassetid://3926311105"
+trii.Button_1.Image = assetImg("rbxassetid://3926311105")
 trii.Button_1.ImageRectSize = Vector2.new(48, 48)
 trii.Button_1.Size = UDim2.new(0.23, 0, 1, 0)
 trii.Button_1.Name = "Button"
@@ -1799,7 +1834,7 @@ trii.logWarning.Parent = trii.logButtons
 
 trii.Button_2.ZIndex = 2
 trii.Button_2.ScaleType = Enum.ScaleType.Fit
-trii.Button_2.Image = "rbxassetid://3926311105"
+trii.Button_2.Image = assetImg("rbxassetid://3926311105")
 trii.Button_2.ImageRectSize = Vector2.new(48, 48)
 trii.Button_2.Size = UDim2.new(0.206312, 0, 1, 0)
 trii.Button_2.Name = "Button"
@@ -1841,7 +1876,7 @@ trii.logError.Parent = trii.logButtons
 
 trii.Button_3.ZIndex = 2
 trii.Button_3.ScaleType = Enum.ScaleType.Fit
-trii.Button_3.Image = "rbxassetid://3926311105"
+trii.Button_3.Image = assetImg("rbxassetid://3926311105")
 trii.Button_3.ImageRectSize = Vector2.new(48, 48)
 trii.Button_3.Size = UDim2.new(0.23, 0, 1, 0)
 trii.Button_3.Name = "Button"
@@ -1884,7 +1919,7 @@ trii.logInfo.Parent = trii.logButtons
 
 trii.Button_4.ZIndex = 2
 trii.Button_4.ScaleType = Enum.ScaleType.Fit
-trii.Button_4.Image = "rbxassetid://3926305904"
+trii.Button_4.Image = assetImg("rbxassetid://3926305904")
 trii.Button_4.ImageRectSize = Vector2.new(36, 36)
 trii.Button_4.Size = UDim2.new(0.184161, 0, 1, 0)
 trii.Button_4.Name = "Button"
@@ -2125,7 +2160,7 @@ trii.Title_4.Parent = trii.sample
 trii.ImageLabel.BorderSizePixel = 0
 trii.ImageLabel.ScaleType = Enum.ScaleType.Fit
 trii.ImageLabel.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-trii.ImageLabel.Image = "rbxassetid://15865858307"
+trii.ImageLabel.Image = assetImg("rbxassetid://15865858307")
 trii.ImageLabel.Size = UDim2.new(0.0631573, 0, 0.173628, 0)
 trii.ImageLabel.BorderColor3 = Color3.fromRGB(0, 0, 0)
 trii.ImageLabel.BackgroundTransparency = 1
@@ -2358,7 +2393,7 @@ trii.Thumb.BorderSizePixel = 0
 trii.Thumb.ScaleType = Enum.ScaleType.Fit
 trii.Thumb.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 trii.Thumb.AnchorPoint = Vector2.new(0.5, 0.5)
-trii.Thumb.Image = "rbxassetid://11953889677"
+trii.Thumb.Image = assetImg("rbxassetid://11953889677")
 trii.Thumb.Size = UDim2.new(0.0778816, 0, 1, 0)
 trii.Thumb.Name = "Thumb"
 trii.Thumb.BackgroundTransparency = 1
@@ -2375,7 +2410,7 @@ trii.Thumb_Pressed.ScaleType = Enum.ScaleType.Fit
 trii.Thumb_Pressed.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 trii.Thumb_Pressed.ImageTransparency = 0.8
 trii.Thumb_Pressed.AnchorPoint = Vector2.new(0.5, 0.5)
-trii.Thumb_Pressed.Image = "rbxassetid://11953889677"
+trii.Thumb_Pressed.Image = assetImg("rbxassetid://11953889677")
 trii.Thumb_Pressed.Size = UDim2.new(2, 0, 2, 0)
 trii.Thumb_Pressed.Name = "Thumb-Pressed"
 trii.Thumb_Pressed.BackgroundTransparency = 1
@@ -2476,7 +2511,7 @@ trii.Thumb_1.BorderSizePixel = 0
 trii.Thumb_1.ScaleType = Enum.ScaleType.Fit
 trii.Thumb_1.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 trii.Thumb_1.AnchorPoint = Vector2.new(0.5, 0.5)
-trii.Thumb_1.Image = "rbxassetid://11953889677"
+trii.Thumb_1.Image = assetImg("rbxassetid://11953889677")
 trii.Thumb_1.Size = UDim2.new(0.0778816, 0, 1, 0)
 trii.Thumb_1.Name = "Thumb"
 trii.Thumb_1.BackgroundTransparency = 1
@@ -2493,7 +2528,7 @@ trii.Thumb_Pressed_1.ScaleType = Enum.ScaleType.Fit
 trii.Thumb_Pressed_1.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 trii.Thumb_Pressed_1.ImageTransparency = 0.8
 trii.Thumb_Pressed_1.AnchorPoint = Vector2.new(0.5, 0.5)
-trii.Thumb_Pressed_1.Image = "rbxassetid://11953889677"
+trii.Thumb_Pressed_1.Image = assetImg("rbxassetid://11953889677")
 trii.Thumb_Pressed_1.Size = UDim2.new(2, 0, 2, 0)
 trii.Thumb_Pressed_1.Name = "Thumb-Pressed"
 trii.Thumb_Pressed_1.BackgroundTransparency = 1
@@ -2697,7 +2732,7 @@ trii.UICorner_25.Parent = trii.run
 trii.button.ZIndex = 2
 trii.button.BorderSizePixel = 0
 trii.button.ScaleType = Enum.ScaleType.Fit
-trii.button.Image = "rbxassetid://3926305904"
+trii.button.Image = assetImg("rbxassetid://3926305904")
 trii.button.ImageRectSize = Vector2.new(36, 36)
 trii.button.Size = UDim2.new(0.5, 0, 0.5, 0)
 trii.button.Name = "button"
@@ -2722,7 +2757,7 @@ trii.UIListLayout_12.Parent = trii.autoload
 trii.button_1.ZIndex = 2
 trii.button_1.BorderSizePixel = 0
 trii.button_1.ScaleType = Enum.ScaleType.Fit
-trii.button_1.Image = "rbxassetid://3926305904"
+trii.button_1.Image = assetImg("rbxassetid://3926305904")
 trii.button_1.ImageRectSize = Vector2.new(36, 36)
 trii.button_1.Size = UDim2.new(0.31389, 0, 0.496509, 0)
 trii.button_1.Name = "button"
@@ -2771,7 +2806,7 @@ trii.UICorner_27.Parent = trii.delete
 trii.button_2.ZIndex = 2
 trii.button_2.BorderSizePixel = 0
 trii.button_2.ScaleType = Enum.ScaleType.Fit
-trii.button_2.Image = "rbxassetid://3926305904"
+trii.button_2.Image = assetImg("rbxassetid://3926305904")
 trii.button_2.ImageRectSize = Vector2.new(36, 36)
 trii.button_2.Size = UDim2.new(0.5, 0, 0.5, 0)
 trii.button_2.Name = "button"
@@ -4621,7 +4656,7 @@ rt.bind(rt.svc("LogService").MessageOut, function(msg, kind)
     if not busy then busy = true task.delay(0.1, drawLog) end
 end)
 local function check(btn, value)
-    btn.Image = value and "rbxassetid://3926305904" or "rbxassetid://3926311105"
+    btn.Image = value and assetImg("rbxassetid://3926305904") or assetImg("rbxassetid://3926311105")
     btn.ImageRectSize = value and Vector2.new(36, 36) or Vector2.new(48, 48)
     btn.ImageRectOffset = value and Vector2.new(724, 724) or Vector2.new(4, 836)
 end

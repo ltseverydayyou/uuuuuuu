@@ -1562,7 +1562,7 @@ Main = (function()
 				"BoostFPS", "Object", "IsModel", "ShowStatus", "ReadMe", "Decompile", "SaveBytecode", "DecompileTimeout",
 				"BytecodeTimeout", "DecompileIgnore", "SourceCache", "DecompileJobless", "scriptcache", "RecoverScriptsFromAssets",
 				"IsolatePlayers", "IsolateLocalPlayer", "IsolateLocalPlayerCharacter", "IsolateStarterPlayer", "SavePlayerCharacters",
-				"NilInstances", "ExtraInstances", "IgnoreList", "IgnoreSpecialProperties", "AlternativeWritefile", "Anonymous",
+				"NilInstances", "ExtraInstances", "IgnoreList", "MaxDepth", "IgnoreSpecialProperties", "AlternativeWritefile", "Anonymous",
 				"RiskyServicesDisabled", "AvoidFileOverwrite", "AntiIdle", "CopyToClipboard", "Callback", "IgnoreProperties",
 				"IgnoreNotArchivable", "SaveNotCreatable", "NotCreatableFixes", "NilInstancesFixes", "IgnoreDefaultProperties",
 				"IgnorePropertiesOfNotScriptsOnScriptsMode", "IgnoreDefaultPlayerScripts", "SaveCacheInterval", "SharedBinaryStrings",
@@ -1673,14 +1673,14 @@ Main = (function()
 			if __lt.cs("RunService", cloneref):IsStudio() then return function() error("Cannot run in Roblox Studio!") end end
 
 			local cacheHost = (getgenv and getgenv()) or _G
-			local cacheKey = "__dex_synsaveinstance_v4"
+			local cacheKey = "__dex_synsaveinstance_v5"
 			local cached = type(cacheHost) == "table" and rawget(cacheHost, cacheKey)
 			if type(cached) == "function" then
 				return cached
 			end
 
 			local Params = {
-				RepoURL = "https://raw.githubusercontent.com/luau/UniversalSynSaveInstance/main/",
+				RepoURL = "https://ltseverydayyou.gitlab.io/UniversalSynSaveInstance/",
 				SSI = "saveinstance",
 			}
 			local loaderState = {Loading = false, Ready = false, Error = nil}
@@ -1954,7 +1954,7 @@ Main = (function()
 				saving = false
 				restoreClientState(state)
 				if not ok then error(result, 0) end
-				if result ~= true then error("Saving stopped before completion. Check F9 for the save error.", 0) end
+				if result ~= true and (type(result) ~= "string" or result == "") then error("Saving stopped before completion. Check F9 for the save error.", 0) end
 				return true
 			end
 

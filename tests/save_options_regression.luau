@@ -38,6 +38,7 @@ local function setup(factory, options, extra, schema)
 			return function(opts)
 				calls[#calls + 1] = opts
 				if saved.fail then error("test save failed") end
+				if saved.result ~= nil then return saved.result end
 				return true
 			end
 		end
@@ -91,6 +92,11 @@ for _, factory in factories do
 	api.wrap(test.game, { Mode = "scripts" })
 	opts = test.calls[#test.calls]
 	expect(opts.Object == nil and opts.IsModel == false and opts.mode == "full", "game object did not save as a place")
+	test.spy.result = "model.rbxmx"
+	expect(api.wrap(test.obj, { XML = true }) == true, "wrapper rejected a successful filename result")
+	test.spy.result = false
+	expect(not pcall(api.wrap, {}), "wrapper accepted an incomplete save")
+	test.spy.result = nil
 	test.spy.fail = true
 	expect(not pcall(api.wrap, {}), "save failure was hidden")
 	test.spy.fail = false

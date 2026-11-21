@@ -42,6 +42,10 @@ if not (ok and ok2 and ok4 and ok3 and app and lawn and enums and seed and bmod 
     return
 end
 
+local okV, vers = pcall(function() return lawn.Versus end)
+if not okV then vers = nil end
+local okR, vr = pcall(function() return require(pvz.Content.VersusRules) end)
+if not okR then vr = nil end
 local pg = player:WaitForChild("PlayerGui")
 local prev = pg:FindFirstChild("ZVPControlPanel")
 if prev then
@@ -58,6 +62,8 @@ if prev then
         prev:Destroy()
     end
 end
+
+local oldSend = vers and vers.SendZombie
 
 local opts = {
     sun = 9990,
@@ -502,16 +508,41 @@ end
 
 function allies.place(b, x, y)
     local kind = allies.selected
-    local n = 0
-    for _ = 1, allies.count do
-        local z, err = allies.spawn(b, x, y, kind)
-        if not z then
-            allies.report(err, true)
-            return n > 0
+    local mode = opts.pattern
+    local n, fail, stop = 0, nil, false
+    local function place(cx, cy)
+        if stop or not allies.valid(b, cx, cy, kind) then return end
+        for _ = 1, allies.count do
+            if n >= 45 then
+                stop = true
+                return
+            end
+            local z, err = allies.spawn(b, cx, cy, kind)
+            if not z then
+                fail, stop = err, true
+                return
+            end
+            n += 1
         end
-        n += 1
     end
-    allies.report("Placed " .. n .. " friendly " .. allies.list[kind] .. ".")
+    place(x, y)
+    if mode ~= "Off" and not stop and n > 0 then
+        for cx = 0, 8 do
+            for cy = 0, 5 do
+                if (cx ~= x or cy ~= y) and (mode == "Lawn"
+                    or mode == "Column" and cx == x
+                    or mode == "Row" and cy == y
+                    or mode == "Cross" and (cx == x or cy == y)) then
+                    place(cx, cy)
+                    if stop then break end
+                end
+            end
+            if stop then break end
+        end
+    end
+    allies.report(n > 0 and ("Placed " .. n .. " friendly " .. allies.list[kind] .. ".")
+        or fail or "Choose a compatible lawn tile.", n == 0)
+    if n == 0 then return false end
     if not allies.repeatPlace then allies.armed = false end
     if allies.arm then allies.arm.Text = allies.armed and "Cancel placement" or "Place on lawn" end
     return true
@@ -678,6 +709,31 @@ lawn.Board.PlantingRequirementsMet = reqHook
 lawn.Board.MouseDownWithPlant = mouseHook
 lawn.Board.AddPlant = mirror.addHook
 lawn.Plant.Die = dieHook
+
+local sendHook
+if type(oldSend) == "function" then
+    sendHook = function(id, row, ...)
+        local res = table.pack(oldSend(id, row, ...))
+        if alive and opts.pattern ~= "Off" and opts.pattern ~= "Row"
+            and type(row) == "number" and row >= 0 and row < 5
+            and vers.GetSide() == "zombies" and vers.GetPhase() == "playing" then
+            local card = vr and vr.ZOMBIES and vr.ZOMBIES[id]
+            local cost = card and card.cost
+            local funds = vers.GetBrains()
+            if type(cost) == "number" and cost > 0 and funds >= cost * 2 then
+                local left = math.min(4, math.floor(funds / cost) - 1)
+                for cy = 0, 4 do
+                    if cy ~= row and left > 0 then
+                        oldSend(id, cy)
+                        left -= 1
+                    end
+                end
+            end
+        end
+        return table.unpack(res, 1, res.n)
+    end
+    vers.SendZombie = sendHook
+end
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "ZVPControlPanel"
@@ -1161,11 +1217,12 @@ local function buttonPair(parent, leftText, rightText)
     return left, right
 end
 
-section(settings, "Sun")
+section(settings, "Sun / I, Zombie")
 local sunCard = card(settings)
-label(sunCard, "Sun amount", 12, textMuted)
+label(sunCard, "Sun / I, Zombie brain amount", 12, textMuted)
 local sunBox, sunSet = inputRow(sunCard, "9990", "Apply")
-local autoBtn, autoChip = toggleRow(sunCard, "Auto-refill sun")
+local autoBtn, autoChip = toggleRow(sunCard, "Auto-refill sun / I, Zombie")
+label(sunCard, "Versus brains are server-managed; changing the client balance cannot grant them.", 10, textDim, true)
 
 section(settings, "Plant recharge")
 local coolCard = card(settings)
@@ -1210,7 +1267,7 @@ for _, entry in {{"Column", "Column planting"}, {"Row", "Row planting"}, {"Cross
     local btn, chip = toggleRow(patCard, entry[2])
     mirror.buttons[entry[1]] = {btn = btn, chip = chip}
 end
-label(patCard, "One placement follows your planting rules, including stacking and upgrades.", 10, textDim, true)
+label(patCard, "Plants and friendly zombies use these patterns. In Versus, Column / Cross / Lawn send to all affordable lanes; Row uses the selected lane.", 10, textDim, true)
 
 section(plantPage, "Plant care")
 local careCard = card(plantPage)
@@ -1360,7 +1417,11 @@ local function applySun()
     opts.sun = math.clamp(math.floor(val), 0, 999999)
     sunBox.Text = tostring(opts.sun)
     setSun()
-    feedback("Sun set to " .. opts.sun)
+    if vers and vers.GetSide() == "zombies" and vers.GetPhase() == "playing" then
+        feedback("Sun set locally; Versus brains are server-managed.", true)
+    else
+        feedback("Sun set to " .. opts.sun)
+    end
 end
 
 connect(sunSet.Activated, applySun)
@@ -1703,6 +1764,7 @@ local function cleanup()
     if lawn.Board.PlantingRequirementsMet == reqHook then lawn.Board.PlantingRequirementsMet = oldReq end
     if lawn.Board.MouseDownWithPlant == mouseHook then lawn.Board.MouseDownWithPlant = oldMouse end
     if lawn.Board.AddPlant == mirror.addHook then lawn.Board.AddPlant = mirror.oldAdd end
+    if vers and vers.SendZombie == sendHook then vers.SendZombie = oldSend end
     mirror.ctx = nil
     allies.armed = false
     for z, info in allies.units do

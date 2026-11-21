@@ -3,7 +3,7 @@ local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-if game.PlaceId ~= 101836755911726 then
+if game.GameId ~= 10771317358 then
     warn("[Zombies vs. Plants] This script is for Zombies vs. Plants.")
     return
 end

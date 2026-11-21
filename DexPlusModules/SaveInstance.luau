@@ -135,7 +135,7 @@ local function main()
 		IgnoreDefaultPlayerScripts = false,
 		TreatUnionsAsParts = false,
 		NotCreatableFixes = {},
-		Binary = true,
+		Binary = false,
 		CompressionMode = "zstd",
 		CompressionLevel = 9,
 		SharedBinaryStrings = false,
@@ -382,16 +382,10 @@ local function main()
 	end
 
 	cloneOptions = function(options)
-		local cloned = {}
+		local cloned = table.clone(options)
 		for key, value in options do
 			if type(value) == "table" then
-				local copy = {}
-				for subKey, subValue in value do
-					copy[subKey] = subValue
-				end
-				cloned[key] = copy
-			else
-				cloned[key] = value
+				cloned[key] = table.clone(value)
 			end
 		end
 		return cloned

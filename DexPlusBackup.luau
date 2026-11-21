@@ -1562,7 +1562,7 @@ Main = (function()
 				"BoostFPS", "Object", "IsModel", "ShowStatus", "ReadMe", "Decompile", "SaveBytecode", "DecompileTimeout",
 				"BytecodeTimeout", "DecompileIgnore", "SourceCache", "DecompileJobless", "scriptcache", "RecoverScriptsFromAssets",
 				"IsolatePlayers", "IsolateLocalPlayer", "IsolateLocalPlayerCharacter", "IsolateStarterPlayer", "SavePlayerCharacters",
-				"NilInstances", "ExtraInstances", "IgnoreList", "MaxDepth", "IgnoreSpecialProperties", "AlternativeWritefile", "Anonymous",
+				"NilInstances", "ExtraInstances", "IgnoreList", "MaxDepth", "IgnoreSpecialProperties", "SpecialProperties", "AlternativeWritefile", "ResumeWrite", "Anonymous",
 				"RiskyServicesDisabled", "AvoidFileOverwrite", "AntiIdle", "CopyToClipboard", "Callback", "IgnoreProperties",
 				"IgnoreNotArchivable", "SaveNotCreatable", "NotCreatableFixes", "NilInstancesFixes", "IgnoreDefaultProperties",
 				"IgnorePropertiesOfNotScriptsOnScriptsMode", "IgnoreDefaultPlayerScripts", "SaveCacheInterval", "SharedBinaryStrings",
@@ -1634,7 +1634,7 @@ Main = (function()
 					"NilInstances", "IgnoreSpecialProperties", "AlternativeWritefile", "AvoidFileOverwrite", "AntiIdle",
 					"CopyToClipboard", "IgnoreNotArchivable", "SaveNotCreatable", "IgnoreDefaultProperties",
 					"IgnorePropertiesOfNotScriptsOnScriptsMode", "IgnoreDefaultPlayerScripts", "SharedBinaryStrings",
-					"TreatUnionsAsParts", "ShutdownWhenDone"
+					"TreatUnionsAsParts", "ShutdownWhenDone", "ResumeWrite"
 				} do if opts[key] ~= nil then opts[key] = asBool(opts[key], key) end end
 				for _, key in { "DecompileTimeout", "BytecodeTimeout", "CompressionLevel", "SaveCacheInterval" } do
 					if opts[key] ~= nil then
@@ -1665,6 +1665,7 @@ Main = (function()
 				if opts.Object ~= nil and opts.Object ~= false and typeof(opts.Object) ~= "Instance" then error("Object must be an Instance or false", 0) end
 				if opts.Callback ~= nil and opts.Callback ~= false and type(opts.Callback) ~= "function" then error("Callback must be a function or false", 0) end
 				if opts.SourceCache ~= nil and opts.SourceCache ~= false and type(opts.SourceCache) ~= "table" then error("SourceCache must be a table or false", 0) end
+				if opts.SpecialProperties ~= nil and opts.SpecialProperties ~= false and type(opts.SpecialProperties) ~= "table" then error("SpecialProperties must be a table or false", 0) end
 				if opts.DecompileJobless then opts.scriptcache = true end
 				return opts
 			end
@@ -1673,7 +1674,7 @@ Main = (function()
 			if __lt.cs("RunService", cloneref):IsStudio() then return function() error("Cannot run in Roblox Studio!") end end
 
 			local cacheHost = (getgenv and getgenv()) or _G
-			local cacheKey = "__dex_synsaveinstance_v5"
+			local cacheKey = "__dex_synsaveinstance_v6"
 			local cached = type(cacheHost) == "table" and rawget(cacheHost, cacheKey)
 			if type(cached) == "function" then
 				return cached
@@ -1864,31 +1865,6 @@ Main = (function()
 			end
 
 
-			local function avoidSaveOverwrite(options)
-				if options.CopyToClipboard or options.Callback or options.AvoidFileOverwrite ~= true or type(options.FilePath) ~= "string" or type(isfile) ~= "function" then
-					return
-				end
-				local path = options.FilePath
-				if path == "" then return end
-				local ext = path:match("(%.[^./\\]+)$")
-				local model = options.IsModel == true or (typeof(options.Object) == "Instance" and options.Object ~= game and options.IsModel ~= false)
-				if not ext then
-					ext = options.Binary == false and (model and ".rbxmx" or ".rbxlx") or (model and ".rbxm" or ".rbxl")
-				end
-				local name = path:sub(-#ext) == ext and path:sub(1, #path - #ext) or path
-				local ok, exists = pcall(isfile, name..ext)
-				if not ok or not exists then return end
-				for i = 2, 9999 do
-					local candidate = name.."_"..i..ext
-					local checked, occupied = pcall(isfile, candidate)
-					if not checked then return end
-					if not occupied then
-						options.FilePath = candidate
-						return
-					end
-				end
-				error("No unused filename was found for "..path, 0)
-			end
 
 			local saving = false
 			local function wrappedsaveinstance(obj, filepath, options)
@@ -1945,7 +1921,6 @@ Main = (function()
 						finalOptions.mode = "full"
 					end
 				end
-				avoidSaveOverwrite(finalOptions)
 				saving = true
 				local state = captureClientState()
 				local ok, result = pcall(function()

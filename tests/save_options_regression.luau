@@ -80,6 +80,8 @@ for _, factory in factories do
 	local fn = function() end
 	opts = merge({ Callback = fn; __DEBUG_MODE = fn; SourceCache = {}; Anonymous = { Name = "Test"; UserId = 42 } })
 	expect(opts.Callback == fn and opts.__DEBUG_MODE == fn and opts.Anonymous.UserId == 42, "advanced option values were destroyed")
+	opts = merge({ ResumeWrite = "true"; SpecialProperties = { "Tags" } })
+	expect(opts.ResumeWrite == true and opts.SpecialProperties[1] == "Tags", "advanced writer and property options were lost")
 	api.wrap({ compressionmode = "none"; binary = false; filepath = "export"; timeout = -1; IgnoreProperties = { "Tags" } })
 	opts = test.calls[#test.calls]
 	expect(opts.CompressionMode == false and opts.Binary == false and opts.FilePath == "export" and opts.DecompileTimeout == -1, "wrapper changed explicit options")
@@ -103,8 +105,11 @@ for _, factory in factories do
 	expect(pcall(api.wrap, {}), "save failure left the wrapper locked")
 	test.files["taken.rbxlx"] = true
 	api.wrap({ FilePath = "taken"; Binary = false; AvoidFileOverwrite = true })
-	expect(test.calls[#test.calls].FilePath == "taken_2.rbxlx", "overwrite protection used the wrong output type")
+	opts = test.calls[#test.calls]
+	expect(opts.FilePath == "taken" and opts.AvoidFileOverwrite == true, "wrapper did not forward collision handling to the writer")
 	api.wrap({ FilePath = "taken"; Binary = false; AvoidFileOverwrite = false })
+	opts = test.calls[#test.calls]
+	expect(opts.FilePath == "taken" and opts.AvoidFileOverwrite == false, "explicit overwrite was lost")
 	expect(test.calls[#test.calls].FilePath == "taken", "overwrite protection ignored its off switch")
 	if api.kind == "na" then
 		local cfg = test.ctx.NAStuff.SaveInstanceConfig

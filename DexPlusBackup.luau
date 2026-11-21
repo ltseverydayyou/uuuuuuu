@@ -1674,7 +1674,7 @@ Main = (function()
 			if __lt.cs("RunService", cloneref):IsStudio() then return function() error("Cannot run in Roblox Studio!") end end
 
 			local cacheHost = (getgenv and getgenv()) or _G
-			local cacheKey = "__dex_synsaveinstance_v6"
+			local cacheKey = "__dex_synsaveinstance_v7"
 			local cached = type(cacheHost) == "table" and rawget(cacheHost, cacheKey)
 			if type(cached) == "function" then
 				return cached
@@ -1696,7 +1696,7 @@ Main = (function()
 
 				task.spawn(function()
 					local ok, result = pcall(function()
-						local source = oldgame:HttpGet(Params.RepoURL .. Params.SSI .. ".luau", true)
+						local source = oldgame:HttpGet(Params.RepoURL .. Params.SSI .. ".luau?rev=service-roots", true)
 						source = source:gsub("^\239\187\191", "")
 						if source:match("^%s*<") then
 							error("SynSaveInstance returned HTML instead of Luau", 0)

@@ -53,7 +53,7 @@ def make_dex():
         end = text.index("\n\t\tend)()", start) + len("\n\t\tend)()")
         wrapper = text[start:end] + "\n"
         code = helper + wrapper + config + parse + clone + build
-        code += "\nreturn { kind = 'dex'; merge = Main.MergeSaveOptions; fix = Main.FixSaveOptions; wrap = env.saveinstance; build = buildSaveOptions; parse = parseSimpleList; args = SaveInstanceArgs }\n"
+        code += "\nreturn { kind = 'dex'; merge = Main.MergeSaveOptions; fix = Main.FixSaveOptions; wrap = env.saveinstance; select = Main.SaveSelection; build = buildSaveOptions; parse = parseSimpleList; args = SaveInstanceArgs }\n"
         result.append((name, code, helper))
     return result
 

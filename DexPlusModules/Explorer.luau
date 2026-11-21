@@ -1892,42 +1892,26 @@ local function main()
 
 		end})]]
 
-		local function saveSelectedObject(obj, filename)
-			local options = {
-				FilePath = filename,
-				Decompile = true,
-				SavePlayerCharacters = true
-			}
-			env.saveinstance(obj, options)
-		end
-
 		context:Register("SAVE_INST",{Name = "Save to File", IconMap = Explorer.MiscIcons, Icon = "Save", OnClick = function()
-			local sList = selection.List
-			if #sList == 1 then
-				local saveName = Main.FormatFileName(Settings.Files.ObjectSaveNameFormat, {
-					name = sList[1].Obj.Name,
-					className = sList[1].Obj.ClassName,
-					index = 1,
-					count = 1
-				})
-				Lib.SaveAsPrompt(saveName, function(filename)
-					saveSelectedObject(sList[1].Obj, filename)
-				end)
-			elseif #sList > 1 then
-				for i = 1,#sList do
-					local saveName = Main.FormatFileName(Settings.Files.ObjectSaveNameFormat, {
-						name = sList[i].Obj.Name,
-						className = sList[i].Obj.ClassName,
-						index = i,
-						count = #sList
-					})
-					Lib.SaveAsPrompt(saveName, function(filename)
-						saveSelectedObject(sList[i].Obj, filename)
-					end)
-					
-					task.wait(0.1)
+			local objs = {}
+			for _, node in selection.List do
+				if typeof(node.Obj) == "Instance" then
+					objs[#objs + 1] = node.Obj
 				end
 			end
+			local obj = objs[1]
+			if not obj then return end
+
+			local single = #objs == 1
+			local saveName = Main.FormatFileName(Settings.Files.ObjectSaveNameFormat, {
+				name = single and obj.Name or "Selection",
+				className = single and obj.ClassName or "Model",
+				index = 1,
+				count = #objs,
+			})
+			Lib.SaveAsPrompt(saveName, function(filename)
+				Main.SaveSelection(objs, filename)
+			end, false)
 		end})
 
         --[[context:Register("VIEW_CONNECTIONS",{Name = "View Connections", OnClick = function()

@@ -1670,11 +1670,49 @@ Main = (function()
 				return opts
 			end
 		end
+		Main.SaveSelection = function(objs, path)
+			if type(path) ~= "string" or not path:match("%S") then
+				error("Enter a file name.", 0)
+			end
+			if typeof(objs) == "Instance" then
+				objs = {objs}
+			end
+			if type(objs) ~= "table" or #objs == 0 then
+				error("Select an instance to save.", 0)
+			end
+
+			local picked, roots = {}, table.create(#objs)
+			for _, obj in objs do
+				if typeof(obj) ~= "Instance" or obj == game or obj == oldgame then
+					error("Select instances below the DataModel to save.", 0)
+				end
+				picked[obj] = true
+			end
+			for _, obj in objs do
+				if not picked[obj] then continue end
+				local parent = obj.Parent
+				while parent and picked[parent] == nil do
+					parent = parent.Parent
+				end
+				if not parent then
+					roots[#roots + 1] = obj
+					picked[obj] = false
+				end
+			end
+
+			return env.saveinstance(roots, {
+				FilePath = path,
+				ReadMe = false,
+				SavePlayerCharacters = true,
+				AvoidFileOverwrite = true,
+				AntiIdle = false,
+			})
+		end
 		env.saveinstance = (function()
 			if __lt.cs("RunService", cloneref):IsStudio() then return function() error("Cannot run in Roblox Studio!") end end
 
 			local cacheHost = (getgenv and getgenv()) or _G
-			local cacheKey = "__dex_synsaveinstance_v7"
+			local cacheKey = "__dex_synsaveinstance_v8"
 			local cached = type(cacheHost) == "table" and rawget(cacheHost, cacheKey)
 			if type(cached) == "function" then
 				return cached
@@ -1870,22 +1908,23 @@ Main = (function()
 			local function wrappedsaveinstance(obj, filepath, options)
 				if saving then error("SynSaveInstance is already saving", 0) end
 				local finalOptions = {}
-				applySavedSaveInstanceOptions(finalOptions)
-				if type(obj) == "table" then
-					if typeof(obj[1]) == "Instance" then
+				local kind = typeof(obj)
+				local isList = kind == "table" and typeof(obj[1]) == "Instance"
+				if not isList and (kind ~= "Instance" or obj == game or obj == oldgame) then
+					applySavedSaveInstanceOptions(finalOptions)
+				end
+				if kind == "table" then
+					if isList then
 						for _, item in obj do
 							if typeof(item) ~= "Instance" then error("The selection contains a non-instance value", 0) end
 						end
-						finalOptions.ExtraInstances = obj
-						finalOptions.IsModel = true
-						finalOptions.mode = "custom"
 					else
 						mergeOptions(finalOptions, obj)
 					end
 					if type(filepath) == "table" then mergeOptions(finalOptions, filepath) end
 					if type(filepath) == "string" and filepath ~= "" then finalOptions.FilePath = filepath end
 					mergeOptions(finalOptions, options)
-				elseif typeof(obj) == "Instance" then
+				elseif kind == "Instance" then
 					if type(filepath) == "table" then
 						mergeOptions(finalOptions, filepath)
 					elseif type(filepath) == "string" and filepath ~= "" then
@@ -1893,7 +1932,7 @@ Main = (function()
 					end
 					mergeOptions(finalOptions, options)
 					finalOptions.Object = obj
-				elseif type(obj) == "string" and obj ~= "" then
+				elseif kind == "string" and obj ~= "" then
 					finalOptions.FilePath = obj
 					if type(filepath) == "table" then mergeOptions(finalOptions, filepath) end
 					mergeOptions(finalOptions, options)
@@ -1905,8 +1944,9 @@ Main = (function()
 					end
 					mergeOptions(finalOptions, options)
 				end
-				if type(obj) == "table" and typeof(obj[1]) == "Instance" then
+				if isList then
 					finalOptions.Object = nil
+					finalOptions.ExtraInstances = obj
 					finalOptions.IsModel = true
 					finalOptions.mode = "custom"
 				end

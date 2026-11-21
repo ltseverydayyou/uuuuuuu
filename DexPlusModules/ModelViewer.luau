@@ -850,42 +850,33 @@ local function main()
 			end
 		end})
 		context:Register("SAVE_INST",{Name = "Save to File", OnClick = function()
-			if model then
+			local obj = originalModel
+			if model and obj then
 				local saveName = Main.FormatFileName(Settings.Files.ObjectSaveNameFormat, {
-					name = originalModel.Name,
-					className = originalModel.ClassName,
+					name = obj.Name,
+					className = obj.ClassName,
 					index = 1,
 					count = 1
 				})
 				Lib.SaveAsPrompt(saveName, function(filename)
-					window:SetTitle(originalModel.Name.." - Model Viewer - Saving")	
-					
-					local success, result = pcall(env.saveinstance,
-						originalModel,
-						{
-							FilePath = filename,
-							Decompile = true,
-							SavePlayerCharacters = true
-						}
-					)
-					
-					if success then
-						window:SetTitle(originalModel.Name.." - Model Viewer - Saved")
-						context:Hide()
-						task.wait(5)
-						if model then
-							window:SetTitle(originalModel.Name.." - Model Viewer")
-						end
-					else
-						window:SetTitle(originalModel.Name.." - Model Viewer - Error")
-						warn("Error while saving model: "..result)
-						context:Hide()
-						task.wait(5)
-						if model then
-							window:SetTitle(originalModel.Name.." - Model Viewer")
-						end
+					local title = obj.Name.." - Model Viewer"
+					if originalModel == obj then
+						window:SetTitle(title.." - Saving")
 					end
-				end)
+
+					local ok, err = pcall(Main.SaveSelection, obj, filename)
+					if not ok then
+						warn("Error while saving model: "..tostring(err))
+					end
+					if originalModel == obj then
+						window:SetTitle(title..(ok and " - Saved" or " - Error"))
+					end
+					context:Hide()
+					task.wait(5)
+					if originalModel == obj then
+						window:SetTitle(title)
+					end
+				end, false)
 			end
 		end})
 		

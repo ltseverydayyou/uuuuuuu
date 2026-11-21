@@ -1,8 +1,8 @@
 local base, cases = getfenv(), 0
 local function expect(value, message) cases += 1; assert(value, message) end
-local function instance()
+local function instance(parent)
 	local obj = newproxy(true)
-	getmetatable(obj).__index = { Parent = true }
+	getmetatable(obj).__index = { Parent = parent }
 	return obj
 end
 local function setup(factory, options, extra, schema)
@@ -151,6 +151,38 @@ for _, factory in factories do
 		prior.NotCreatableFixes.CloudLocalizationTable = "LocalizationTable"
 		local mixed = setup(factory, prior, nil, 2)
 		expect(mixed.api.args.NotCreatableFixes.CloudLocalizationTable == "LocalizationTable", "class-fix migration discarded a custom map entry")
+
+		local root = instance(test.game)
+		local child = instance(root)
+		local other = instance(test.game)
+		local preset = {
+			mode = "full"; NilInstances = true; IsolateStarterPlayer = true; IsolatePlayers = true;
+			IsolateLocalPlayer = true; IsolateLocalPlayerCharacter = true; ReadMe = true;
+			ExtraInstances = {other}; CopyToClipboard = true; ShutdownWhenDone = true; IsModel = false;
+		}
+		test = setup(factory, preset, { SaveNilInstances = true; SavePlayers = true })
+		api = test.api
+		api.select(root, "Model_Vyperia_X")
+		opts = test.calls[#test.calls]
+		expect(opts.IsModel and opts.mode == "custom" and opts.Object == nil, "selection used a place export")
+		expect(#opts.ExtraInstances == 1 and opts.ExtraInstances[1] == root, "selection included unrelated roots")
+		expect(not opts.NilInstances and not opts.IsolateStarterPlayer and not opts.IsolatePlayers
+			and not opts.IsolateLocalPlayer and not opts.IsolateLocalPlayerCharacter and opts.ReadMe == false, "selection inherited place-only content")
+		expect(not opts.CopyToClipboard and not opts.ShutdownWhenDone and opts.SavePlayerCharacters
+			and opts.AvoidFileOverwrite and opts.FilePath == "Model_Vyperia_X", "selection did not request a local model file")
+		api.select({child, root, other, root}, "Selection.rbxmx")
+		opts = test.calls[#test.calls]
+		expect(#opts.ExtraInstances == 2 and opts.ExtraInstances[1] == root and opts.ExtraInstances[2] == other, "selection duplicated a nested or repeated root")
+		expect(opts.FilePath == "Selection.rbxmx", "selection changed the requested model extension")
+		expect(not pcall(api.select, {}, "missing") and not pcall(api.select, test.game, "place"), "invalid selection fell back to a place save")
+		test.ctx.Settings.SaveInstance.ExtraOptionsJson = "invalid"
+		expect(pcall(api.select, root, "isolated"), "selection depended on the place JSON")
+		expect(not pcall(api.wrap, {}), "place save ignored invalid JSON")
+		test.ctx.Settings.SaveInstance.ExtraOptionsJson = "extra"
+		api.wrap({})
+		opts = test.calls[#test.calls]
+		expect(opts.mode == "full" and opts.NilInstances and opts.IsolateStarterPlayer and opts.ReadMe
+			and opts.CopyToClipboard and #opts.ExtraInstances == 1, "selection changed the full-place preset")
 	end
 end
 print(tostring(cases).." save option, alias, precedence, migration, validation, and wrapper checks passed")

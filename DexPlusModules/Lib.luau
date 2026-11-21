@@ -890,8 +890,10 @@ local function main()
 				end
 			elseif type(codeToSave) == "function" then
 				filename = (win.Elements.NameBox.TextBox.Text ~= "" and win.Elements.NameBox.TextBox.Text) or filename
-				currentextension = ext or filename:match("%.([^%.]+)$") or "txt"
-				filename = filename:gsub("%.[^.]+$", "") .. "." .. currentextension
+				if ext ~= false then
+					currentextension = ext or filename:match("%.([^%.]+)$") or "txt"
+					filename = filename:gsub("%.[^.]+$", "") .. "." .. currentextension
+				end
 
 				local s, msg = pcall(codeToSave,filename) -- callback
 				if not s then

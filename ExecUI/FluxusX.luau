@@ -57,7 +57,6 @@ local modeConns = {}
 local modeRoots = {}
 local modeBusy = false
 local activeMode
-local patchedMain = false
 local switchUI
 local function trackConn(conn)
     modeConns[#modeConns + 1] = conn
@@ -82,13 +81,15 @@ local function bootMode(mode)
     local ok, err = pcall(function()
 if mode == "2" then
     do
-        local clone_match = clonefunction(string.match)
-        local clone_type = clonefunction(type)
-
         local HttpService = game:GetService("HttpService")
         local TweenService = game:GetService("TweenService")
 
-        local discord = game:HttpGet("https://discord.gg/NKgEmhMKYs")
+        local discord = "NKgEmhMKYs"
+        local FLUX_ID
+        if type(gethwid) == "function" then
+            local ok, value = pcall(gethwid)
+            if ok then FLUX_ID = value end
+        end
         local authvf = AeVPjNWXqQ or function() return true end
 
         local main_selector = nil;
@@ -101,7 +102,7 @@ if mode == "2" then
             return LocalizationService:GetCountryRegionForPlayerAsync(player)
         end)
 
-        function auth_user(key)
+        local function auth_user(key)
 
             repeat wait() until game:GetService('Players').LocalPlayer
             
@@ -114,8 +115,12 @@ if mode == "2" then
             return ret;
         end
 
-        local read_clipboard = readclipboard_hideenv
-        getgenv().readclipboard_hideenv = nil
+        local read_clipboard = readclipboard_hideenv or getclipboard or readclipboard
+        local function clipboardText()
+            if type(read_clipboard) ~= "function" then return "" end
+            local ok, value = pcall(read_clipboard, true)
+            return ok and type(value) == "string" and value or ""
+        end
 
         local function loadcode(type, src)
             local code = src
@@ -219,7 +224,7 @@ if mode == "2" then
         repeat wait() until game:GetService('Players').LocalPlayer;
         --local uinamel = crypt.hash(game:GetService('Players').LocalPlayer.Name .. tostring(os.time()))
             
-        ScreenGui.Name = gethwid();
+        ScreenGui.Name = "FluxusCoral";
         ScreenGui.Parent = gethui();
         ScreenGui.DisplayOrder=1999999999
         ScreenGui.ResetOnSpawn = false;
@@ -239,7 +244,7 @@ if mode == "2" then
             Position = UDim2.new(0, 0, 0, 0);
         }, 0.5, Enum.EasingStyle.Linear);
 
-        function hide_ui()
+        local function hide_ui()
             if LeftBarFrame.Visible == false then
                 return;
             end
@@ -274,19 +279,19 @@ if mode == "2" then
                 
                 local time = tween_property(ShowUI, 
                 {
-                    Position = UDim2.new(0.5, -15, 0, 60);
+                    Position = UDim2.new(0.5, -15, 0, 0);
                 }, 0.5, Enum.EasingStyle.Linear);
             else
                 ShowUI.Position = UDim2.new(-0.1, -100, 0, 0);
             
                 local time = tween_property(ShowUI, 
                 {
-                    Position = UDim2.new(0, 15, 0, 60);
+                    Position = UDim2.new(0, 15, 0, 16);
                 }, 0.5, Enum.EasingStyle.Linear);
             end
         end
 
-        function show_ui()
+        local function show_ui()
             if CenterMinimize then 
                 local time = tween_property(ShowUI, 
                 {
@@ -620,7 +625,7 @@ if mode == "2" then
                             Callback(true)
                         end
                             
-                        function change_toggle_state()
+                        local function change_toggle_state()
                             Enabled = not Enabled;
                             if Enabled then
                                 tween_property(Selector, {
@@ -717,10 +722,6 @@ if mode == "2" then
         local keyselector = returns:create_selector();
 
         local function load_ui(animate)
-            if runautoexec_hideenv then
-                runautoexec_hideenv()
-                getgenv().runautoexec_hideenv = nil
-            end
         
             keyselector.Selector.Visible = false;
             
@@ -738,7 +739,7 @@ if mode == "2" then
 
             main_selector = returns:create_selector()
             
-            function switch_tab(main_executor_frame, skip)
+            local function switch_tab(main_executor_frame, skip)
                 if main_executor_frame.BackgroundColor3 == Color3.fromRGB(70, 70, 72) then
                     main_selector.Selector.Visible = false;
             
@@ -769,7 +770,7 @@ if mode == "2" then
                 end
             end
             
-            function back_tab()
+            local function back_tab()
                 for i,v in pairs(other_items) do
                     local Frame = v.Frame;
                     local Item = v.TabItem;
@@ -828,7 +829,6 @@ if mode == "2" then
                 local TextBox = Instance.new("TextBox")
                 
                 local script_manager = getscripts_hideenv or function() return {} end;
-                getgenv().getscripts_hideenv = nil;
 
                 local SCRIPT_FOLDER_PATH = "workspace.saves/scripts"
                 if type(isfolder) == "function" and type(makefolder) == "function" then
@@ -1378,11 +1378,11 @@ if mode == "2" then
                 main_executor_container:create_label("Clipboard");
             
                 main_executor_container:create_button("Run", function()
-                    loadcode("clipboard", read_clipboard(true))
+                    loadcode("clipboard", clipboardText())
                 end, { Purple = true })
             
                 main_executor_container:create_button("Load into Editor", function()
-                    TextBox.Text = read_clipboard(true);
+                    TextBox.Text = clipboardText();
                     old_text = #TextBox.Text
 
                     save_tabs(TabItems);
@@ -1440,7 +1440,7 @@ if mode == "2" then
                 TextBox.Size = UDim2.new(0.869, 0, 0.72, 0)
                 TextBox.Font = Enum.Font.Gotham
                 TextBox.MultiLine = false
-                TextBox.PlaceholderText = "Search Scripts"
+                TextBox.PlaceholderText = "Search ScriptBlox"
                 TextBox.Text = ""
                 TextBox.TextColor3 = Color3.fromRGB(216, 216, 216)
                 TextBox.TextSize = 14
@@ -1564,6 +1564,7 @@ if mode == "2" then
 
                     table.insert(scripts, ScriptContainer);
 
+                    local universe_id = game.GameId
                     local success, _ = pcall(function()
                         if gameurl == nil or gameurl["name"] == "Universal Script Ã°Å¸â€œÅ’" then
                             universe_id = game.GameId;
@@ -1857,7 +1858,7 @@ if mode == "2" then
                 local Error = "ERROR";
                 local Warning = "WARN";
             
-                function console_log(Type, Text, Visible)
+                local function console_log(Type, Text, Visible)
                     local Label = Instance.new("TextLabel")
             
                     local Color = if Type == "SUCCESS" then "#67C554" elseif Type == "ERROR" then "#E03232" elseif Type == "WARN" then "#FEEE79" else "#BFBFBF" 
@@ -1887,8 +1888,7 @@ if mode == "2" then
                         Label.Size = UDim2.new(0.99, 0, 0, 25)
                     end
                 end
-                
-                getgenv().flux_console_log = console_log;
+
             
                 main_console_container:create_backbutton().MouseButton1Down:connect(back_tab)
                 main_console_container:create_padding();
@@ -2001,7 +2001,7 @@ if mode == "2" then
                     pcall(save_settings);
                 end, { Enabled = ConsoleError, Call = true })
             
-                console_log(Success, "Welcome to Fluxus X Android!", true);
+                console_log(Success, "Welcome to Fluxus!", true);
         
                 TextBox.FocusLost:connect(function()
                     for i,v in pairs(ScrollingFrame:GetChildren()) do
@@ -2066,7 +2066,7 @@ if mode == "2" then
                 Id.Position = UDim2.new(0.0500000268, 0, 0.145101666, 0)
                 Id.Size = UDim2.new(0.899999976, 0, -0.0110905729, 25)
                 Id.Font = Enum.Font.Gotham
-                Id.Text = "HWID-"..gethwid()
+                Id.Text = "HWID-"..tostring(FLUX_ID or "Unavailable")
                 Id.TextColor3 = Color3.fromRGB(255, 255, 255)
                 Id.TextSize = 12.000
                 Id.TextWrapped = true
@@ -2103,7 +2103,7 @@ if mode == "2" then
             
                 main_settings_container:create_padding(5)
             
-                main_settings_container:create_label("FluxusX")
+                main_settings_container:create_label("Fluxus")
             
                 main_settings_container:create_toggle("Save Settings", function(state)
                     SaveSettings = state;
@@ -2148,9 +2148,9 @@ if mode == "2" then
                     FPSUnlocker = state;
             
                     if state then
-                        setfpscap(999)
+                        if type(setfpscap) == "function" then setfpscap(999) end
                     else
-                        setfpscap(60)
+                        if type(setfpscap) == "function" then setfpscap(60) end
                     end
             
                     pcall(save_settings);
@@ -2310,567 +2310,19 @@ if mode == "2" then
     end
 else
     do
-        if NewModel == true then
-            getgenv().NewModel = nil
-        end
-            
-        repeat wait() until game:IsLoaded()
-
-        --print("loaded");
-
-        local FLUX_ID = gethwid()
-
-        if not patchedMain then
-        patchedMain = true
-        local DebugFunc = getinfo or debug.getinfo
-        local IsDebug = false
-        local hooks = {}
-
-        local DetectedMeth, KillMeth
-
-        setthreadidentity(2)
-
-        for index, value in getgc(true) do
-            if typeof(value) == "table" then
-                local detected = rawget(value, "Detected")
-                local kill = rawget(value, "Kill")
-            
-                if typeof(detected) == "function" and not DetectedMeth then
-                    DetectedMeth = detected
-                    
-                    local hook
-                    hook = hookfunction(DetectedMeth, function(methodName, methodFunc, methodInfo)
-                        if methodName ~= "_" then
-                            if IsDebug then
-                            
-                                if flux_console_log then
-                                    flux_console_log("WARN", "Adonis Detected\nMethod: " .. tostring(methodName) .. "\nInfo: " .. tostring(methodFunc), true);
-                                end
-                            
-
-                            end
-                        end
-                        
-                        return true
-                    end)
-
-                    table.insert(hooks, DetectedMeth)
-                end
-
-                if rawget(value, "Variables") and rawget(value, "Process") and typeof(kill) == "function" and not KillMeth then
-                    KillMeth = kill
-                    local hook
-                    hook = hookfunction(KillMeth, function(killFunc)
-                        if IsDebug then
-                            if flux_console_log then
-                                flux_console_log("WARN", "Adonis tried to detect: " .. tostring(killFunc), true);
-                            end
-                                
-                            --warn("Adonis tried to detect: " .. tostring(killFunc))
-                        end
-                    end)
-
-                    table.insert(hooks, KillMeth)
-                end
-            end
-        end
-
-        local hook
-        hook = hookfunction(getrenv().debug.info, newcclosure(function(...)
-            local functionName, functionDetails = ...
-
-            if DetectedMeth and functionName == DetectedMeth then
-                if IsDebug or not IsDebug then
-                print("test 1")
-                    if flux_console_log then
-                        flux_console_log("WARN", "Adonis was bypassed by the_king.78", true);
-                    end
-                end
-        print("test")
-                return coroutine.yield(coroutine.running())
-            end
-            
-            return hook(...)
-        end))
-
-        setthreadidentity(7)
-
-        local res, error = pcall(function()
-            getgenv().firesignal = newcclosure(function(signal, ...)
-                assert(signal, "i want signal");
-                for i,v in pairs(getconnections(signal)) do
-                    v.Function(...)
-                end
-            end)
-            
-            local coregui = game:GetService("CoreGui");
-            local corepack = game:GetService("CorePackages");
-
-            function let_pass(v)
-                if v.Parent ~= nil then
-                    if v.Parent ==  coregui or v.Parent == corepack then
-                        if v.Parent.Parent then
-                            local ol;
-                            ol = v.Parent.Parent;
-            
-                            while ol do
-                                if ol == coregui or ol == corepack then
-                                    return false			
-                                end
-                
-                                if ol.Parent ~= nil then
-                                    ol = ol.Parent
-                                end
-                            end
-                        end
-            
-                        return false
-                    end
-                end
-
-                return true
-            end
-
-            getgenv().getloadedmodules = newcclosure(function()
-                local modules = {}
-                for i,v in pairs(getscripts()) do
-                    if v:IsA("ModuleScript") and let_pass(v) then
-                        table.insert(modules, v)
-                    end
-                end
-
-                return modules
-            end)
-                
-            spawn(function()
-                if teleport_handle_hideenv then
-                    local teleport_handle = teleport_handle_hideenv
-                    
-                    repeat wait() until game:GetService("Players").LocalPlayer
-                    
-                    getgenv().teleport_handle_hideenv = nil
-                end
-            end)
-                
-                local old_require = getrenv().require
-                local setidentity = set_thread_context
-
-                local VirtualInputManager = Instance.new("VirtualInputManager")
-                local GuiService = game:GetService("GuiService")
-
-                local VirtualInput = {}
-                local currentWindow = nil
-
-                function VirtualInput.setCurrentWindow(window)
-                    local old = currentWindow
-                    currentWindow = window
-                    return old
-                end
-
-                local function handleGuiInset(x, y)
-                    local guiOffset, _ = GuiService:GetGuiInset()
-                    return x + guiOffset.X, y + guiOffset.Y
-                end
-
-                function VirtualInput.sendMouseButtonEvent(x, y, button, isDown)
-                    x, y = handleGuiInset(x, y)
-                    VirtualInputManager:SendMouseButtonEvent(x, y, button, isDown, currentWindow, 0)
-                end
-
-                function VirtualInput.SendKeyEvent(isPressed, keyCode, isRepeated)
-                    VirtualInputManager:SendKeyEvent(isPressed, keyCode, isRepeated, currentWindow)
-                end
-
-                function VirtualInput.SendMouseMoveEvent(x, y)
-                    x, y = handleGuiInset(x, y)
-                    VirtualInputManager:SendMouseMoveEvent(x, y, currentWindow)
-                end
-
-                function VirtualInput.sendTextInputCharacterEvent(str)
-                    VirtualInputManager:sendTextInputCharacterEvent(str, currentWindow)
-                end
-
-                function VirtualInput.SendMouseWheelEvent(x, y, isForwardScroll)
-                    x, y = handleGuiInset(x, y)
-                    VirtualInputManager:SendMouseWheelEvent(x, y, isForwardScroll, currentWindow)
-                end
-
-                function VirtualInput.SendTouchEvent(touchId, state, x, y)
-                    x, y = handleGuiInset(x, y)
-                    VirtualInputManager:SendTouchEvent(touchId, state, x, y)
-                end
-
-                function VirtualInput.mouseWheel(vec2, num)
-                    local forward = false
-                    if num < 0 then
-                        forward = true
-                        num = -num
-                    end
-                    for _ = 1, num do
-                        VirtualInput.SendMouseWheelEvent(vec2.x, vec2.y, forward)
-                    end
-                end
-
-                function VirtualInput.touchStart(vec2)
-                    VirtualInput.SendTouchEvent(defaultTouchId, 0, vec2.x, vec2.y)
-                end
-
-                function VirtualInput.touchMove(vec2)
-                    VirtualInput.SendTouchEvent(defaultTouchId, 1, vec2.x, vec2.y)
-                end
-
-                function VirtualInput.touchStop(vec2)
-                    VirtualInput.SendTouchEvent(defaultTouchId, 2, vec2.x, vec2.y)
-                end
-
-                local function smoothSwipe(posFrom, posTo, duration)
-                    local passed = 0
-                    local started = false
-                    return function(dt)
-                        if not started then
-                            VirtualInput.touchStart(posFrom)
-                            started = true
-                        else
-                            passed = passed + dt
-                            if duration and passed < duration then
-                                local percent = passed / duration
-                                local pos = (posTo - posFrom) * percent + posFrom
-                                VirtualInput.touchMove(pos)
-                            else
-                                VirtualInput.touchMove(posTo)
-                                VirtualInput.touchStop(posTo)
-                                return true
-                            end
-                        end
-                        return false
-                    end
-                end
-
-                function VirtualInput.swipe(posFrom, posTo, duration, async)
-                    if async == true then
-                        asyncRun(smoothSwipe(posFrom, posTo, duration))
-                    else
-                        syncRun(smoothSwipe(posFrom, posTo, duration))
-                    end
-                end
-
-                function VirtualInput.tap(vec2)
-                    VirtualInput.touchStart(vec2)
-                    VirtualInput.touchStop(vec2)
-                end
-
-                function VirtualInput.click(vec2)
-                    VirtualInput.sendMouseButtonEvent(vec2.x, vec2.y, 0, true)
-                    VirtualInput.sendMouseButtonEvent(vec2.x, vec2.y, 0, false)
-                end
-
-                function VirtualInput.rightClick(vec2)
-                    VirtualInput.sendMouseButtonEvent(vec2.x, vec2.y, 1, true)
-                    VirtualInput.sendMouseButtonEvent(vec2.x, vec2.y, 1, false)
-                end
-
-                function VirtualInput.mouseLeftDown(vec2)
-                    VirtualInput.sendMouseButtonEvent(vec2.x, vec2.y, 0, true)
-                end
-
-                function VirtualInput.mouseLeftUp(vec2)
-                    VirtualInput.sendMouseButtonEvent(vec2.x, vec2.y, 0, false)
-                end
-
-                function VirtualInput.mouseRightDown(vec2)
-                    VirtualInput.sendMouseButtonEvent(vec2.x, vec2.y, 1, true)
-                end
-
-                function VirtualInput.mouseRightUp(vec2)
-                    VirtualInput.sendMouseButtonEvent(vec2.x, vec2.y, 1, false)
-                end
-
-                function VirtualInput.pressKey(keyCode)
-                    VirtualInput.SendKeyEvent(true, keyCode, false)
-                end
-
-                function VirtualInput.releaseKey(keyCode)
-                    VirtualInput.SendKeyEvent(false, keyCode, false)
-                end
-
-                function VirtualInput.hitKey(keyCode)
-                    VirtualInput.pressKey(keyCode)
-                    VirtualInput.releaseKey(keyCode)
-                end
-
-                function VirtualInput.mouseMove(vec2)
-                    VirtualInput.SendMouseMoveEvent(vec2.X, vec2.Y)
-                end
-
-                function VirtualInput.sendText(str)
-                    VirtualInput.sendTextInputCharacterEvent(str)
-                end
-
-                function nametoenum(name)
-                    return Enum.KeyCode[name] 
-                end
-
-                local KeyCodes = 
-                {
-                    [0x08] = nametoenum("Backspace");
-                    [0x09] = nametoenum("Tab");
-                    [0x0C] = nametoenum("Clear");
-                    [0x0D] = nametoenum("Return");
-                    [0x10] = nametoenum("LeftShift");
-                    [0x11] = nametoenum("LeftControl");
-                    [0x12] = nametoenum("LeftAlt");
-                    [0xA5] = nametoenum("RightAlt");
-                    [0x13] = nametoenum("Pause");
-                    [0x14] = nametoenum("CapsLock");
-                    [0x1B] = nametoenum("Escape");
-                    [0x20] = nametoenum("Space");
-                    [0x21] = nametoenum("PageUp");
-                    [0x22] = nametoenum("PageDown");
-                    [0x23] = nametoenum("End");
-                    [0x24] = nametoenum("Home");
-                    [0x25] = nametoenum("Left");
-                    [0x26] = nametoenum("Up");
-                    [0x27] = nametoenum("Right");
-                    [0x28] = nametoenum("Down");
-                    [0x2A] = nametoenum("Print");
-                    [0x2D] = nametoenum("Insert");
-                    [0x2E] = nametoenum("Delete");
-                    [0x2F] = nametoenum("Help");
-                    [0x30] = nametoenum("Zero");
-                    [0x31] = nametoenum("One");
-                    [0x32] = nametoenum("Two");
-                    [0x33] = nametoenum("Three");
-                    [0x34] = nametoenum("Four");
-                    [0x35] = nametoenum("Five");
-                    [0x36] = nametoenum("Six");
-                    [0x37] = nametoenum("Seven");
-                    [0x38] = nametoenum("Eight");
-                    [0x39] = nametoenum("Nine");
-                    [0x41] = nametoenum("A");
-                    [0x42] = nametoenum("B");
-                    [0x43] = nametoenum("C");
-                    [0x44] = nametoenum("D");
-                    [0x45] = nametoenum("E");
-                    [0x46] = nametoenum("F");
-                    [0x47] = nametoenum("G");
-                    [0x48] = nametoenum("H");
-                    [0x49] = nametoenum("I");
-                    [0x4A] = nametoenum("J");
-                    [0x4B] = nametoenum("K");
-                    [0x4C] = nametoenum("L");
-                    [0x4D] = nametoenum("M");
-                    [0x4E] = nametoenum("N");
-                    [0x4F] = nametoenum("O");
-                    [0x50] = nametoenum("P");
-                    [0x51] = nametoenum("Q");
-                    [0x52] = nametoenum("R");
-                    [0x53] = nametoenum("S");
-                    [0x54] = nametoenum("T");
-                    [0x55] = nametoenum("U");
-                    [0x56] = nametoenum("V");
-                    [0x57] = nametoenum("W");
-                    [0x58] = nametoenum("X");
-                    [0x59] = nametoenum("Y");
-                    [0x5A] = nametoenum("Z");
-                    [0x5B] = nametoenum("LeftSuper");
-                    [0x5C] = nametoenum("RightSuper");
-                    [0x60] = nametoenum("KeypadZero");
-                    [0x61] = nametoenum("KeypadOne");
-                    [0x62] = nametoenum("KeypadTwo");
-                    [0x63] = nametoenum("KeypadThree");
-                    [0x64] = nametoenum("KeypadFour");
-                    [0x65] = nametoenum("KeypadFive");
-                    [0x66] = nametoenum("KeypadSix");
-                    [0x67] = nametoenum("KeypadSeven");
-                    [0x68] = nametoenum("KeypadEight");
-                    [0x69] = nametoenum("KeypadNine");
-                    [0x6A] = nametoenum("Asterisk");
-                    [0x6B] = nametoenum("Plus");
-                    [0x6D] = nametoenum("Minus");
-                    [0x6E] = nametoenum("Period");
-                    [0x6F] = nametoenum("Slash");
-                    [0x70] = nametoenum("F1");
-                    [0x71] = nametoenum("F2");
-                    [0x72] = nametoenum("F3");
-                    [0x73] = nametoenum("F4");
-                    [0x74] = nametoenum("F5");
-                    [0x75] = nametoenum("F6");
-                    [0x76] = nametoenum("F7");
-                    [0x77] = nametoenum("F8");
-                    [0x78] = nametoenum("F9");
-                    [0x79] = nametoenum("F10");
-                    [0x7A] = nametoenum("F11");
-                    [0x7B] = nametoenum("F12");
-                    [0x7C] = nametoenum("F13");
-                    [0x7D] = nametoenum("F14");
-                    [0x7E] = nametoenum("F15");
-                    [0x90] = nametoenum("NumLock");
-                    [0x91] = nametoenum("ScrollLock");
-                    [0xA0] = nametoenum("LeftShift");
-                    [0xA1] = nametoenum("RightShift");
-                    [0xA2] = nametoenum("LeftControl");
-                    [0xA3] = nametoenum("RightControl");
-                    [0xFE] = nametoenum("Clear");
-                    [0xBB] = nametoenum("Equals");
-                    [0xDB] = nametoenum("LeftBracket");
-                    [0xDD] = nametoenum("RightBracket");
-                }
-
-                function get_keycode(key)
-                    local x = KeyCodes[key]
-
-                    if x then
-                        return x
-                    end
-
-                    return Enum.KeyCode.Unknown
-                end
-
-                getgenv().isrbxactive = function()
-                    return true
-                end
-
-                getgenv().iswindowactive = isrbxactive
-                getgenv().isgameactive = isrbxactive
-
-                getgenv().keypress = newcclosure(function(keyCode)
-                    if (typeof(keyCode) == "string") then
-                        VirtualInput.pressKey(get_keycode(tonumber(keyCode)))
-                    elseif (typeof(keyCode) == "number") then
-                        VirtualInput.pressKey(get_keycode(keyCode))
-                    else
-                        VirtualInput.pressKey(keyCode)
-                    end
-                end)
-
-                getgenv().keyrelease = newcclosure(function(keyCode)
-                    if (typeof(keyCode) == "string") then
-                        VirtualInput.releaseKey(get_keycode(tonumber(keyCode)))
-                    elseif (typeof(keyCode) == "number") then
-                        VirtualInput.releaseKey(get_keycode(keyCode))
-                    else
-                        VirtualInput.releaseKey(keyCode)
-                    end
-                end)
-
-                getgenv().mouse1click = newcclosure(function()
-                    VirtualInput.click(Vector2.new(game.Players.LocalPlayer:GetMouse().X, game.Players.LocalPlayer:GetMouse().Y))
-                end)
-
-                getgenv().mouse1press = newcclosure(function()
-                    VirtualInput.sendMouseButtonEvent(game.Players.LocalPlayer:GetMouse().X, game.Players.LocalPlayer:GetMouse().Y, 0, true)
-                end)
-
-                getgenv().mouse1release = newcclosure(function()
-                    VirtualInput.sendMouseButtonEvent(game.Players.LocalPlayer:GetMouse().X, game.Players.LocalPlayer:GetMouse().Y, 0, false)
-                end)
-
-                getgenv().mouse2press = newcclosure(function()
-                    VirtualInput.sendMouseButtonEvent(game.Players.LocalPlayer:GetMouse().X, game.Players.LocalPlayer:GetMouse().Y, 1, true)
-                end)
-
-                getgenv().mouse2release = newcclosure(function()
-                    VirtualInput.sendMouseButtonEvent(game.Players.LocalPlayer:GetMouse().X, game.Players.LocalPlayer:GetMouse().Y, 1, false)
-                end)
-
-                getgenv().mouse2click = newcclosure(function()
-                    VirtualInput.rightClick(Vector2.new(game.Players.LocalPlayer:GetMouse().X, game.Players.LocalPlayer:GetMouse().Y))
-                end)
-
-                getgenv().mousescroll = newcclosure(function(scroll)
-                    VirtualInput.mouseWheel(scroll, 1)
-                end)
-
-                getgenv().mousemoverel = newcclosure(function(x, y)
-                    VirtualInput.mouseMove(Vector2.new(x, y))
-                end)
-
-                getgenv().mousemoveabs = newcclosure(function(x, y)
-                    VirtualInput.mouseMove(Vector2.new(x, y))
-                end)
-
-                function left_click(x)
-                    if type(x) ~= "number" then
-                        error("Bad argument (#1) to Input.LeftClick, expected number");
-                    end
-
-                    if(x == 1) then
-                        mouse1release()
-                    elseif(x == 2) then
-                        mouse1press()
-                    elseif(x == 3) then
-                        mouse1click()
-                    end
-                end
-
-                function right_click(x)
-                    if type(x) ~= "number" then
-                        error("Bad argument (#1) to Input.RightClick, expected number");
-                    end
-
-                    if(x == 1) then
-                        mouse2release()
-                    elseif(x == 2) then
-                        mouse2press()
-                    elseif(x == 3) then
-                        mouse2click()
-                    end
-                end
-
-            function key_press(x)
-                if type(x) ~= "number" then
-                    error("Bad argument (#1) to Input.KeyPress, expected number");
-                end
-
-                keypress(x)
-                keyrelease(x);
-            end
-
-            getgenv().Input = {
-                LeftClick = left_click;
-                RightClick = right_click;
-                KeyPress = key_press;
-                KeyDown = keypress;
-                KeyUp = keyrelease;
-            }
-
-            setreadonly(Input, true)
-
-            getgenv().require = function(script)
-            local old_identity = setidentity(2)
-            local success, err = pcall(old_require, script)
-            setidentity(old_identity)
-            assert(success, err)
-        
-            return err
-            end
-        end)
-
-        if res == false then
-            warn("err", error);
-        end
-
-
-        pcall(function()
-
-        if Drawing then
-            return;
-        end
-
-        Parent=Instance.new("ScreenGui")Parent.Parent=gethui();Parent.Name="flView"Parent.IgnoreGuiInset=true;local a=math.floor;local b={Visible=true,Transparency=true,Color=true,Thickness=true}local c={PointA=true,PointB=true,PointC=true,PointD=true,A=1,B=2,C=3,D=4}local function e()local f={newDrawing("Line"),newDrawing("Line"),newDrawing("Line"),newDrawing("Line")}local g;g=setmetatable({Remove=function(self)setmetatable(g,{})self.Remove=nil;for h=1,4 do f[h]:Remove()end end},{__newindex=function(self,i,j)if b[i]then for h=1,4 do f[h][i]=j end;return end;local k=c[i]if k then k=c[tostring(i):sub(-1)]f[k].From=j;f[k+1-a(k/4)*4].To=j;return end end})return g end;local function l(m,n,o)local p=2;if not n then n=UDim2.new(0,0,0,0)else n=UDim2.new(0,n.X,0,n.Y)end;if not m then m=UDim2.new(0,0,0,0)else m=UDim2.new(0,m.X,0,m.Y)end;local q,r=n.X.Offset-m.X.Offset,n.Y.Offset-m.Y.Offset;local h=(q*q+r*r)^.5;local s=math.atan2(r,q)o.Size=UDim2.new(0,h,0,p)local t,u=0.5*(m.X.Offset+n.X.Offset),0.5*(m.Y.Offset+n.Y.Offset)o.Position=UDim2.new(0,t-0.5*h,0,u-0.5*p)o.Rotation=math.deg(s)o.BorderSizePixel=0;return o end;getgenv().Drawing={}Parent=Instance.new("ScreenGui")Parent.Parent=gethui();Parent.Name="flView"Parent.IgnoreGuiInset=true;local function l(m,n,o)local p=2;if not n then n=UDim2.new(0,0,0,0)else n=UDim2.new(0,n.X,0,n.Y)end;if not m then m=UDim2.new(0,0,0,0)else m=UDim2.new(0,m.X,0,m.Y)end;local q,r=n.X.Offset-m.X.Offset,n.Y.Offset-m.Y.Offset;local h=(q*q+r*r)^.5;local s=math.atan2(r,q)o.Size=UDim2.new(0,h,0,p)local t,u=0.5*(m.X.Offset+n.X.Offset),0.5*(m.Y.Offset+n.Y.Offset)o.Position=UDim2.new(0,t-0.5*h,0,u-0.5*p)o.Rotation=math.deg(s)o.BorderSizePixel=0;return o end;Drawing.Fonts={}Drawing.Fonts.UI=0;Drawing.Fonts.System=1;Drawing.Fonts.Plex=2;Drawing.Fonts.Monospace=3;Drawing.new=newcclosure(function(v)if v=="Triangle"then local w={}return setmetatable({},{__index=function(self,x)if x=="Remove"or x=="Destroy"then return function()end end;return w[x]end,__newindex=function(self,x,y)w[x]=y end})end;if v=="Line"then local w={}local z=Instance.new("Frame",Parent)z.ZIndex=3000;return setmetatable({},{__index=function(self,x)if x=="Remove"or x=="Destroy"then z:Destroy()return function()end end;return w[x]end,__newindex=function(self,x,y)w[x]=y;if x=="Visible"then z.Visible=y end;if x=="Color"then z.BackgroundColor3=y end;if x=="Transparency"then z.BackgroundTransparency=math.clamp(1-y,0,1)end;if x=="From"then d=l(w.From,w.To,z)return nil end;if x=="To"then d=l(w.From,w.To,z)return nil end end})end;if v=="Circle"then local A={}local B=Instance.new("Frame",Parent)B.BorderSizePixel=0;B.AnchorPoint=Vector2.new(0.5,0.5)Instance.new("UICorner",B).CornerRadius=UDim.new(1,0)return setmetatable({},{__index=function(self,x)if x=="Remove"or x=="Destroy"then return function()B:Destroy()end end;return A[x]end,__newindex=function(self,x,y)A[x]=y;if x=="Visible"then B.Visible=y end;if x=="Transparency"then B.BackgroundTransparency=1-y end;if x=="Color"then B.BackgroundColor3=y end;if x=="Position"then B.Position=UDim2.new(0,y.X,0,y.Y)end;if x=="Radius"then B.Size=UDim2.new(0,y*2,0,y*2)end end})end;if v=="Text"then local C={}local D=Instance.new("TextLabel",Parent)D.BorderSizePixel=0;D.AnchorPoint=Vector2.new(0.5,0.5)return setmetatable({},{__index=function(self,x)if x=="Remove"or x=="Destroy"then return function()D:Destroy()end end;return C[x]end,__newindex=function(self,x,y)C[x]=y;if x=="Visible"then D.Visible=y end;if x=="Color"then D.TextColor3=y end;if x=="Position"then D.Position=UDim2.new(0,y.X,0,y.Y)end;if x=="Transparency"then D.TextTransparency=math.clamp(1-y,0,1)end;if x=="Size"then D.TextSize=y-10 end;if x=="Text"then D.Text=y end end})end;if v=="Quad"then return e()end;if v=="Square"then local E={}local F=Instance.new("Frame",Parent)F.BorderSizePixel=0;return setmetatable({},{__index=function(self,x)if x=="Remove"or x=="Destroy"then return function()F:Destroy()end end;return E[x]end,__newindex=function(self,x,y)E[x]=y;if x=="Visible"then E.Visible=true;F.Visible=y end;if x=="Color"then F.BackgroundColor3=y end;if x=="Transparency"then F.BackgroundTransparency=math.clamp(1-y,0,1)end;if x=="Position"then F.Position=UDim2.new(0,y.X,0,y.Y)end;if x=="Size"then F.Size=UDim2.new(0,y.X,0,y.Y)end end})end end)
-        end)
-        end
-
-        local name = identifyexecutor();
-
-
         -- Built at Sun Mar 12 2023 19:14:47 GMT-0400 (Eastern Daylight Time) in Production Mode
         return (function() -- put everything in a seperate closure
-        -- Fluxus X Android Init Script
+        -- Fluxus Init Script
         -- Copyright (c) 2022 the_king.78. All Rights Reserved.
         -- Copyright (c) 2022 Jake Brock. All Rights Reserved.
 
         local null = nil -- null is better than nil, change my mind
+        local uiValues
+        local FLUX_ID
+        if type(gethwid) == "function" then
+            local ok, value = pcall(gethwid)
+            if ok then FLUX_ID = value end
+        end
         local modules = {} -- we will assign modules to here later
         local require = function(...) -- handle loading modules
         local requested, returned = { ... }, {}
@@ -2894,7 +2346,6 @@ else
         local authvf = AeVPjNWXqQ or function()
         return true
         end
-        getgenv().AeVPjNWXqQ = nil
 
         local rawGetScripts = getscripts_hideenv
         local scriptList = nil
@@ -2904,7 +2355,6 @@ else
                 scriptList = result
             end
         end
-        getgenv().getscripts_hideenv = nil
 
         local function readSavedScripts()
             local result = {}
@@ -2961,7 +2411,6 @@ else
         [assetImg('rbxassetid://11706698017')] = 'hist-icon';
         [assetImg('rbxassetid://11810985691')] = 'scriptbeans';
         [assetImg('rbxassetid://11440677815')] = 'welcome-banner-easteregg';
-        [assetImg('rbxassetid://11445329779')] = 'credits-banner-easteregg';
         [assetImg('rbxassetid://11706521913')] = 'history-banner-easteregg';
         [assetImg('rbxassetid://11441550965')] = 'scripts-banner-easteregg';
         [assetImg('rbxassetid://11441550965')] = 'scripts-banner-easteregg';
@@ -2994,15 +2443,6 @@ else
             return oldreq(...)
         end
         end
-        -- load lua patches
-        debug 'loadpatch'
-        require 'patches/LoadCfgLib'
-        require 'patches/PatchUnavailableDecompiler'
-        require 'patches/PatchReadClipboard'
-        require 'patches/PatchAuthReads'
-        require 'patches/PatchAuthListfiles'
-        require 'patches/PolyfillRConsole'
-        require 'patches/HookSetfpscap'
         -- quick init ui
         debug 'createui'
         local ui = require 'lib/ui'
@@ -3013,18 +2453,6 @@ else
         -- check for authentication
         debug 'tryauth'
         local IsSuccessfulAuth = auth.TryAuthenticate()
-        local DoCustomInit = function()
-        -- if init file, call init file instead of loading the actual ui | this happens post-auth so it should be fine from a security pov
-        debug 'custinit'
-        if (isfile(SAVE_DIR .. 'fVV282L8Z.dev') or isfile(SAVE_DIR .. 'fVV282L8Z.lua')) and not isDev then
-            getgenv().readclipboard_hideenv = require 'patches/PatchReadClipboard'
-            ui.UI.Enabled = false -- hide ui
-            loadstring(readfile(isfile(SAVE_DIR .. 'fVV282L8Z.dev') and (SAVE_DIR .. 'fVV282L8Z.dev') or isfile(SAVE_DIR .. 'fVV282L8Z.lua') and (SAVE_DIR .. 'fVV282L8Z.lua')))() -- load init
-            return true
-        else
-            return false
-        end
-        end
         -- define func for init main ui
         debug 'completeuidef'
         local CompleteUI
@@ -3032,28 +2460,12 @@ else
         debug 'completeui'
         -- dont allow double init
         CompleteUI = function() end
-        -- allow custom init shit
-        if runautoexec_hideenv then
-            runautoexec_hideenv()
-            getgenv().runautoexec_hideenv = nil
-        end
-
-        if DoCustomInit() then
-            return true
-        end
         ui.SetUnminimizeTarget 'MainUI'
         -- create tabs
         require 'lib/ui/CreateBaseUI'()
         require 'lib/ui/CreateScriptsUI'()
         require 'lib/ui/CreateScriptBloxUI'()
         require 'lib/ui/CreateSettingsUI'()
-        -- load debug lib
-        task.spawn(function()
-            getgenv().cds = require 'lib/debugginglib'
-            getgenv().debugging = {
-            ['connect'] = getgenv().cds,
-            }
-        end)
         -- transition
         ui.TransitionToUIFrame 'MainUI'
         end
@@ -3073,8 +2485,8 @@ else
             end
             -- the below line is curtosey of showerheadfd's code & it features 6 indexes
             
-            local discord = game:HttpGet("https://fluxteam.net/external-files/discord.php?android=true&id="..FLUX_ID)
-            ui.UIFrames.Key.Container.KeyContainer.Instructions.Text = _G.fluxus_ui_values["key_copied"]..discord
+            local discord = "NKgEmhMKYs"
+            ui.UIFrames.Key.Container.KeyContainer.Instructions.Text = uiValues["key_copied"]..discord
         end)
         debug 'rvkc'
         ui.RegisterValidateKeyClick(function(key)
@@ -3149,80 +2561,25 @@ else
 
         ----
 
-        modules['patches/HookSetfpscap.lua'] = {};
-        modules['patches/HookSetfpscap.lua'].load = function()
-        local setfpscap = getgenv().setfpscap
-        getgenv().setfpscap = function(cap)
-        if typeof(cap) ~= 'number' then
-            error '-1iq moment: did not pass number to setfpscap'
-        else
-            return setfpscap(cap)
-        end
-        end
-        return setfpscap
 
-        end;
-        modules['patches/HookSetfpscap.lua'].cache = null;
-        modules['patches/HookSetfpscap.lua'].isCached = false;
 
         ----
 
-        modules['patches/LoadCfgLib.lua'] = {};
-        modules['patches/LoadCfgLib.lua'].load = function()
-        -- loads cfg lib; it adds itself into genv
-        require 'lib/cfg'
 
-        end;
-        modules['patches/LoadCfgLib.lua'].cache = null;
-        modules['patches/LoadCfgLib.lua'].isCached = false;
 
         ----
 
-        modules['patches/PatchAuthListfiles.lua'] = {};
-        modules['patches/PatchAuthListfiles.lua'].load = function()
-        -- Patches listfile to prevent accidentally causing an error when matched with readfile()
-        -- Could be better optimized but idc
-        local rawListFiles
-        rawListFiles = hookfunction(listfiles, function(dir, ...)
-        local fileList = rawListFiles(dir, ...)
-        local returnedList = {}
-        for _, file in pairs(fileList) do
-            if not string.find(file, '.fluxus-auth-store') then
-            table.insert(returnedList, file)
-            end
-        end
-        return returnedList
-        end)
-        return rawListFiles
 
-        end;
-        modules['patches/PatchAuthListfiles.lua'].cache = null;
-        modules['patches/PatchAuthListfiles.lua'].isCached = false;
 
         ----
 
-        modules['patches/PatchAuthReads.lua'] = {};
-        modules['patches/PatchAuthReads.lua'].load = function()
-        -- Patches reads
-        -- Please DO NOT rely on this alone in production for premium as-is.
-        local rawReadFile
-        rawReadFile = hookfunction(readfile, function(f, ...)
-        if string.find(f, '.fluxus-auth-store') then
-            return ('Security Exception: The file "' .. f .. '" is a protected file and cannot be written to!')
-        end
-        return rawReadFile(f, ...)
-        end)
-        return rawReadFile
 
-        end;
-        modules['patches/PatchAuthReads.lua'].cache = null;
-        modules['patches/PatchAuthReads.lua'].isCached = false;
 
         ----
 
         modules['patches/PatchReadClipboard.lua'] = {};
         modules['patches/PatchReadClipboard.lua'].load = function()
-        local clipboard_reader = readclipboard_hideenv
+        local clipboard_reader = readclipboard_hideenv or getclipboard or readclipboard
         return function(src)
             if src == nil then
                 if type(clipboard_reader) ~= "function" then
@@ -3260,83 +2617,11 @@ else
 
         ----
 
-        modules['patches/PatchUnavailableDecompiler.lua'] = {};
-        modules['patches/PatchUnavailableDecompiler.lua'].load = function()
-        getgenv().decompile = getgenv().decompile or function()
-        return '-- no decompiler 4 u'
-        end
 
-        end;
-        modules['patches/PatchUnavailableDecompiler.lua'].cache = null;
-        modules['patches/PatchUnavailableDecompiler.lua'].isCached = false;
 
         ----
 
-        modules['patches/PolyfillRConsole.lua'] = {};
-        modules['patches/PolyfillRConsole.lua'].load = function()
-        local nop = function() end
-        local UI = require 'lib/ui'
-        local doesrconsoleexist = false
-        local rconsoletab, rconsoletext, rconsolesearch
 
-        local rconsoletextvalue = ''
-
-        local rconsolesearchevent = Instance.new 'BindableEvent'
-
-        local ensureconsoleexists = function()
-        if not doesrconsoleexist then
-            rconsoletab = UI:CreateTab(assetImg('rbxassetid://11493344192'))
-            rconsoletab:Focus()
-            rconsolesearch = rconsoletab:Create('Search', function(t)
-            rconsolesearch:SetVisible(false)
-            rconsolesearchevent:Fire(t)
-            end)
-            rconsolesearch:SetVisible(false)
-            rconsoletext = rconsoletab:Create('Text', '')
-            rconsoletext:SetRichTextEnabled(false)
-            doesrconsoleexist = true
-        end
-        end
-        local wrapexists = function(urfunc)
-        return function(...)
-            ensureconsoleexists()
-            return urfunc(...)
-        end
-        end
-
-        local rconsole = {}
-
-        rconsole.print = wrapexists(function(t)
-        rconsoletextvalue = rconsoletextvalue .. tostring(t)
-        rconsoletext:UpdateText(rconsoletextvalue)
-        end)
-        rconsole.clear = wrapexists(function()
-        rconsoletextvalue = ''
-        rconsole.print ''
-        end)
-
-        rconsole.input = wrapexists(function()
-        rconsolesearch:SetVisible(true)
-        return rconsolesearchevent.Event:Wait()
-        end)
-
-        rconsole.create = wrapexists(nop)
-
-        rconsole.settitle = wrapexists(nop)
-        rconsole.name = wrapexists(nop)
-        rconsole.destroy = nop
-
-        for k, v in pairs(rconsole) do
-        getgenv()['rconsole' .. k] = v
-        getgenv()['console' .. k] = v
-        getgenv()['rcons' .. k] = v
-        getgenv()['cons' .. k] = v
-        getgenv()['fluxconsole' .. k] = v
-        end
-
-        end;
-        modules['patches/PolyfillRConsole.lua'].cache = null;
-        modules['patches/PolyfillRConsole.lua'].isCached = false;
 
         ----
 
@@ -3786,9 +3071,6 @@ else
             return s
         end,
         }
-        getgenv().cfgapi = API
-        getgenv().Cfg = API
-        getgenv().cfg_api = API
         return API
 
         end;
@@ -3803,7 +3085,6 @@ else
 
         ScriptBlox.Search = require 'lib/scriptblox/search'
 
-        getgenv().ScriptBloxAPI = ScriptBlox
 
         return ScriptBlox
 
@@ -3882,187 +3163,15 @@ else
 
         ----
 
-        modules['lib/debugginglib/index.lua'] = {};
-        modules['lib/debugginglib/index.lua'].load = function()
-        local strlib = {
-        ['startsWith'] = function(str, substr)
-            return string.sub(str, 1, #substr) == substr
-        end,
-        ['endsWith'] = function(str, substr)
-            return string.sub(str, -#substr) == substr
-        end,
-        }
-        local json = require 'lib/json'
-        local b64 = require 'lib/base64'
-        local bb64 = {
-        ['encode'] = function(d)
-            return string.gsub(b64.encode(d), '/', '_')
-        end,
-        ['decode'] = function(d)
-            return b64.decode(string.gsub(d, '_', '/'))
-        end,
-        }
 
-        local existingConnections = {}
-        local connect = function(address)
-        if not strlib.endsWith(address, '/') then
-            address = address .. '/'
-        end
-        if existingConnections[address] then
-            return existingConnections[address]
-        end
-        local connection = {}
-        connection.request = function(r)
-            return game:HttpGetAsync(address .. r)
-        end
-        if connection.request 'isalive' ~= 'alive' then
-            error 'Instance is not alive. Possibly pointing to something other than the communication assistant?'
-        end
-        -- Comms Assistant
-        do
-            connection.assistant = {
-            ['console'] = {
-                ['clear'] = function()
-                return connection.request 'clear-console'
-                end,
-                ['log'] = function(_t, t)
-                return connection.request('send-console/' .. bb64.encode(typeof(t) == 'nil' and _t or t))
-                end,
-            },
-            }
-            connection.assistant.console.clear()
-            connection.assistant.console.log(
-            'Connection to Android Device Established at .DATE.!\nPlease point your SDK or Application to '
-                .. address
-                .. '\nPress CTRL+C to end the connection.'
-            )
-        end
-        -- Jobs (SDK -> Client)
-        do
-            -- Public API
-            local runners = {}
-            do
-            connection.on = function(jobName, callback)
-                if not jobName then
-                error 'Provide an event name'
-                end
-                if typeof(jobName) ~= 'string' then
-                error 'Ensure your event\'s name is a string'
-                end
-                runners[jobName] = callback
-            end
-            end
-            -- Long-Poll
-            do
-            local Poll = function()
-                local response = json.parse(connection.request 'android/long-poll')
-                local jobs = response.jobs
-                for _, o in pairs(jobs) do
-                if runners[o.type] then
-                    task.spawn(function()
-                    runners[o.type](o.data)
-                    end)
-                end
-                end
-            end
-            task.spawn(function()
-                while true do
-                local s, e = pcall(function()
-                    Poll()
-                end)
-                if not s then
-                    warn(e)
-                    task.wait(30)
-                end
-                task.wait()
-                end
-            end)
-            end
-        end
-        -- Client -> SDK
-        do
-            connection.bulkSend = function(jobs)
-            local stringed = json.stringify(jobs)
-            local b64ed = bb64.encode(stringed)
-            return connection.request('android/send-jobs/' .. b64ed)
-            end
-            connection.send = function(jobName, data)
-            if not jobName then
-                error 'Provide an event name'
-            end
-            if typeof(jobName) ~= 'string' then
-                error 'Ensure your event\'s name is a string'
-            end
-            return connection.bulkSend {
-                ['type'] = jobName,
-                ['data'] = data,
-            }
-            end
-        end
-        require(__dirname .. '/jobs')(connection)
-        existingConnections[address] = connection
-        return connection
-        end
-        return connect
-
-        end;
-        modules['lib/debugginglib/index.lua'].cache = null;
-        modules['lib/debugginglib/index.lua'].isCached = false;
 
         ----
 
-        modules['lib/debugginglib/jobs/index.lua'] = {};
-        modules['lib/debugginglib/jobs/index.lua'].load = function()
-        -- Built-In Jobs
-        return function(connection)
-        connection.on('loadstring', require(__dirname .. '/loadstring')(connection))
-        end
 
-        end;
-        modules['lib/debugginglib/jobs/index.lua'].cache = null;
-        modules['lib/debugginglib/jobs/index.lua'].isCached = false;
 
         ----
 
-        modules['lib/debugginglib/jobs/loadstring.lua'] = {};
-        modules['lib/debugginglib/jobs/loadstring.lua'].load = function()
-        return function(connection)
-        return function(data)
-            if typeof(data) ~= 'string' then
-            return connection.send('exception', {
-                ['for'] = 'loadstring',
-                ['script'] = data,
-                ['exception'] = 'parser exception: is not string',
-            })
-            end
-            getgenv().___temp_connection = connection
-            getgenv().___temp_connection_print = function(...)
-            return connection.send('connectionPrint', table.concat({ ... }, ' '))
-            end
-            data = 'local connection=getgenv().___temp_connection;getgenv().___temp_connection=nil;local connectionPrint=getgenv().___temp_connection_print;getgenv().___temp_connection_print=nil;'
-            .. data
-            local chunk, exc = loadstring(data, tostring(math.random(0, 100000000)))
-            if not chunk then
-            return connection.send('exception', {
-                ['for'] = 'loadstring',
-                ['script'] = data,
-                ['exception'] = 'compilation exception: ' .. tostring(exc),
-            })
-            end
-            local s, r = pcall(chunk, connection)
-            if not s then
-            return connection.send('exception', {
-                ['for'] = 'loadstring',
-                ['script'] = data,
-                ['exception'] = 'runtime exception: ' .. tostring(r),
-            })
-            end
-        end
-        end
 
-        end;
-        modules['lib/debugginglib/jobs/loadstring.lua'].cache = null;
-        modules['lib/debugginglib/jobs/loadstring.lua'].isCached = false;
 
         ----
 
@@ -4082,13 +3191,12 @@ else
         UIFH.add('tabimages', tab:Create('Image', a[assetImg('rbxassetid://11440677815')]))
         tab:Create(
             'Text',
-            _G.fluxus_ui_values["welcome_text"]
+            uiValues["welcome_text"]
         )
         tab:Create 'ExecBox'
-        UIFH.add('tabimages', tab:Create('Image', a[assetImg('rbxassetid://11445329779')]))
         tab:Create(
             'Text',
-            _G.fluxus_ui_values["credits"]
+            uiValues["credits"]
         )
         end
 
@@ -4346,9 +3454,6 @@ else
         local UIMain = require 'lib/ui'
         local UIFH = require 'lib/ui/_UIFeatureHandler'
         local executescript = require 'patches/PatchReadClipboard'
-        getgenv().getScriptList = function()
-        error 'public getScriptList API not available yet.'
-        end
         local assets = require('asset-obj')
         return function()
         local tab = UIMain:CreateTab(assets[assetImg('rbxassetid://11447575636')])
@@ -4370,14 +3475,14 @@ else
             tab:Create('Text', '<font size="13" color="#999999">Error: 0x00</font>')
             elseif type(scripts) ~= 'table' then
             tab:Create('Text', '<font size="26">Saved Scripts Unavailable</font>')
-            tab:Create('Text', 'The executor did not expose its saved-scripts API. Check that the Documents/FluxusX/Scripts folder is accessible.')
+            tab:Create('Text', 'The executor did not expose its saved-scripts API. Check that the workspace.saves/scripts folder is accessible.')
             tab:Create('Text', '<font size="13" color="#999999">Error: 0x01</font>')
             else
             local noScript = {
                 tab:Create('Text', '<font size="26">No Scripts</font>'),
                 tab:Create(
                 'Text',
-                'Add Scripts to the \'FluxusX -> Workspace -> workspace.scripts -> scripts\' Directory & they\'ll show here once you rejoin.'
+                'Add Scripts to the \'workspace.saves/scripts\' Directory & they\'ll show here once you rejoin.'
                 ),
                 tab:Create('Text', '<font size="13" color="#999999">Error: 0x02</font>'),
             }
@@ -4420,7 +3525,7 @@ else
             cfg:set('usesmallui', v)
         end
         local SetIsFPSUnlocked = function(v)
-            setfpscap(v and 512 or 60)
+            if type(setfpscap) == "function" then setfpscap(v and 512 or 60) end
             cfg:set('fpsunlocked', v)
         end
         local SetNoAutoexec = function(v)
@@ -4449,7 +3554,7 @@ else
         local MinimizePos, MinimizeAnchor = t.Position, t.AnchorPoint
         local SetUseCenteredMinimize = function(v)
             if v then
-            t.Position = UDim2.new(0.5, 0, 0, 0)
+            t.Position = UDim2.new(0.5, 0, 0, 60)
             t.AnchorPoint = Vector2.new(0.5, 0)
             else
             t.Position = MinimizePos
@@ -4461,15 +3566,15 @@ else
         SetIsFPSUnlocked(cfg:get 'fpsunlocked')
         SetUseCenteredMinimize(cfg:get 'centeredminimize')
         tab:Create('Text', '<b>UI</b>')
-        tab:Create('Checkbox', _G.fluxus_ui_values["small_ui"], cfg:get 'usesmallui').Changed:Connect(SetSmallUI)
-        tab:Create('Checkbox', _G.fluxus_ui_values["centeredminimize"], cfg:get 'centeredminimize').Changed:Connect(SetUseCenteredMinimize)
-        local showTab = tab:Create('Checkbox', _G.fluxus_ui_values["tabimages"], cfg:get 'tabimages')
+        tab:Create('Checkbox', uiValues["small_ui"], cfg:get 'usesmallui').Changed:Connect(SetSmallUI)
+        tab:Create('Checkbox', uiValues["centeredminimize"], cfg:get 'centeredminimize').Changed:Connect(SetUseCenteredMinimize)
+        local showTab = tab:Create('Checkbox', uiValues["tabimages"], cfg:get 'tabimages')
         --
         tab:Create('Text', '<b>Autoexecute</b>')
-        tab:Create('Checkbox', _G.fluxus_ui_values["noautoexec"], cfg:get 'noautoexec').Changed:Connect(SetNoAutoexec)
+        tab:Create('Checkbox', uiValues["noautoexec"], cfg:get 'noautoexec').Changed:Connect(SetNoAutoexec)
         UIFH.add(
             'autoexec',
-            tab:Create('Button', 'passive', 'Clear', _G.fluxus_ui_values["clearautoexec"], function()
+            tab:Create('Button', 'passive', 'Clear', uiValues["clearautoexec"], function()
             for _, o in pairs(listfiles(SAVE_DIR .. '.fluxus-scriptblox-autoexec')) do
                 delfile(o)
             end
@@ -4485,8 +3590,8 @@ else
         SetScrHst(cfg:get 'scripthistory')
         --
         tab:Create('Text', '<b>Animations</b>')
-        tab:Create('Checkbox', _G.fluxus_ui_values["fastanim"], cfg:get 'fastanim').Changed:Connect(SetFastAnim)
-        tab:Create('Checkbox', _G.fluxus_ui_values["noanim"], cfg:get 'noanim').Changed:Connect(SetNoAnim)
+        tab:Create('Checkbox', uiValues["fastanim"], cfg:get 'fastanim').Changed:Connect(SetFastAnim)
+        tab:Create('Checkbox', uiValues["noanim"], cfg:get 'noanim').Changed:Connect(SetNoAnim)
         --
         tab:Create('Text', '<b>Language</b>')
         local languageStatus = tab:Create(
@@ -4514,7 +3619,7 @@ else
         addLanguageButton('Deutsch', 'DE')
         --
         tab:Create('Text', '<b>Beta Features</b>')
-        tab:Create('Checkbox', _G.fluxus_ui_values["scripthistory"], cfg:get 'scripthistory').Changed:Connect(SetScrHst)
+        tab:Create('Checkbox', uiValues["scripthistory"], cfg:get 'scripthistory').Changed:Connect(SetScrHst)
         --
         -- tab:Create('Text', '<b>Developer</b> Features')
         -- local rdb
@@ -4555,26 +3660,27 @@ else
 
 
 
-        _G.fluxus_ui_values = 
+        uiValues =
         {
         -- Key Section
 
-        ["key_instructions"] = 'Welcome to Fluxus X Android!<br/>Please click \'Get Key\' to get a key.<br/>Once you\'ve completed the key system, enter your key below, then click \'Check Key\'',
+        ["key_instructions"] = 'Welcome to Fluxus!<br/>Please click \'Get Key\' to get a key.<br/>Once you\'ve completed the key system, enter your key below, then click \'Check Key\'',
         ["key_paste_key_here"] = 'Paste your key here',
         ["key_get_key"] = 'Get Key',
         ["key_check_key"] = 'Check Key',
-        ["key_copied"] = 'Welcome to Fluxus X Android!<br/>The key link was copied to your clipboard - Please open it in a browser.<br/>Need help? Join discord.gg/',
+        ["key_copied"] = 'Welcome to Fluxus!<br/>The key link was copied to your clipboard - Please open it in a browser.<br/>Need help? Join discord.gg/',
 
         -- Main UI
 
-        ["welcome_text"] = '<font size="24">Hello and Welcome to Fluxus X Android!</font><br/>Enter your script or use the games tab on the left',
+        ["welcome_text"] = '<font size="24">Hello and Welcome to Fluxus!</font><br/>Enter your script or use the games tab on the left',
         ["execute_from_textbox"] = 'Execute from Textbox',
         ["execute_from_clipboard"] = 'Execute from Clipboard',
-        ["credits"] = 'Fluxus X Android made by:<br/>- Jake Brock<br/>- the_king.78<br/>- shakhnozz<br/><br/><i>Scripts tab powered by Scriptblox.com</i><br/>Discover more products at <i>fluxus-x.surge.sh</i>';
 
         -- Cloud Scripts
 
         ["submit_query"] = 'Submit',
+        ["credits"] = '<i>Scripts tab powered by Scriptblox.com</i>';
+
         ["search_query_text"] = 'Search Query | Powered by scriptblox.com',
 
         -- Settings
@@ -4608,193 +3714,185 @@ else
 
         if code ~= "EN" then
             if code == "PR" or code == "BR" or code == "CV" or code == "AO" or code == "MZ" then
-            _G.fluxus_ui_values["key_instructions"] = 'Bem-vindo ao Fluxus X Android!<br/>Por favor, pressione \'Obter chave\' para obter uma chave.<br/>Depois de terminar o sistema de chave, pressione \'Verify Key\'';
-            _G.fluxus_ui_values["key_paste_key_here"] = 'Cole sua chave aqui';
-            _G.fluxus_ui_values["key_get_key"] = 'Obter chave';
-            _G.fluxus_ui_values["key_check_key"] = 'Verificar chave';
-            _G.fluxus_ui_values["key_copied"] = 'Bem-vindo ao Fluxus X Android!<br/>O link da chave foi copiado! Abra-o em um navegador como o Google.<br/>Preciso de ajuda? Junte-se ao nosso Discord discord.gg/';
+            uiValues["key_instructions"] = 'Bem-vindo ao Fluxus!<br/>Por favor, pressione \'Obter chave\' para obter uma chave.<br/>Depois de terminar o sistema de chave, pressione \'Verify Key\'';
+            uiValues["key_paste_key_here"] = 'Cole sua chave aqui';
+            uiValues["key_get_key"] = 'Obter chave';
+            uiValues["key_check_key"] = 'Verificar chave';
+            uiValues["key_copied"] = 'Bem-vindo ao Fluxus!<br/>O link da chave foi copiado! Abra-o em um navegador como o Google.<br/>Preciso de ajuda? Junte-se ao nosso Discord discord.gg/';
 
-            _G.fluxus_ui_values["welcome_text"] = '<font size="24">Olá e bem-vindo ao Fluxus X Android!</font><br/>Digite seu script ou use a aba de jogos à esquerda';
-            _G.fluxus_ui_values["execute_from_textbox"] = 'Executar script da caixa de texto';
-            _G.fluxus_ui_values["execute_from_clipboard"] = 'Executar script copiado';
-            _G.fluxus_ui_values["credits"] = 'Fluxus X Android foi criado por:<br/>- Jake Brock<br/>- shakhnozz<br/>- the_king.78<br/><br/><i>Seção de script alimentada por scriptblox.com</i><br/>Encontre mais produtos em <i>fluxus-x.surge.sh</i>';
-            
-            _G.fluxus_ui_values["submit_query"] = "Procurar";
-            _G.fluxus_ui_values["search_query_text"] = 'Pesquisar scripts | Fornecido por scriptblox.com';
+            uiValues["welcome_text"] = '<font size="24">Olá e bem-vindo ao Fluxus!</font><br/>Digite seu script ou use a aba de jogos à esquerda';
+            uiValues["execute_from_textbox"] = 'Executar script da caixa de texto';
+            uiValues["execute_from_clipboard"] = 'Executar script copiado';
 
-            _G.fluxus_ui_values["small_ui"] = 'Gui pequeno';
-            _G.fluxus_ui_values["centeredminimize"] = 'Centralizado Minimizar';
-            _G.fluxus_ui_values["tabimages"] = 'Mostrar Imagens da Aba';
-            _G.fluxus_ui_values["noautoexec"] = 'Ignorar execução automática';
-            _G.fluxus_ui_values["clearautoexec"] = 'Limpar execução automática';
-            _G.fluxus_ui_values["fastanim"] = 'Animações rápidas';
-            _G.fluxus_ui_values["noanim"] = 'Sem animações';
-            _G.fluxus_ui_values["scripthistory"] = 'História do script';
+            uiValues["submit_query"] = "Procurar";
+            uiValues["search_query_text"] = 'Pesquisar scripts | Fornecido por scriptblox.com';
+
+            uiValues["small_ui"] = 'Gui pequeno';
+            uiValues["centeredminimize"] = 'Centralizado Minimizar';
+            uiValues["tabimages"] = 'Mostrar Imagens da Aba';
+            uiValues["noautoexec"] = 'Ignorar execução automática';
+            uiValues["clearautoexec"] = 'Limpar execução automática';
+            uiValues["fastanim"] = 'Animações rápidas';
+            uiValues["noanim"] = 'Sem animações';
+            uiValues["scripthistory"] = 'História do script';
             elseif code == "RU" then
-            _G.fluxus_ui_values["key_instructions"] = 'Добро пожаловать в Fluxus X Android!<br/>Пожалуйста, нажмите \'Получить ключ\', чтобы получить ключ.<br/>После завершения системы ключей введите свой ключ ниже, затем нажмите \'Проверить ключ\'';
-            _G.fluxus_ui_values["key_paste_key_here"] = 'Вставьте сюда свой ключ';
-            _G.fluxus_ui_values["key_get_key"] = 'Получить ключ';
-            _G.fluxus_ui_values["key_check_key"] = 'Проверить ключ';
-            _G.fluxus_ui_values["key_copied"] = ' Добро пожаловать в Fluxus X Android!<br/>Ссылка на ключ была скопирована в буфер обмена. Пожалуйста, откройте ее в браузере.<br/>Нужна помощь? Присоединяйтесь к discord.gg/'; 
-            
-            _G.fluxus_ui_values["welcome_text"] = '<font size="24">Здравствуйте и добро пожаловать в Флюксус!</font><br/>Введите свой скрипт или используйте вкладку игр слева';
-            _G.fluxus_ui_values["execute_from_textbox"] = 'Выполнить скрипт';
-            _G.fluxus_ui_values["execute_from_clipboard"] = 'Выполнить скопированное'; 
-            _G.fluxus_ui_values["credits"] = 'Fluxus X Android, созданный:<br/>- Jake Brock<br/> - shakhnozz<br/>- the_king.78<br/><br/><i>Вкладка "Скрипты" от Scriptblox.com</i><br/>Подробнее о продуктах на <i>fluxus-x.surge.sh</i>'; 
-            
-            _G.fluxus_ui_values["submit_query"] = 'Поиск';
-            _G.fluxus_ui_values["search_query_text"] = 'Найдётся всё | Интегрировано scriptblox.com'; 
-            
-            _G.fluxus_ui_values["small_ui"] = 'Уменьшить интерфейс'; 
-            _G.fluxus_ui_values["centeredminimize"] = 'Сцентрить кнопку'; 
-            _G.fluxus_ui_values["tabimages"] = 'Показать изображения вкладок'; 
-            _G.fluxus_ui_values["noautoexec"] = 'Игнорировать Autoexec'; 
-            _G.fluxus_ui_values["clearautoexec"] = 'Очистить Autoexec'; 
-            _G.fluxus_ui_values["fastanim"] = 'Быстрая анимация'; 
-            _G.fluxus_ui_values["noanim"] = 'Без анимации'; 
-            _G.fluxus_ui_values["scripthistory"] = 'Недавние скрипты'; 
+            uiValues["key_instructions"] = 'Добро пожаловать в Fluxus!<br/>Пожалуйста, нажмите \'Получить ключ\', чтобы получить ключ.<br/>После завершения системы ключей введите свой ключ ниже, затем нажмите \'Проверить ключ\'';
+            uiValues["key_paste_key_here"] = 'Вставьте сюда свой ключ';
+            uiValues["key_get_key"] = 'Получить ключ';
+            uiValues["key_check_key"] = 'Проверить ключ';
+            uiValues["key_copied"] = ' Добро пожаловать в Fluxus!<br/>Ссылка на ключ была скопирована в буфер обмена. Пожалуйста, откройте ее в браузере.<br/>Нужна помощь? Присоединяйтесь к discord.gg/';
+
+            uiValues["welcome_text"] = '<font size="24">Здравствуйте и добро пожаловать в Флюксус!</font><br/>Введите свой скрипт или используйте вкладку игр слева';
+            uiValues["execute_from_textbox"] = 'Выполнить скрипт';
+            uiValues["execute_from_clipboard"] = 'Выполнить скопированное';
+
+            uiValues["submit_query"] = 'Поиск';
+            uiValues["search_query_text"] = 'Найдётся всё | Интегрировано scriptblox.com';
+
+            uiValues["small_ui"] = 'Уменьшить интерфейс';
+            uiValues["centeredminimize"] = 'Сцентрить кнопку';
+            uiValues["tabimages"] = 'Показать изображения вкладок';
+            uiValues["noautoexec"] = 'Игнорировать Autoexec';
+            uiValues["clearautoexec"] = 'Очистить Autoexec';
+            uiValues["fastanim"] = 'Быстрая анимация';
+            uiValues["noanim"] = 'Без анимации';
+            uiValues["scripthistory"] = 'Недавние скрипты';
             elseif code == "HR" then
-            _G.fluxus_ui_values["key_instructions"] = 'Dobrodošli u Fluxus X Android!<br/>Molim vas kliknite \'Dobij ključ\' da dobite ključ.<br/>Kada\ završite system za ključ, upišite ključ ispod, onda kliknite \'Provjeri Ključ\'';
-            _G.fluxus_ui_values["key_paste_key_here"] = 'Zaljepi svoj ključ ovdje';
-            _G.fluxus_ui_values["key_get_key"] = 'Dobi ključ';
-            _G.fluxus_ui_values["key_check_key"] = 'Provjeri ključ';
-            _G.fluxus_ui_values["key_copied"] = 'Dobrodošli u Fluxus X Android!<br/>Link za ključ je bio kopiran - Molim vas ga otvorite u pregledniku.<br/>Trebate pomoć? Join discord.gg/';
+            uiValues["key_instructions"] = 'Dobrodošli u Fluxus!<br/>Molim vas kliknite \'Dobij ključ\' da dobite ključ.<br/>Kada\ završite system za ključ, upišite ključ ispod, onda kliknite \'Provjeri Ključ\'';
+            uiValues["key_paste_key_here"] = 'Zaljepi svoj ključ ovdje';
+            uiValues["key_get_key"] = 'Dobi ključ';
+            uiValues["key_check_key"] = 'Provjeri ključ';
+            uiValues["key_copied"] = 'Dobrodošli u Fluxus!<br/>Link za ključ je bio kopiran - Molim vas ga otvorite u pregledniku.<br/>Trebate pomoć? Join discord.gg/';
                 
-            _G.fluxus_ui_values["welcome_text"] = '<font size="24">Bok i dobrodošli u Fluxus X Android!</font><br/>Upišite svoju skriptu ili koristite tab za igrice na lijevoj strani';
-            _G.fluxus_ui_values["execute_from_textbox"] = 'Execute from Textbox';
-            _G.fluxus_ui_values["execute_from_clipboard"] = 'Execute from Clipboard';
-            _G.fluxus_ui_values["credits"] = 'Fluxus X Android je napravljen od:<br/>- Jake Brock<br/>- shakhnozz<br/>- the_king.78<br/><br/><i>Tab za skripte omogučen od Scriptblox.com</i><br/>Istražite više proizvoda kod <i>fluxus-x.surge.sh</i>';
+            uiValues["welcome_text"] = '<font size="24">Bok i dobrodošli u Fluxus!</font><br/>Upišite svoju skriptu ili koristite tab za igrice na lijevoj strani';
+            uiValues["execute_from_textbox"] = 'Execute from Textbox';
+            uiValues["execute_from_clipboard"] = 'Execute from Clipboard';
                 
-            _G.fluxus_ui_values["submit_query"] = 'Pošalji';
-            _G.fluxus_ui_values["search_query_text"] = 'Pretraži | Omogučeno od scriptblox.com';
+            uiValues["submit_query"] = 'Pošalji';
+            uiValues["search_query_text"] = 'Pretraži | Omogučeno od scriptblox.com';
                 
-            _G.fluxus_ui_values["small_ui"] = 'Mali UI';
-            _G.fluxus_ui_values["centeredminimize"] = 'Koristi Centered Minimize';  
-            _G.fluxus_ui_values["tabimages"] = 'Pokaži slike na tabovima';
-            _G.fluxus_ui_values["noautoexec"] = 'Ignoriraj Autoexec';
-            _G.fluxus_ui_values["clearautoexec"] = 'Izbriši Autoexec';
-            _G.fluxus_ui_values["fastanim"] = 'Brze animacije';
-            _G.fluxus_ui_values["noanim"] = 'Makni animacije';
-            _G.fluxus_ui_values["scripthistory"] = 'Povijest skripta';
+            uiValues["small_ui"] = 'Mali UI';
+            uiValues["centeredminimize"] = 'Koristi Centered Minimize';
+            uiValues["tabimages"] = 'Pokaži slike na tabovima';
+            uiValues["noautoexec"] = 'Ignoriraj Autoexec';
+            uiValues["clearautoexec"] = 'Izbriši Autoexec';
+            uiValues["fastanim"] = 'Brze animacije';
+            uiValues["noanim"] = 'Makni animacije';
+            uiValues["scripthistory"] = 'Povijest skripta';
             elseif code == "NL" then
-            _G.fluxus_ui_values["key_instructions"] = 'Welkom bij Fluxus X Android!<br/>Klik op \'Sleutel ophalen\' om een sleutel te krijgen.<br/>Zodra u het sleutelsysteem heeft voltooid, voert u hieronder uw sleutel in en klikt u op  \'Controle sleutel\'';
-            _G.fluxus_ui_values["key_paste_key_here"] = 'Plak hier uw sleutel';
-            _G.fluxus_ui_values["key_get_key"] = 'Sleutel ophalen';
-            _G.fluxus_ui_values["key_check_key"] = 'Sleutel controleren';
-            _G.fluxus_ui_values["key_copied"] = 'Welkom bij Fluxus X Android!<br/>De sleutellink is naar uw klembord gekopieerd - open deze in een browser.<br/>Hulp nodig?  Word lid van discord.gg/';
-            
-            _G.fluxus_ui_values["welcome_text"] = '<font size="24">Hallo en welkom bij Fluxus X Android!</font><br/>Voer je script in of gebruik het tabblad Games aan de linkerkant';
-            _G.fluxus_ui_values["execute_from_textbox"] = 'Uitvoeren vanuit tekstvak';
-            _G.fluxus_ui_values["execute_from_clipboard"] = 'Uitvoeren vanaf klembord';
-            _G.fluxus_ui_values["credits"] = 'Fluxus X Android gemaakt door:<br/>- Jake Brock<br/>- shakhnozz<br/>- the_king.78<br/><br/><i>Tabblad Scripts mogelijk gemaakt door Scriptblox.com</  i><br/>Ontdek meer producten op <i>fluxus-x.surge.sh</i>';
-            
-            _G.fluxus_ui_values["submit_query"] = 'Verzenden';
-            _G.fluxus_ui_values["search_query_text"] = 'Zoekopdracht |  Mogelijk gemaakt door scriptblox.com';
+            uiValues["key_instructions"] = 'Welkom bij Fluxus!<br/>Klik op \'Sleutel ophalen\' om een sleutel te krijgen.<br/>Zodra u het sleutelsysteem heeft voltooid, voert u hieronder uw sleutel in en klikt u op  \'Controle sleutel\'';
+            uiValues["key_paste_key_here"] = 'Plak hier uw sleutel';
+            uiValues["key_get_key"] = 'Sleutel ophalen';
+            uiValues["key_check_key"] = 'Sleutel controleren';
+            uiValues["key_copied"] = 'Welkom bij Fluxus!<br/>De sleutellink is naar uw klembord gekopieerd - open deze in een browser.<br/>Hulp nodig?  Word lid van discord.gg/';
+
+            uiValues["welcome_text"] = '<font size="24">Hallo en welkom bij Fluxus!</font><br/>Voer je script in of gebruik het tabblad Games aan de linkerkant';
+            uiValues["execute_from_textbox"] = 'Uitvoeren vanuit tekstvak';
+            uiValues["execute_from_clipboard"] = 'Uitvoeren vanaf klembord';
+
+            uiValues["submit_query"] = 'Verzenden';
+            uiValues["search_query_text"] = 'Zoekopdracht |  Mogelijk gemaakt door scriptblox.com';
                 
-            _G.fluxus_ui_values["small_ui"] = 'Kleine gebruikersinterface';
-            _G.fluxus_ui_values["centeredminimize"] = 'Gebruik gecentreerd minimaliseren';
-            _G.fluxus_ui_values["tabimages"] = 'Tabbladafbeeldingen tonen';
-            _G.fluxus_ui_values["noautoexec"] = 'Negeer Autoexec';
-            _G.fluxus_ui_values["clearautoexec"] = 'Autoexec wissen';
-            _G.fluxus_ui_values["fastanim"] = 'Snelle animaties';
-            _G.fluxus_ui_values["noanim"] = 'Geen animaties';
-            _G.fluxus_ui_values["scripthistory"] = 'Scriptgeschiedenis';
+            uiValues["small_ui"] = 'Kleine gebruikersinterface';
+            uiValues["centeredminimize"] = 'Gebruik gecentreerd minimaliseren';
+            uiValues["tabimages"] = 'Tabbladafbeeldingen tonen';
+            uiValues["noautoexec"] = 'Negeer Autoexec';
+            uiValues["clearautoexec"] = 'Autoexec wissen';
+            uiValues["fastanim"] = 'Snelle animaties';
+            uiValues["noanim"] = 'Geen animaties';
+            uiValues["scripthistory"] = 'Scriptgeschiedenis';
             elseif code == "VN" then
-            _G.fluxus_ui_values["key_instructions"] = 'Chào mừng đến Fluxus X trên Android!<br/>Xin hãy nhấn\'Lấy Key\' Để lấy key.<br/>Khi bạn\ đã làm xong thì nhập key của bạn ở dưới, rồi nhấn \'Kiểm tra key \'';
-            _G.fluxus_ui_values["key_paste_key_here"] = 'Dán key của bạn ở đây';
-            _G.fluxus_ui_values["key_get_key"] = 'Lấy Key';
-            _G.fluxus_ui_values["key_check_key"] = 'Kiểm tra Key';
-            _G.fluxus_ui_values["key_copied"] = 'Chào mừng đến Fluxus X trên Android!<br/>Link key đã được sao chép - Vui lòng dán trên trình duyệt của bạn.<br/>Cần giúp đỡ?? Vào server discord.gg/';
+            uiValues["key_instructions"] = 'Chào mừng đến Fluxus trên Android!<br/>Xin hãy nhấn\'Lấy Key\' Để lấy key.<br/>Khi bạn\ đã làm xong thì nhập key của bạn ở dưới, rồi nhấn \'Kiểm tra key \'';
+            uiValues["key_paste_key_here"] = 'Dán key của bạn ở đây';
+            uiValues["key_get_key"] = 'Lấy Key';
+            uiValues["key_check_key"] = 'Kiểm tra Key';
+            uiValues["key_copied"] = 'Chào mừng đến Fluxus trên Android!<br/>Link key đã được sao chép - Vui lòng dán trên trình duyệt của bạn.<br/>Cần giúp đỡ?? Vào server discord.gg/';
                 
-            _G.fluxus_ui_values["welcome_text"] = '<font size="24">Xin chào và chào mừng đến Fluxus X trên Android</font><br/>Nhập mã của bạn hay là xử dụng game tab ở phía bên trái';
-            _G.fluxus_ui_values["execute_from_textbox"] = 'Execute từ Textbox';
-            _G.fluxus_ui_values["execute_from_clipboard"] = 'Execute từ Clipboard';
-            _G.fluxus_ui_values["credits"] = 'Fluxus X Android được làm bở:<br/>- Jake Brock<br/>- shakhnozz<br/>- the_king.78<br/><br/><i>Scripts tab được hỗ trợ từ Scriptblox.com</i><br/>Tìm hiểu thêm nhiều sản phẩm ở <i>fluxus-x.surge.sh</i>';
+            uiValues["welcome_text"] = '<font size="24">Xin chào và chào mừng đến Fluxus trên Android</font><br/>Nhập mã của bạn hay là xử dụng game tab ở phía bên trái';
+            uiValues["execute_from_textbox"] = 'Execute từ Textbox';
+            uiValues["execute_from_clipboard"] = 'Execute từ Clipboard';
                 
-            _G.fluxus_ui_values["submit_query"] = 'Gửi';
-            _G.fluxus_ui_values["search_query_text"] = 'Tìm kiếm| từ scriptblox.com';
+            uiValues["submit_query"] = 'Gửi';
+            uiValues["search_query_text"] = 'Tìm kiếm| từ scriptblox.com';
                 
-            _G.fluxus_ui_values["small_ui"] = 'UI nhỏ';
-            _G.fluxus_ui_values["centeredminimize"] = 'Sử dụng Thu nhỏ Căn giữa';  
-            _G.fluxus_ui_values["tabimages"] = 'Hiển thị hình ảnh thẻ';
-            _G.fluxus_ui_values["noautoexec"] = 'Bỏ qua autoexecute';
-            _G.fluxus_ui_values["clearautoexec"] = 'Xoá autoexecute';
-            _G.fluxus_ui_values["fastanim"] = 'Ảnh động nhanh';
-            _G.fluxus_ui_values["noanim"] = 'Không ảnh động';
-            _G.fluxus_ui_values["scripthistory"] = 'Lịch sử script';
+            uiValues["small_ui"] = 'UI nhỏ';
+            uiValues["centeredminimize"] = 'Sử dụng Thu nhỏ Căn giữa';
+            uiValues["tabimages"] = 'Hiển thị hình ảnh thẻ';
+            uiValues["noautoexec"] = 'Bỏ qua autoexecute';
+            uiValues["clearautoexec"] = 'Xoá autoexecute';
+            uiValues["fastanim"] = 'Ảnh động nhanh';
+            uiValues["noanim"] = 'Không ảnh động';
+            uiValues["scripthistory"] = 'Lịch sử script';
             elseif code == "TR" then
-            _G.fluxus_ui_values["key_instructions"] = 'Fluxus X Android\'e hoşgeldiniz!<br/>Anahtar almak için \'Anahtar Al\' butonuna tıklayın.<br/>anahtar sistemini tamamladıktan sonra, anahtarınızı aşağıya girin, daha sonra \'Anahtarı Kontrol Et\' butonuna tıklayın.';
-            _G.fluxus_ui_values["key_paste_key_here"] = 'Anahtarınızı buraya yapıştırın';
-            _G.fluxus_ui_values["key_get_key"] = 'Anahtar Al';
-            _G.fluxus_ui_values["key_check_key"] = 'Anahtarı Kontrol Et';
-            _G.fluxus_ui_values["key_copied"] = 'Fluxus X Android\'e hoşgeldiniz!<br/>Anahtar linki panonuza kopyalandı. Lütfen bir tarayıcıda açın.<br/>Yardıma mı ihtiyacınız var? discord.gg/';
+            uiValues["key_instructions"] = 'Fluxus\'e hoşgeldiniz!<br/>Anahtar almak için \'Anahtar Al\' butonuna tıklayın.<br/>anahtar sistemini tamamladıktan sonra, anahtarınızı aşağıya girin, daha sonra \'Anahtarı Kontrol Et\' butonuna tıklayın.';
+            uiValues["key_paste_key_here"] = 'Anahtarınızı buraya yapıştırın';
+            uiValues["key_get_key"] = 'Anahtar Al';
+            uiValues["key_check_key"] = 'Anahtarı Kontrol Et';
+            uiValues["key_copied"] = 'Fluxus\'e hoşgeldiniz!<br/>Anahtar linki panonuza kopyalandı. Lütfen bir tarayıcıda açın.<br/>Yardıma mı ihtiyacınız var? discord.gg/';
 
-            _G.fluxus_ui_values["welcome_text"] = '<font size="24">Merhaba, Fluxus X Android\'e hoşgeldiniz</font><br/>Komut dosyanızı girin veya soldaki oyunlar sekmesini kullanın';
-            _G.fluxus_ui_values["execute_from_textbox"] = 'Metin Kutusundan Execute et';
-            _G.fluxus_ui_values["execute_from_clipboard"] = 'Panodan Execute et';
-            _G.fluxus_ui_values["credits"] = 'Fluxus X android:<br/>- Jake Brock<br/>- shakhnozz<br/>- the_king.78<br/><br/><i> tarafından yapıldı. Scriptler sekmesi Scriptblox.com tarafından sağlandı.</i><br/>Daha fazla ürün için <i>fluxus-x.surge.sh</i>';
+            uiValues["welcome_text"] = '<font size="24">Merhaba, Fluxus\'e hoşgeldiniz</font><br/>Komut dosyanızı girin veya soldaki oyunlar sekmesini kullanın';
+            uiValues["execute_from_textbox"] = 'Metin Kutusundan Execute et';
+            uiValues["execute_from_clipboard"] = 'Panodan Execute et';
 
-            _G.fluxus_ui_values["submit_query"] = 'Gönder';
-            _G.fluxus_ui_values["search_query_text"] = 'Arama Butonu | scriptblox.com tarafından sağlandı';
-            
-            _G.fluxus_ui_values["small_ui"] = 'Küçük UI';
-            _G.fluxus_ui_values["centeredminimize"] = 'Ortalanmış Küçültmeyi Kullan';  
-            _G.fluxus_ui_values["tabimages"] = 'Sekme Resimlerini Göster';
-            _G.fluxus_ui_values["noautoexec"] = 'Autoexeci görmezden gel';
-            _G.fluxus_ui_values["clearautoexec"] = 'Autoexeci temizle';
-            _G.fluxus_ui_values["fastanim"] = 'Hızlı Animasyonlar';
-            _G.fluxus_ui_values["noanim"] = 'Animasyon Yok';
-            _G.fluxus_ui_values["scripthistory"] = 'Script Geçmişi';
+            uiValues["submit_query"] = 'Gönder';
+            uiValues["search_query_text"] = 'Arama Butonu | scriptblox.com tarafından sağlandı';
+
+            uiValues["small_ui"] = 'Küçük UI';
+            uiValues["centeredminimize"] = 'Ortalanmış Küçültmeyi Kullan';
+            uiValues["tabimages"] = 'Sekme Resimlerini Göster';
+            uiValues["noautoexec"] = 'Autoexeci görmezden gel';
+            uiValues["clearautoexec"] = 'Autoexeci temizle';
+            uiValues["fastanim"] = 'Hızlı Animasyonlar';
+            uiValues["noanim"] = 'Animasyon Yok';
+            uiValues["scripthistory"] = 'Script Geçmişi';
             elseif code == "RO" then
-            _G.fluxus_ui_values["key_instructions"] = 'Bun venit la Fluxus X Android!<br/>Te rog apasa \'Obtine cheie\' pentru a obtine o cheie.<br/>O data ce ati finalizat sistemul de cheie, introduceti cheia mai jos, si apasati \'Verificare cheie\'';
-            _G.fluxus_ui_values["key_paste_key_here"] = 'Lipiti-va cheia aici!';
-            _G.fluxus_ui_values["key_get_key"] = 'Obtine cheie';
-            _G.fluxus_ui_values["key_check_key"] = 'Verifica cheie';
-            _G.fluxus_ui_values["key_copied"] = 'Bun venit la Fluxus X Android!<br/>Linkul cheii a fost copiat in clipboard - Va rugam sa il deschideti intr-un browser.<br/>Nevoie de ajutor? Intrati in discord.gg/';
+            uiValues["key_instructions"] = 'Bun venit la Fluxus!<br/>Te rog apasa \'Obtine cheie\' pentru a obtine o cheie.<br/>O data ce ati finalizat sistemul de cheie, introduceti cheia mai jos, si apasati \'Verificare cheie\'';
+            uiValues["key_paste_key_here"] = 'Lipiti-va cheia aici!';
+            uiValues["key_get_key"] = 'Obtine cheie';
+            uiValues["key_check_key"] = 'Verifica cheie';
+            uiValues["key_copied"] = 'Bun venit la Fluxus!<br/>Linkul cheii a fost copiat in clipboard - Va rugam sa il deschideti intr-un browser.<br/>Nevoie de ajutor? Intrati in discord.gg/';
 
-            _G.fluxus_ui_values["welcome_text"] = '<font size="24">Salut si bun venit la Fluxus X Android!</font><br/>Introduceti scriptul sau folositi fila de jocuri din stanga';
-            _G.fluxus_ui_values["execute_from_textbox"] = 'Executati din Textbox';
-            _G.fluxus_ui_values["execute_from_clipboard"] = 'Executati din Clipboard';
-            _G.fluxus_ui_values["credits"] = 'Fluxus X Android facut de:<br/>- Jake Brock<br/>- shakhnozz<br/>- the_king.78<br/><br/><i>Fila scripturi oferita de Scriptblox.com</i><br/>Descoperiti mai multe produse la <i>fluxus-x.surge.sh</i>';
+            uiValues["welcome_text"] = '<font size="24">Salut si bun venit la Fluxus!</font><br/>Introduceti scriptul sau folositi fila de jocuri din stanga';
+            uiValues["execute_from_textbox"] = 'Executati din Textbox';
+            uiValues["execute_from_clipboard"] = 'Executati din Clipboard';
 
-            _G.fluxus_ui_values["submit_query"] = 'Trimite';
-            _G.fluxus_ui_values["search_query_text"] = 'Interogare de cautare | Produs de scriptblox.com';
-            
-            _G.fluxus_ui_values["small_ui"] = 'UI Mic';
-            _G.fluxus_ui_values["centeredminimize"] = 'Utilizati Minimizarea centrata';  
-            _G.fluxus_ui_values["tabimages"] = 'Afisati imaginile filelor';
-            _G.fluxus_ui_values["noautoexec"] = 'Ignora Autoexec';
-            _G.fluxus_ui_values["clearautoexec"] = 'Sterge Autoexec';
-            _G.fluxus_ui_values["fastanim"] = 'Animatii rapide';
-            _G.fluxus_ui_values["noanim"] = 'Fara animatii';
-            _G.fluxus_ui_values["scripthistory"] = 'Istoricul scripturilor';
+            uiValues["submit_query"] = 'Trimite';
+            uiValues["search_query_text"] = 'Interogare de cautare | Produs de scriptblox.com';
+
+            uiValues["small_ui"] = 'UI Mic';
+            uiValues["centeredminimize"] = 'Utilizati Minimizarea centrata';
+            uiValues["tabimages"] = 'Afisati imaginile filelor';
+            uiValues["noautoexec"] = 'Ignora Autoexec';
+            uiValues["clearautoexec"] = 'Sterge Autoexec';
+            uiValues["fastanim"] = 'Animatii rapide';
+            uiValues["noanim"] = 'Fara animatii';
+            uiValues["scripthistory"] = 'Istoricul scripturilor';
             elseif code == "DE" then
-            _G.fluxus_ui_values["key_instructions"] = 'Willkommen bei Fluxus X Andriod!<br/>Bitte klick auf \'Schlüssel bekommen\' um den Schlüssel zu bekommen.<br/>Wenn du den Schlüssel hast, kopiere dein Schlüssel in das Kästchen, dann klick auf \'Schlüssel überprüfen\'';
-            _G.fluxus_ui_values["key_paste_key_here"] = 'Schlüssel hier reinkopieren';
-            _G.fluxus_ui_values["key_get_key"] = 'Schlüssel bekommen';
-            _G.fluxus_ui_values["key_check_key"] = 'Schlüssel überprüfen';
-            _G.fluxus_ui_values["key_copied"] = 'Willkommen bei Fluxus X Andriod!<br/>Der Link wurde in deine Zwischenablage kopiert - Bitte öffne den link im Browser.<br/>Brauchst du hilfe? Werde jetzt Mitglied discord.gg/';
+            uiValues["key_instructions"] = 'Willkommen bei Fluxus!<br/>Bitte klick auf \'Schlüssel bekommen\' um den Schlüssel zu bekommen.<br/>Wenn du den Schlüssel hast, kopiere dein Schlüssel in das Kästchen, dann klick auf \'Schlüssel überprüfen\'';
+            uiValues["key_paste_key_here"] = 'Schlüssel hier reinkopieren';
+            uiValues["key_get_key"] = 'Schlüssel bekommen';
+            uiValues["key_check_key"] = 'Schlüssel überprüfen';
+            uiValues["key_copied"] = 'Willkommen bei Fluxus!<br/>Der Link wurde in deine Zwischenablage kopiert - Bitte öffne den link im Browser.<br/>Brauchst du hilfe? Werde jetzt Mitglied discord.gg/';
                 
-            _G.fluxus_ui_values["welcome_text"] = '<font size="24">Hallo und Willkommen bei Fluxus X Adroid!</font><br/>Gebe dein Skript ein oder verwenden die Registerkarte auf der linken Seite';
-            _G.fluxus_ui_values["execute_from_textbox"] = 'Ausführen aus der Textbox';
-            _G.fluxus_ui_values["execute_from_clipboard"] = 'Ausführen von der Textbox';
-            _G.fluxus_ui_values["credits"] = 'Fluxus X Andriod erstellt von:<br/>- Jake Brock<br/>- shakhnozz<br/>- the_king.78<br/><br/><i>Scripts Registerkarte powered by Scriptblox.com</i><br/>Entdecke mehr Produkte bei <i>fluxus-x.surge.sh</i>';
+            uiValues["welcome_text"] = '<font size="24">Hallo und Willkommen bei Fluxus!</font><br/>Gebe dein Skript ein oder verwenden die Registerkarte auf der linken Seite';
+            uiValues["execute_from_textbox"] = 'Ausführen aus der Textbox';
+            uiValues["execute_from_clipboard"] = 'Ausführen von der Textbox';
                 
-            _G.fluxus_ui_values["submit_query"] = 'Einreichen';
-            _G.fluxus_ui_values["search_query_text"] = 'Suchabfrage | Powered by scriptblox.com';
+            uiValues["submit_query"] = 'Einreichen';
+            uiValues["search_query_text"] = 'Suchabfrage | Powered by scriptblox.com';
                 
-            _G.fluxus_ui_values["small_ui"] = 'Kleine UI';
-            _G.fluxus_ui_values["centeredminimize"] = 'Zentriertes Minimieren verwenden';  
-            _G.fluxus_ui_values["tabimages"] = 'Zeige Registerkarten Bilder';
-            _G.fluxus_ui_values["noautoexec"] = 'Ignoriere Autoexec';
-            _G.fluxus_ui_values["clearautoexec"] = 'Lösche Autoexec';
-            _G.fluxus_ui_values["fastanim"] = 'Schnelle Animationen';
-            _G.fluxus_ui_values["noanim"] = 'Keine Animationen';
-            _G.fluxus_ui_values["scripthistory"] = 'Script Geschichte';
+            uiValues["small_ui"] = 'Kleine UI';
+            uiValues["centeredminimize"] = 'Zentriertes Minimieren verwenden';
+            uiValues["tabimages"] = 'Zeige Registerkarten Bilder';
+            uiValues["noautoexec"] = 'Ignoriere Autoexec';
+            uiValues["clearautoexec"] = 'Lösche Autoexec';
+            uiValues["fastanim"] = 'Schnelle Animationen';
+            uiValues["noanim"] = 'Keine Animationen';
+            uiValues["scripthistory"] = 'Script Geschichte';
             end
         end
 
-        function hex2rgb(hex)
+        local function hex2rgb(hex)
             hex = hex:gsub("#","")
             local r = tonumber("0x"..hex:sub(1,2))
             local g = tonumber("0x"..hex:sub(3,4))
@@ -5126,7 +4224,7 @@ else
         TextLabel.Position = UDim2.new(0.5, 0, 0.5, 0)
         TextLabel.Size = UDim2.new(1, 0, 0.699999988, 0)
         TextLabel.Font = Enum.Font.SourceSans
-        TextLabel.Text = _G.fluxus_ui_values["key_check_key"]
+        TextLabel.Text = uiValues["key_check_key"]
         TextLabel.TextColor3 = Global_Text_Color
         TextLabel.TextScaled = true
         TextLabel.TextSize = 14.000
@@ -5154,7 +4252,7 @@ else
         TextLabel_2.Position = UDim2.new(0.5, 0, 0.5, 0)
         TextLabel_2.Size = UDim2.new(1, 0, 0.699999988, 0)
         TextLabel_2.Font = Enum.Font.SourceSans
-        TextLabel_2.Text = _G.fluxus_ui_values["key_get_key"]
+        TextLabel_2.Text = uiValues["key_get_key"]
         TextLabel_2.TextColor3 = Global_Text_Color
         TextLabel_2.TextScaled = true
         TextLabel_2.TextSize = 14.000
@@ -5183,7 +4281,7 @@ else
         Instructions.Position = UDim2.new(0.0214072056, 0, 0.0587453023, 0)
         Instructions.Size = UDim2.new(0.952989757, 0, 0.555652499, 0)
         Instructions.Font = Enum.Font.SourceSans
-        Instructions.Text =_G.fluxus_ui_values["key_instructions"]
+        Instructions.Text =uiValues["key_instructions"]
         Instructions.TextColor3 = Global_Text_Color
         Instructions.TextScaled = true
         Instructions.TextSize = 14.000
@@ -5197,7 +4295,7 @@ else
         KeyBox.Position = UDim2.new(0.50000006, 0, 0.94668895, 0)
         KeyBox.Size = UDim2.new(1.00000024, 0, 0.257028431, 0)
         KeyBox.Font = Enum.Font.SourceSans
-        KeyBox.PlaceholderText = _G.fluxus_ui_values["key_paste_key_here"]
+        KeyBox.PlaceholderText = uiValues["key_paste_key_here"]
         KeyBox.Text = ''
         KeyBox.TextColor3 = Global_Text_Color
         KeyBox.TextScaled = true
@@ -5721,7 +4819,7 @@ else
         TextLabel_5.Position = UDim2.new(0.5, 0, 0.5, 0)
         TextLabel_5.Size = UDim2.new(1, -16, 1, -6)
         TextLabel_5.Font = Enum.Font.SourceSans
-        TextLabel_5.Text = _G.fluxus_ui_values["execute_from_textbox"]
+        TextLabel_5.Text = uiValues["execute_from_textbox"]
         TextLabel_5.TextColor3 = Global_Text_Color
         TextLabel_5.TextScaled = true
         TextLabel_5.TextSize = 14.000
@@ -5754,7 +4852,7 @@ else
         TextLabel_6.Position = UDim2.new(0.5, 0, 0.5, 0)
         TextLabel_6.Size = UDim2.new(1, -16, 1, -6)
         TextLabel_6.Font = Enum.Font.SourceSans
-        TextLabel_6.Text = _G.fluxus_ui_values["execute_from_clipboard"]
+        TextLabel_6.Text = uiValues["execute_from_clipboard"]
         TextLabel_6.TextColor3 = Global_Text_Color
         TextLabel_6.TextScaled = true
         TextLabel_6.TextSize = 14.000
@@ -5777,7 +4875,7 @@ else
         TextBox_4.Size = UDim2.new(0.786086261, -16, 1.06666672, 0)
         TextBox_4.Font = Enum.Font.SourceSans
         TextBox_4.PlaceholderColor3 = Color3.fromRGB(120, 120, 120)
-        TextBox_4.PlaceholderText = _G.fluxus_ui_values["search_query_text"]
+        TextBox_4.PlaceholderText = uiValues["search_query_text"]
         TextBox_4.Text = ''
         TextBox_4.TextColor3 = Global_Text_Color
         TextBox_4.TextSize = 14.000
@@ -5812,7 +4910,7 @@ else
         TextLabel_7.Position = UDim2.new(0.5, 0, 0.5, 0)
         TextLabel_7.Size = UDim2.new(1, -16, 1, -6)
         TextLabel_7.Font = Enum.Font.SourceSans
-        TextLabel_7.Text = _G.fluxus_ui_values["submit_query"]
+        TextLabel_7.Text = uiValues["submit_query"]
         TextLabel_7.TextColor3 = Global_Text_Color
         TextLabel_7.TextScaled = true
         TextLabel_7.TextSize = 14.000
@@ -5823,7 +4921,7 @@ else
         ToggleBtn.BackgroundColor3 = Color3.fromRGB(36, 39, 58)
         ToggleBtn.BorderColor3 = Color3.fromRGB(24, 25, 38)
         ToggleBtn.BorderSizePixel = 0
-        ToggleBtn.Position = UDim2.new(0, 16, 0, 16)
+        ToggleBtn.Position = UDim2.new(0, 16, 0, 60)
         ToggleBtn.Size = UDim2.new(0.0719999969, 0, 0, 32)
         ToggleBtn.Visible = false
 
@@ -6161,9 +5259,6 @@ else
         end
 
         -- Export UI
-        getgenv().fluxusandroidui = API -- branded ui variable w/ platform
-        getgenv().androidui = API -- unbranded ui variable w/ platform
-        getgenv().execui = API -- unbranded ui variable w/o platform
 
         -- Return UI
         return setmetatable(InternalAPI, {
@@ -6698,27 +5793,15 @@ else
 
         ----
 
-        modules['patches/HookSetfpscap'] = modules['patches/HookSetfpscap.lua'];
-        modules['patches\\HookSetfpscap.lua'] = modules['patches/HookSetfpscap.lua'];
-        modules['patches\\HookSetfpscap'] = modules['patches/HookSetfpscap.lua'];
 
         ----
 
-        modules['patches/LoadCfgLib'] = modules['patches/LoadCfgLib.lua'];
-        modules['patches\\LoadCfgLib.lua'] = modules['patches/LoadCfgLib.lua'];
-        modules['patches\\LoadCfgLib'] = modules['patches/LoadCfgLib.lua'];
 
         ----
 
-        modules['patches/PatchAuthListfiles'] = modules['patches/PatchAuthListfiles.lua'];
-        modules['patches\\PatchAuthListfiles.lua'] = modules['patches/PatchAuthListfiles.lua'];
-        modules['patches\\PatchAuthListfiles'] = modules['patches/PatchAuthListfiles.lua'];
 
         ----
 
-        modules['patches/PatchAuthReads'] = modules['patches/PatchAuthReads.lua'];
-        modules['patches\\PatchAuthReads.lua'] = modules['patches/PatchAuthReads.lua'];
-        modules['patches\\PatchAuthReads'] = modules['patches/PatchAuthReads.lua'];
 
         ----
 
@@ -6728,15 +5811,9 @@ else
 
         ----
 
-        modules['patches/PatchUnavailableDecompiler'] = modules['patches/PatchUnavailableDecompiler.lua'];
-        modules['patches\\PatchUnavailableDecompiler.lua'] = modules['patches/PatchUnavailableDecompiler.lua'];
-        modules['patches\\PatchUnavailableDecompiler'] = modules['patches/PatchUnavailableDecompiler.lua'];
 
         ----
 
-        modules['patches/PolyfillRConsole'] = modules['patches/PolyfillRConsole.lua'];
-        modules['patches\\PolyfillRConsole.lua'] = modules['patches/PolyfillRConsole.lua'];
-        modules['patches\\PolyfillRConsole'] = modules['patches/PolyfillRConsole.lua'];
 
         ----
 
@@ -6788,27 +5865,12 @@ else
 
         ----
 
-        modules['lib/debugginglib/index'] = modules['lib/debugginglib/index.lua'];
-        modules['lib\\debugginglib\\index.lua'] = modules['lib/debugginglib/index.lua'];
-        modules['lib\\debugginglib\\index'] = modules['lib/debugginglib/index.lua'];
-        modules['lib/debugginglib'] = modules['lib/debugginglib/index.lua'];
-        modules['lib\\debugginglib'] = modules['lib/debugginglib/index.lua'];
-        modules['lib\\debugginglib'] = modules['lib/debugginglib/index.lua'];
 
         ----
 
-        modules['lib/debugginglib/jobs/index'] = modules['lib/debugginglib/jobs/index.lua'];
-        modules['lib\\debugginglib\\jobs\\index.lua'] = modules['lib/debugginglib/jobs/index.lua'];
-        modules['lib\\debugginglib\\jobs\\index'] = modules['lib/debugginglib/jobs/index.lua'];
-        modules['lib/debugginglib/jobs'] = modules['lib/debugginglib/jobs/index.lua'];
-        modules['lib\\debugginglib\\jobs'] = modules['lib/debugginglib/jobs/index.lua'];
-        modules['lib\\debugginglib\\jobs'] = modules['lib/debugginglib/jobs/index.lua'];
 
         ----
 
-        modules['lib/debugginglib/jobs/loadstring'] = modules['lib/debugginglib/jobs/loadstring.lua'];
-        modules['lib\\debugginglib\\jobs\\loadstring.lua'] = modules['lib/debugginglib/jobs/loadstring.lua'];
-        modules['lib\\debugginglib\\jobs\\loadstring'] = modules['lib/debugginglib/jobs/loadstring.lua'];
 
         ----
 
@@ -6942,7 +6004,7 @@ end
         end
     end
     if not ok then
-        warn("[FluxusX] Failed to initialize mode " .. tostring(mode) .. ": " .. tostring(err))
+        warn("[Fluxus] Failed to initialize mode " .. tostring(mode) .. ": " .. tostring(err))
     end
     return ok and #modeRoots > 0
 end
@@ -6971,7 +6033,7 @@ switchUI = function(mode, force)
 end
 local okHwid, hwid = pcall(gethwid)
 for _, gui in gethui():GetChildren() do
-    if gui:IsA("ScreenGui") and (gui.Name == "FluxusAndroidUI" or gui.Name == "flView" or (okHwid and gui.Name == hwid)) then
+    if gui:IsA("ScreenGui") and (gui.Name == "FluxusAndroidUI" or gui.Name == "FluxusCoral" or gui.Name == "FluxusXCoral" or gui.Name == "flView" or (okHwid and gui.Name == hwid)) then
         gui:Destroy()
     end
 end

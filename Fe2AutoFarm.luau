@@ -475,6 +475,10 @@ ctx.hasFE2CMRuntime = function()
 end
 
 ctx.isFE2CMGame = function()
+	if ctx.gameId() == 323675642 then
+		return false
+	end
+
 	return ctx.gameId() == 4229990801
 		or ctx.fe2cmPlaces[ctx.placeId()] == true
 		or ctx.hasFE2CMRuntime()
@@ -6950,7 +6954,7 @@ ctx.keepAirLocal = function()
 		ctx.tmpCnt = ctx.tmpAir and ctx.tmpAir:FindFirstChild("Count", true)
 		if ctx.tmpCnt and (ctx.tmpCnt:IsA("TextLabel") or ctx.tmpCnt:IsA("TextButton")) then
 			pcall(function()
-				ctx.tmpCnt.Text = "∞"
+				ctx.tmpCnt.Text = "���������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������"
 				ctx.tmpCnt.TextColor3 = Color3.new(1, 1, 1)
 			end)
 		end
@@ -9191,6 +9195,12 @@ ctx.mkUi = function()
 		ctx.fireNextButton()
 	end, Color3.fromRGB(55, 90, 150))
 	ctx.applyProfileUi()
+	if ctx.isFE2Game() then
+		ctx.ui.extraBtn = ctx.icon("HelperSettings", "Helper Settings", function()
+			local ex = ctx.extra
+			if ex and ex.mount() and ex.open then ex.open() end
+		end, Color3.fromRGB(52, 152, 219))
+	end
 	ctx.ui.rootIcon:setDropdown(ctx.ui.menu)
 	if ctx.compatibility.degraded and not ctx.cache.compatibilityNoticeShown then
 		ctx.cache.compatibilityNoticeShown = true
@@ -9220,7 +9230,604 @@ ctx.mkUi = function()
 	ctx.setSurviveBtn()
 end
 
+
+ctx.installExtras = function()
+	if not ctx.isFE2Game() or not LP then
+		return
+	end
+	local ex = {cfg = {}, old = {}, esp = {}, anim = {}, cons = {}, owned = {}, rows = {}}
+	ctx.extra = ex
+	local cfg = ex.cfg
+	local pg = LP:FindFirstChildOfClass("PlayerGui")
+	local ps = LP:FindFirstChild("PlayerScripts")
+	local main = ps and ps:FindFirstChild("CL_MAIN_GameScript")
+	local light = ctx.gt("Lighting")
+	local ss = ctx.gt("SoundService")
+	local cs = ctx.gt("CollectionService")
+	local path = ctx.cfgDir .. "/extras-" .. ctx.profileName() .. ".json"
+	local specs = {
+		{"Movement"},
+		{"Walk speed", "walk", "num", 0, 100, 0},
+		{"Jump height", "jump", "num", 0, 50, 0},
+		{"Swim speed", "swim", "num", 0, 100, 0},
+		{"Character animations"},
+		{"Idle animation ID", "idle", "id"},
+		{"Walk animation ID", "walkAnim", "id"},
+		{"Jump animation ID", "jumpAnim", "id"},
+		{"Fall animation ID", "fall", "id"},
+		{"Swim animation ID", "swimAnim", "id"},
+		{"Local stat previews"},
+		{"Level (-1 = game)", "level", "num", -1, 999999999, -1},
+		{"XP (-1 = game)", "xp", "num", -1, 999999999, -1},
+		{"Coins (-1 = game)", "coins", "num", -1, 999999999, -1},
+		{"Gems (-1 = game)", "gems", "num", -1, 999999999, -1},
+		{"Rebirths (-1 = game)", "rebirth", "num", -1, 999999999, -1},
+		{"Appearance"},
+		{"Aura color (hex)", "aura", "hex"},
+		{"Interface accent (hex)", "theme", "hex"},
+		{"Camera FOV (0 = game)", "fov", "num", 0, 120, 0},
+		{"HUD and markers"},
+		{"Hide game stats", "hideStats", "bool"},
+		{"Hide map event info", "hideEvents", "bool"},
+		{"Hide objective locator", "hideLocator", "bool"},
+		{"Locator color (hex)", "marker", "hex"},
+		{"Helper alert seconds (0 = game)", "alertTime", "num", 0, 15, 0},
+		{"Helper alert prefix", "prefix", "str"},
+		{"ESP"},
+		{"Exit ESP", "exitEsp", "bool"},
+		{"Air tank ESP", "airEsp", "bool"},
+		{"Rescue NPC ESP", "rescueEsp", "bool"},
+		{"Performance"},
+		{"Disable map particles", "particles", "bool"},
+		{"Disable map textures", "textures", "bool"},
+		{"Simplify map materials", "materials", "bool"},
+		{"Disable shadows", "shadows", "bool"},
+		{"Performance statistics", "perf", "bool"},
+		{"Audio"},
+		{"Custom background music ID", "music", "id"},
+		{"Music volume (-1 = game)", "bgmVol", "num", -1, 100, -1},
+		{"Game SFX volume (-1 = game)", "sfxVol", "num", -1, 100, -1},
+		{"Boombox volume (-1 = game)", "boxVol", "num", -1, 100, -1},
+	}
+	local function clean(s, v)
+		local k = s[3]
+		if k == "bool" then return v == true end
+		if k == "num" then
+			local n = tonumber(v)
+			if not n or n ~= n or math.abs(n) == math.huge then return s[6] end
+			return math.clamp(n, s[4], s[5])
+		end
+		v = tostring(v or ""):match("^%s*(.-)%s*$")
+		if k == "hex" then
+			v = v:gsub("^#", ""):upper()
+			return #v == 6 and v:match("^%x+$") and v or ""
+		elseif k == "id" then
+			return v:match("^rbxassetid://(%d+)$") or v:match("^(%d+)$") or ""
+		end
+		return v:sub(1, 32)
+	end
+	local stored = ctx.fs.read(path)
+	local data = stored and ctx.fs.jsonDecode(stored)
+	for _, s in specs do
+		if s[2] then cfg[s[2]] = clean(s, type(data) == "table" and data[s[2]] or nil) end
+	end
+	local function save()
+		local txt = ctx.fs.jsonEncode(cfg)
+		if type(txt) == "string" then ctx.fs.write(path, txt) end
+	end
+	local function set(group, obj, prop, val)
+		if not obj or not obj.Parent then return end
+		local ok, cur = pcall(function() return obj[prop] end)
+		if not ok then return end
+		local bucket = ex.old[group]
+		if not bucket then bucket = setmetatable({}, {__mode = "k"}); ex.old[group] = bucket end
+		local props = bucket[obj]
+		if not props then props = {}; bucket[obj] = props end
+		local rec = props[prop]
+		if not rec then rec = {base = cur}; props[prop] = rec
+		elseif rec.last ~= nil and cur ~= rec.last then rec.base = cur end
+		if cur ~= val then
+			local done = pcall(function() obj[prop] = val end)
+			if not done then return end
+		end
+		rec.last = val
+	end
+	local function restore(group)
+		local bucket = ex.old[group]
+		if not bucket then return end
+		for obj, props in bucket do
+			if obj.Parent then
+				for prop, rec in props do
+					pcall(function()
+						if obj[prop] == rec.last and obj[prop] ~= rec.base then obj[prop] = rec.base end
+					end)
+				end
+			end
+		end
+		ex.old[group] = nil
+	end
+	local function color(key)
+		local v = cfg[key]
+		if type(v) == "string" and #v == 6 then return Color3.fromHex(v) end
+	end
+	local function child(obj, ...)
+		for _, name in {...} do obj = obj and obj:FindFirstChild(name) end
+		return obj
+	end
+	local function own(obj)
+		ex.owned[#ex.owned + 1] = obj
+		return obj
+	end
+	local function bind(sig, fn)
+		local c = sig:Connect(fn)
+		ex.cons[#ex.cons + 1] = c
+		return c
+	end
+	local function anims(char)
+		local scr = child(char, "Animate")
+		for slot, key in {idle="idle", walk="walkAnim", jump="jumpAnim", fall="fall", swim="swimAnim"} do
+			local id = cfg[key]
+			local rec = ex.anim[slot]
+			if rec and (id == "" or rec.scr ~= scr or rec.id ~= id or not rec.obj.Parent) then
+				if rec.obj.Parent then rec.obj:Destroy() end
+				ex.anim[slot] = nil
+				rec = nil
+			end
+			if scr and id ~= "" and not rec and not scr:FindFirstChild(slot) then
+				local folder = Instance.new("Folder")
+				folder.Name = slot
+				local anim = Instance.new("Animation")
+				anim.Name = "HelperAnimation"
+				anim.AnimationId = "rbxassetid://" .. id
+				anim.Parent = folder
+				folder.Parent = scr
+				ex.anim[slot] = {obj=folder, scr=scr, id=id}
+			end
+		end
+	end
+	local function stat(key, obj, text)
+		if cfg[key] >= 0 then set("stat_" .. key, obj, "Text", text) else restore("stat_" .. key) end
+	end
+	local function speedFrame(obj)
+		local attrs
+		if typeof(obj)=="Instance" then
+			attrs=obj:GetAttributes()
+		elseif type(obj)=="table" then
+			attrs=obj.Attributes
+		end
+		return type(attrs)=="table" and attrs.XFrame_Function=="SetHumanoid" and type(attrs.Property_WalkSpeed)=="number"
+	end
+	local function lockSpeed(keep)
+		ex.speedLocked=true
+		if keep then ex.old.walk=nil else restore("walk") end
+	end
+	local function scanSpeed(obj)
+		if typeof(obj)~="Instance" then return end
+		if speedFrame(obj) then lockSpeed(false);return end
+		for _, item in obj:GetDescendants() do
+			if speedFrame(item) then lockSpeed(false);return end
+		end
+	end
+	local function syncSpeedMap()
+		local map=ctx.curMap() or false
+		if ex.speedMap~=map then
+			ctx.cut(ex.speedConn)
+			ex.speedConn=nil
+			restore("walk")
+			ex.speedMap=map
+			ex.speedLocked=false
+			if map then
+				scanSpeed(map)
+				ex.speedConn=map.DescendantAdded:Connect(function(obj)
+					if ex.speedMap==map and not ex.speedLocked and speedFrame(obj) then lockSpeed(false) end
+				end)
+			end
+		end
+		return map
+	end
+	local tl=child(Rsp,"Remote","ClientTimelines")
+	local perform=child(tl,"PerformClientXFrame")
+	if perform and perform:IsA("RemoteEvent") then
+		ctx.bind(perform.OnClientEvent:Connect(function(frame)
+			if speedFrame(frame) then
+				syncSpeedMap()
+				lockSpeed(true)
+			end
+		end))
+	end
+	local init=child(tl,"InitClientTimelines") or child(tl,"LedFaZoREZBrrmOnLLAtAuFgsjnANieN")
+	if init and init:IsA("RemoteEvent") then
+		ctx.bind(init.OnClientEvent:Connect(function(_,_,frames)
+			syncSpeedMap()
+			if type(frames)=="table" then
+				for _, obj in frames do scanSpeed(obj) end
+			end
+		end))
+	end
+	local function fast()
+		pg = LP:FindFirstChildOfClass("PlayerGui")
+		local char = LP.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local root = child(char, "HumanoidRootPart")
+		local sw = false
+		local b = child(main, "isSwimming")
+		if b and b:IsA("BindableFunction") and (cfg.walk > 0 or cfg.swim > 0) then
+			local ok, val = pcall(b.Invoke, b)
+			sw = ok and val == true
+		end
+		local speed = sw and cfg.swim or cfg.walk
+		local map=syncSpeedMap()
+		local rec=hum and ex.old.walk and ex.old.walk[hum]
+		rec=rec and rec.WalkSpeed
+		if map and rec and rec.last~=nil and hum.WalkSpeed~=rec.last then lockSpeed(true) end
+		if hum and speed>0 and not ex.speedLocked then set("walk",hum,"WalkSpeed",speed) else restore("walk") end
+		if hum and cfg.jump > 0 then set("jump", hum, "JumpHeight", cfg.jump) else restore("jump") end
+		local vel = child(root, "SwimVel")
+		if sw and cfg.swim > 0 and vel and vel:IsA("BodyVelocity") then
+			local v = vel.Velocity
+			if math.abs(v.Y) > 0.1 and math.abs(math.abs(v.Y)-cfg.swim) > 0.01 then
+				set("swimvel",vel,"Velocity",Vector3.new(v.X, math.sign(v.Y)*cfg.swim, v.Z))
+			end
+		else restore("swimvel") end
+		if cfg.fov > 0 then set("fov", Wsp.CurrentCamera, "FieldOfView", math.clamp(cfg.fov, 1, 120)) else restore("fov") end
+		anims(char)
+		local hud = child(pg, "GameGui", "HUD")
+		local gs = child(hud, "Main", "GameStats")
+		local stats = child(gs, "Stats")
+		local xp = child(stats, "XPStats")
+		local cur = child(stats, "Currency")
+		local coin = cur and cur:FindFirstChild("CoinAmt", true)
+		local gem = cur and cur:FindFirstChild("GemAmt", true)
+		stat("level", child(xp, "Icon", "Info"), tostring(math.floor(cfg.level)))
+		local xt = child(xp, "XP")
+		local req = xt and xt.Text:match("/%s*([%d,]+)") or nil
+		if cfg.xp >= 0 and xt then
+			stat("xp", xt, tostring(math.floor(cfg.xp)) .. "/" .. (req or "?") .. " XP")
+			local n = req and tonumber((req:gsub(",", "")))
+			local bar = xp and xp:FindFirstChild("Percentage", true)
+			if n and n > 0 and bar and bar:IsA("GuiObject") then set("xpbar", bar, "Size", UDim2.new(math.clamp(cfg.xp/n,0,1),0,1,0)) end
+		else restore("stat_xp"); restore("xpbar") end
+		local rb = child(xp, "Rebirth")
+		stat("rebirth", child(rb,"Info"), "x" .. tostring(math.floor(cfg.rebirth)))
+		if cfg.rebirth >= 0 then set("rebirthvis", rb, "Visible", cfg.rebirth > 0) else restore("rebirthvis") end
+		stat("coins", coin and coin:FindFirstChild("Amount", true), tostring(math.floor(cfg.coins)))
+		stat("gems", gem and gem:FindFirstChild("Amount", true), tostring(math.floor(cfg.gems)))
+		if cfg.hideStats then set("hudstats", gs, "Visible", false) else restore("hudstats") end
+		if cfg.hideEvents then set("hudevents", child(hud,"MapEventInfo"), "Visible", false) else restore("hudevents") end
+		local loc = child(pg, "LocatorGui")
+		if cfg.hideLocator then set("locator", loc, "Enabled", false) else restore("locator") end
+		local mc = color("marker")
+		if mc and loc then
+			local vp = child(loc,"Locater")
+			for _, part in vp and vp:GetChildren() or {} do
+				if part:IsA("BasePart") then set("marker",part,"Color",mc) end
+			end
+		else restore("marker") end
+		if cfg.perf then set("perf",child(pg,"PerformanceStats"),"Enabled",true) else restore("perf") end
+	end
+	local function highlight(obj, kind, col)
+		if ex.esp[obj] then return end
+		local h = Instance.new("Highlight")
+		h.Name = "FE2HelperESP"
+		h.Adornee = obj
+		h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		h.FillColor = col
+		h.OutlineColor = col
+		h.FillTransparency = 0.75
+		h.OutlineTransparency = 0.1
+		h.Parent = obj
+		local part = obj:IsA("BasePart") and obj or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart",true)
+		local tag
+		if part then
+			tag = Instance.new("BillboardGui")
+			tag.Name = "FE2HelperLabel"
+			tag.Adornee = part
+			tag.Size = UDim2.fromOffset(110,25)
+			tag.StudsOffsetWorldSpace = Vector3.new(0,3,0)
+			tag.AlwaysOnTop = true
+			tag.Parent = part
+			local label = Instance.new("TextLabel")
+			label.Size = UDim2.fromScale(1,1)
+			label.BackgroundTransparency = 1
+			label.Font = Enum.Font.Highway
+			label.Text = kind
+			label.TextScaled = true
+			label.TextColor3 = col
+			label.TextStrokeTransparency = 0.1
+			label.Parent = tag
+		end
+		ex.esp[obj] = {h,tag}
+	end
+	local function clearEsp(obj)
+		local list = ex.esp[obj]
+		if list then
+			for _, item in list do item:Destroy() end
+			ex.esp[obj] = nil
+		end
+	end
+	local function visual()
+		local map = ctx.curMap()
+		local want = {}
+		if map and (cfg.exitEsp or cfg.airEsp or cfg.rescueEsp or cfg.particles or cfg.textures or cfg.materials) then
+			local exit = cfg.exitEsp and ctx.mapExit(map)
+			if exit and (exit:IsA("BasePart") or exit:IsA("Model")) then want[exit]={"Exit",Color3.fromRGB(80,255,135)} end
+			for _, obj in map:GetDescendants() do
+				local n = obj.Name:lower()
+				if obj:IsA("Model") or obj:IsA("BasePart") then
+					local kind
+					if cfg.exitEsp and (n=="exitregion" or n=="_exit" or n=="exit") then kind={"Exit",Color3.fromRGB(80,255,135)}
+					elseif cfg.airEsp and (n=="airtank" or n==".airtank" or n=="_airtank") then kind={"Air tank",Color3.fromRGB(100,215,255)}
+					elseif cfg.rescueEsp and (n=="_rescue" or n=="rescuenpc" or n=="rescue") then kind={"Rescue",Color3.fromRGB(255,200,80)} end
+					if kind and not want[obj.Parent] then want[obj]=kind end
+				end
+				if cfg.particles and (obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles")) and not n:find("water",1,true) then
+					set("particles",obj,"Enabled",false)
+				end
+				if cfg.textures and (obj:IsA("Decal") or obj:IsA("Texture")) then set("textures",obj,"Transparency",1) end
+				if cfg.materials and obj:IsA("BasePart") and not n:find("water",1,true) and not obj:FindFirstChild("WaterState") then set("materials",obj,"Material",Enum.Material.SmoothPlastic) end
+			end
+		end
+		for obj in ex.esp do if not want[obj] or not obj.Parent then clearEsp(obj) end end
+		for obj, v in want do highlight(obj,v[1],v[2]) end
+		if not cfg.particles then restore("particles") end
+		if not cfg.textures then restore("textures") end
+		if not cfg.materials then restore("materials") end
+		if cfg.shadows then
+			set("shadows",light,"GlobalShadows",false)
+			set("shadows",child(light,"GPU_SkipGlow"),"Enabled",true)
+		else restore("shadows") end
+		local ac = color("aura")
+		local char = LP.Character
+		if ac and char then
+			for _, obj in char:GetDescendants() do
+				local n=obj.Name
+				if n~="Bubbles" and n~="SlideParticles" and n~="PlayBeam" and not obj:FindFirstAncestor("FE2_Character") and not obj:FindFirstChild("_IgnoreAura") then
+					if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then set("aura",obj,"Color",ColorSequence.new(ac))
+					elseif obj:IsA("Sparkles") then set("aura",obj,"SparkleColor",ac)
+					elseif obj:IsA("Fire") or obj:IsA("Smoke") then set("aura",obj,"Color",ac) end
+				end
+			end
+		else restore("aura") end
+		local tc = color("theme")
+		if tc and pg then
+			for _, obj in pg:GetDescendants() do
+				if obj:IsA("GuiButton") and (obj.Name=="Close" or obj.Name=="Confirm") then set("theme",obj,"BackgroundColor3",tc) end
+			end
+			local menu=child(pg,"GameGui","HUD","Main","MenuButtons","Content")
+			for _, obj in menu and menu:GetChildren() or {} do if obj:IsA("GuiObject") then set("theme",obj,"BackgroundColor3",tc) end end
+		else restore("theme") end
+	end
+	local function audio()
+		local custom = cfg.music ~= "" and ss
+		if custom then
+			if not ex.music then
+				ex.music=Instance.new("Sound")
+				ex.music.Name="FE2HelperMusic"
+				ex.music.Looped=true
+				ex.music.Parent=ss
+			end
+			local id="rbxassetid://"..cfg.music
+			if ex.music.SoundId~=id then ex.music.SoundId=id; ex.music:Play() end
+			ex.music.Volume=cfg.bgmVol>=0 and cfg.bgmVol/100 or 0.5
+		elseif ex.music then ex.music:Destroy(); ex.music=nil end
+		local bgm=child(ps,"BGM_Folder")
+		local sfx=child(ps,"SFX_Folder")
+		if custom or cfg.bgmVol>=0 then
+			for _, obj in bgm and bgm:GetDescendants() or {} do if obj:IsA("Sound") then set("bgm",obj,"Volume",custom and 0 or cfg.bgmVol/100) end end
+		else restore("bgm") end
+		if cfg.sfxVol>=0 then
+			for _, root in {sfx,LP.Character} do
+				if root then for _, obj in root:GetDescendants() do
+					if obj:IsA("Sound") and obj.Name~="Boombox" then set("sfx",obj,"Volume",cfg.sfxVol/100) end
+				end end
+			end
+		else restore("sfx") end
+		if cfg.boxVol>=0 then set("boxvol",child(ss,"Boomboxes"),"Volume",cfg.boxVol/100) else restore("boxvol") end
+	end
+	local oldNote=ctx.note
+	ctx.note=function(msg)
+		if cfg.alertTime>0 or cfg.prefix~="" then
+			local str=(cfg.prefix~="" and cfg.prefix.." " or "")..tostring(msg)
+			local fn=cenv and cenv.newAlert
+			if type(fn)=="function" and pcall(fn,str,nil,cfg.alertTime>0 and cfg.alertTime or nil,"rainbow") then return end
+			return oldNote(str)
+		end
+		return oldNote(msg)
+	end
+	local function apply()
+		for _, fn in {fast,visual,audio} do
+			local ok,err=pcall(fn)
+			if not ok then warn("FE2 Helper: "..tostring(err)) end
+		end
+	end
+	local function clearUi()
+		for _, c in ex.cons do c:Disconnect() end
+		table.clear(ex.cons)
+		if ex.page and ex.page.Parent and ex.page.Visible then
+			local base=ex.page.Parent:FindFirstChild("Main")
+			if base then base.Visible=true end
+		end
+		for _, obj in ex.owned do if obj.Parent then obj:Destroy() end end
+		table.clear(ex.owned)
+		table.clear(ex.rows)
+		ex.tab,ex.page,ex.open=nil,nil,nil
+	end
+	local function mount()
+		local options=child(pg,"MenuGui","Options")
+		local content=child(options,"Window","Content")
+		local cats=child(content,"Categories")
+		local pages=child(content,"Pages")
+		local base=child(cats,"Main")
+		local src=child(pages,"Main")
+		if not (base and src and (src:IsA("ScrollingFrame") or src:IsA("Frame"))) then return false end
+		if ex.page and ex.page.Parent==pages and ex.tab and ex.tab.Parent==cats then return true end
+		clearUi()
+		local tab=own(base:Clone())
+		tab.Name="FE2Helper"
+		tab.LayoutOrder=13
+		tab.BackgroundColor3=Color3.fromRGB(127,140,141)
+		local title=tab:FindFirstChildWhichIsA("TextLabel")
+		if title then title.Text="Helper" end
+		tab.Parent=cats
+		local page
+		if src:IsA("ScrollingFrame") then
+			page=own(src:Clone())
+		else
+			page=own(Instance.new("ScrollingFrame"))
+			for _, prop in {"Size","Position","AnchorPoint","BackgroundColor3","BackgroundTransparency","BorderSizePixel","ZIndex","LayoutOrder"} do
+				page[prop]=src[prop]
+			end
+			for _, obj in src:GetChildren() do
+				if obj:IsA("UIScale") or obj:IsA("UICorner") or obj:IsA("UIGradient") then obj:Clone().Parent=page end
+			end
+		end
+		if not page:FindFirstChildOfClass("UIScale") then Instance.new("UIScale",page) end
+		page.Name="FE2Helper"
+		for _, obj in page:GetChildren() do
+			if not (obj:IsA("UIScale") or obj:IsA("UICorner") or obj:IsA("UIGradient")) then obj:Destroy() end
+		end
+		page.Visible=false
+		page.CanvasSize=UDim2.new()
+		page.AutomaticCanvasSize=Enum.AutomaticSize.Y
+		page.ScrollingDirection=Enum.ScrollingDirection.Y
+		page.ScrollBarThickness=5
+		local list=Instance.new("UIListLayout")
+		list.SortOrder=Enum.SortOrder.LayoutOrder
+		list.Padding=UDim.new(0,4)
+		list.Parent=page
+		local pad=Instance.new("UIPadding")
+		pad.PaddingLeft=UDim.new(0,7)
+		pad.PaddingRight=UDim.new(0,7)
+		pad.PaddingTop=UDim.new(0,7)
+		pad.PaddingBottom=UDim.new(0,7)
+		pad.Parent=page
+		local function label(parent, name, size, pos)
+			local t=Instance.new("TextLabel")
+			t.BackgroundTransparency=1
+			t.Font=Enum.Font.Highway
+			t.TextColor3=Color3.new(1,1,1)
+			t.TextScaled=true
+			t.TextXAlignment=Enum.TextXAlignment.Left
+			t.Text=name
+			t.Size=size
+			t.Position=pos
+			t.Parent=parent
+			local lim=Instance.new("UITextSizeConstraint")
+			lim.MaxTextSize=19
+			lim.MinTextSize=9
+			lim.Parent=t
+			return t
+		end
+		local function rounded(obj)
+			local c=Instance.new("UICorner")
+			c.CornerRadius=UDim.new(0,5)
+			c.Parent=obj
+		end
+		ex.rows={}
+		for i,s in specs do
+			local key=s[2]
+			local row=Instance.new("Frame")
+			row.Name=key or s[1]
+			row.LayoutOrder=i
+			row.Size=UDim2.new(1,0,0,key and 42 or 29)
+			row.BackgroundColor3=key and Color3.fromRGB(43,60,77) or Color3.fromRGB(31,44,56)
+			row.BackgroundTransparency=key and 0.15 or 0.1
+			rounded(row)
+			row.Parent=page
+			label(row,s[1],UDim2.new(key and 0.57 or 0.94,0,0.82,0),UDim2.fromScale(0.03,0.09))
+			if key then
+				local ctrl
+				if s[3]=="bool" then
+					ctrl=Instance.new("TextButton")
+					local function update()
+						ctrl.Text=cfg[key] and "On" or "Off"
+						ctrl.BackgroundColor3=cfg[key] and Color3.fromRGB(39,140,95) or Color3.fromRGB(83,99,111)
+					end
+					update()
+					bind(ctrl.Activated,function() cfg[key]=not cfg[key];update();save();apply() end)
+				else
+					ctrl=Instance.new("TextBox")
+					ctrl.ClearTextOnFocus=false
+					ctrl.Text=tostring(cfg[key])
+					ctrl.PlaceholderText=s[3]=="hex" and "Default" or s[3]=="id" and "Asset ID" or "Default"
+					ctrl.BackgroundColor3=Color3.fromRGB(79,98,115)
+					bind(ctrl.FocusLost,function()
+						cfg[key]=clean(s,ctrl.Text)
+						ctrl.Text=tostring(cfg[key])
+						save();apply()
+					end)
+				end
+				ctrl.Name="Value"
+				ctrl.Font=Enum.Font.Highway
+				ctrl.TextColor3=Color3.new(1,1,1)
+				ctrl.TextScaled=true
+				ctrl.Size=UDim2.fromScale(0.36,0.78)
+				ctrl.Position=UDim2.fromScale(0.61,0.11)
+				rounded(ctrl)
+				ctrl.Parent=row
+				local lim=Instance.new("UITextSizeConstraint")
+				lim.MaxTextSize=18
+				lim.MinTextSize=9
+				lim.Parent=ctrl
+				ex.rows[key]=ctrl
+			end
+		end
+		page.Parent=pages
+		ex.page,ex.tab=page,tab
+		local function select()
+			if not page.Parent then return end
+			for _, obj in pages:GetChildren() do
+				if obj:IsA("GuiObject") then obj.Visible=obj==page end
+			end
+			for _, obj in cats:GetChildren() do
+				if obj:IsA("TextButton") then obj.BackgroundColor3=obj==tab and Color3.fromRGB(52,152,219) or Color3.fromRGB(127,140,141) end
+			end
+			local scale=page:FindFirstChildOfClass("UIScale")
+			if scale then scale.Scale=1 end
+		end
+		bind(tab.Activated,select)
+		ex.open=function()
+			if not options.Visible then
+				local ev=child(main,"ViewMenu")
+				if ev and ev:IsA("BindableEvent") then ev:Fire(options) else options.Visible=true end
+			end
+			select()
+		end
+		return true
+	end
+	local prevStop=ctx.stop
+	ctx.stop=function()
+		ctx.cut(ex.speedConn)
+		ex.speedConn=nil
+		clearUi()
+		for group in ex.old do restore(group) end
+		for obj in ex.esp do clearEsp(obj) end
+		for _, rec in ex.anim do if rec.obj.Parent then rec.obj:Destroy() end end
+		if ex.music then ex.music:Destroy() end
+		ctx.note=oldNote
+		return prevStop()
+	end
+	ex.mount=mount
+	mount()
+	ctx.spawnLoop(function()
+		local slow=0
+		while ctx.alive() do
+			local ok,err=pcall(fast)
+			if not ok and not ex.fastErr then ex.fastErr=true;warn("FE2 Helper: "..tostring(err)) end
+			if os.clock()>=slow then
+				slow=os.clock()+1.25
+				for _,fn in {mount,visual,audio} do
+					local good,e=pcall(fn)
+					if not good and not ex[fn] then ex[fn]=true;warn("FE2 Helper: "..tostring(e)) end
+				end
+			end
+			task.wait(0.2)
+		end
+	end)
+end
+
 ctx.mkUi()
+ctx.installExtras()
 ctx.startPassiveRemotes()
 ctx.startButtonAura()
 if ctx.support("bonus") then

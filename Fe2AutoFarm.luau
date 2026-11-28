@@ -519,95 +519,32 @@ ctx.helperIconName = function()
 end
 
 ctx.support = function(k)
-	if ctx.isFEMGame() then
-		return ({
-			start = true,
-			aura = true,
-			bonus = false,
-			challenges = false,
-			flood = false,
-			paid = true,
-			shop = true,
-			clip = false,
-			rescue = false,
-			fpfx = false,
-			dev = false,
-			zip = true,
-			infAir = true,
-			infJump = true,
-			clickTp = true,
-			next = true,
-			femVote = true,
-			survive = false,
-		})[k] == true
+	local retro, fem = ctx.isRetroGame(), ctx.isFEMGame()
+	local modern = not retro and not fem and ctx.isFE2Game()
+	if k=="start" then return not retro end
+	if k=="infJump" or k=="clickTp" then return true end
+	if not (modern or retro or fem) then return false end
+	if k=="aura" or k=="shop" or k=="infAir" or k=="next" then return true end
+	if k=="femVote" then return fem end
+	if k=="survive" then return modern end
+	if k=="paid" then return not retro end
+	if k=="zip" then return modern or fem end
+	if not modern then return false end
+	local rem=Rsp and Rsp:FindFirstChild("Remote")
+	local pg=LP and LP:FindFirstChildOfClass("PlayerGui")
+	local ps=LP and LP:FindFirstChild("PlayerScripts")
+	local char=LP and LP.Character
+	local sc=game:GetService("StarterPlayer"):FindFirstChild("StarterCharacterScripts")
+	local function has(n)
+		return (char and char:FindFirstChild(n)) or (sc and sc:FindFirstChild(n))
 	end
-	if ctx.isRetroGame() then
-		return ({
-			start = true,
-			aura = true,
-			bonus = false,
-			challenges = false,
-			flood = false,
-			paid = true,
-			shop = true,
-			clip = true,
-			rescue = false,
-			fpfx = false,
-			dev = false,
-			zip = false,
-			infAir = true,
-			infJump = true,
-			clickTp = true,
-			next = true,
-			femVote = false,
-			survive = true,
-		})[k] == true
-	end
-	if ctx.isFE2CMGame() then
-		return ({
-			start = true,
-			aura = true,
-			bonus = true,
-			challenges = true,
-			flood = true,
-			paid = true,
-			shop = true,
-			clip = true,
-			rescue = true,
-			fpfx = true,
-			dev = true,
-			zip = true,
-			infAir = true,
-			infJump = true,
-			clickTp = true,
-			next = true,
-			femVote = false,
-			survive = true,
-		})[k] == true
-	end
-	if ctx.isFE2Game() then
-		return ({
-			start = true,
-			aura = true,
-			bonus = true,
-			challenges = true,
-			flood = true,
-			paid = true,
-			shop = true,
-			clip = true,
-			rescue = true,
-			fpfx = true,
-			dev = true,
-			zip = true,
-			infAir = true,
-			infJump = true,
-			clickTp = true,
-			next = true,
-			femVote = false,
-			survive = true,
-		})[k] == true
-	end
-	return k == "start" or k == "infJump" or k == "clickTp"
+	if k=="challenges" then return (rem and rem:FindFirstChild("Challenges")~=nil) or (pg and pg:FindFirstChild("DailyChallengeGui")~=nil) or false end
+	if k=="rescue" then return has("CL_RescueVisual")~=nil or (rem and rem:FindFirstChild("RescueTrigger")~=nil) or false end
+	if k=="bonus" then return ctx.support("rescue") or (rem and rem:FindFirstChild("LostPageCollected")~=nil) or false end
+	if k=="flood" then return ps and ps:FindFirstChild("CL_WaterColors",true)~=nil or false end
+	if k=="clip" then return has("CL_AntiSideClip")~=nil end
+	if k=="fpfx" then return has("CL_FirstPerson_ParticleManager")~=nil end
+	return k=="dev"
 end
 local MP = Wsp and (Wsp:FindFirstChild("Multiplayer") or Wsp:WaitForChild("Multiplayer", 10)) or nil
 
@@ -996,6 +933,11 @@ ctx.loadSettings = function()
 end
 
 ctx.loadSettings()
+if not ctx.support("bonus") then autoCollectBonuses=false end
+if not ctx.support("challenges") then autoChallenges=false end
+for k,keys in {flood={"floodOn"},paid={"paidOn"},clip={"clipOn"},fpfx={"fpPartOn"},rescue={"rescueOn"},dev={"devOn"},zip={"zipFastOn","zipAutoOn","zipStopOn"},femVote={"femVoteOn"},survive={"surviveLoopOn"}} do
+	if not ctx.support(k) then for _,key in keys do ctx.opt[key]=false end end
+end
 ctx.opt.fePhysicsOn = false
 local optionsOpen = false
 local chSeen = setmetatable({}, { __mode = "k" })
@@ -3348,7 +3290,7 @@ ctx.startPassiveRemotes = function()
 			local now = os.clock()
 			local playing = on or autoChallenges
 			local inRound = ctx.isRoundIngame()
-			local doSurvive = ctx.opt.surviveLoopOn and ctx.isFE2Game() and inRound and not survivedSeen
+			local doSurvive = ctx.opt.surviveLoopOn and ctx.support("survive") and inRound and not survivedSeen
 			if doSurvive and now >= la then
 				if now >= ka then
 					sk = ctx.getPassArg(false)
@@ -3873,6 +3815,10 @@ ctx.setTopBtn = function(o, t, st, col)
 end
 
 ctx.setBtn = function()
+	if not ctx.support("start") then
+		ctx.setTopBtn(ctx.ui.startBtn or btn,"AutoFarm: BETA",false,Color3.fromRGB(120,120,120))
+		return
+	end
 	ctx.setTopBtn(ctx.ui.startBtn or btn, on and "Stop AutoFarm" or "Start AutoFarm", on, on and Color3.fromRGB(180, 60, 60) or Color3.fromRGB(60, 180, 60))
 end
 
@@ -4412,6 +4358,10 @@ ctx.NAgui_dragger = function(ui, dragui)
 end
 
 ctx.toggle = function(v)
+	if v and not ctx.support("start") then
+		ctx.note("AutoFarm is currently not supported in FE2 Retro (BETA).")
+		return false
+	end
 	on = v and true or false
 	tok += 1
 	cur = nil
@@ -6954,7 +6904,7 @@ ctx.keepAirLocal = function()
 		ctx.tmpCnt = ctx.tmpAir and ctx.tmpAir:FindFirstChild("Count", true)
 		if ctx.tmpCnt and (ctx.tmpCnt:IsA("TextLabel") or ctx.tmpCnt:IsA("TextButton")) then
 			pcall(function()
-				ctx.tmpCnt.Text = "���������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������"
+				ctx.tmpCnt.Text = "���������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������"
 				ctx.tmpCnt.TextColor3 = Color3.new(1, 1, 1)
 			end)
 		end
@@ -9024,16 +8974,8 @@ ctx.hideIcon = function(field)
 end
 
 ctx.applyProfileUi = function()
-	if ctx.isRetroGame() then
-		for _, field in { "bonusBtn", "chBtn", "floodBtn", "fpPartBtn", "rescueBtn", "devBtn", "zipBtn", "zipStopBtn", "zipAutoBtn", "femVoteBtn" } do
-			ctx.hideIcon(field)
-		end
-	elseif ctx.isFEMGame() then
-		for _, field in { "bonusBtn", "chBtn", "floodBtn", "clipBtn", "fpPartBtn", "rescueBtn", "devBtn", "surviveBtn" } do
-			ctx.hideIcon(field)
-		end
-	elseif ctx.isFE2Game() then
-		ctx.hideIcon("femVoteBtn")
+	for k,fields in {aura={"auraBtn","distModeBtn","distBtn"},bonus={"bonusBtn"},challenges={"chBtn"},flood={"floodBtn"},paid={"paidBtn"},shop={"buyCoinBtn","buyGemBtn"},clip={"clipBtn"},fpfx={"fpPartBtn"},rescue={"rescueBtn"},dev={"devBtn"},zip={"zipBtn","zipStopBtn","zipAutoBtn"},infAir={"infAirBtn"},infJump={"infJumpBtn"},clickTp={"clickTpBtn"},femVote={"femVoteBtn"},survive={"surviveBtn"},next={"nextBtn"}} do
+		if not ctx.support(k) then for _,field in fields do ctx.hideIcon(field) end end
 	end
 end
 
@@ -9238,6 +9180,7 @@ ctx.installExtras = function()
 	local ex = {cfg = {}, old = {}, esp = {}, anim = {}, cons = {}, owned = {}, rows = {}}
 	ctx.extra = ex
 	local cfg = ex.cfg
+	local retro = ctx.isRetroGame()
 	local pg = LP:FindFirstChildOfClass("PlayerGui")
 	local ps = LP:FindFirstChild("PlayerScripts")
 	local main = ps and ps:FindFirstChild("CL_MAIN_GameScript")
@@ -9306,10 +9249,17 @@ ctx.installExtras = function()
 		end
 		return v:sub(1, 32)
 	end
+	local function supported(key)
+		if key=="rescueEsp" then return ctx.support("rescue") end
+		if key=="hideEvents" then return pg and pg:FindFirstChild("MapEventInfo",true)~=nil end
+		if key=="boxVol" then return ss and ss:FindFirstChild("Boomboxes")~=nil end
+		if key=="fov" then return not retro end
+		return true
+	end
 	local stored = ctx.fs.read(path)
 	local data = stored and ctx.fs.jsonDecode(stored)
 	for _, s in specs do
-		if s[2] then cfg[s[2]] = clean(s, type(data) == "table" and data[s[2]] or nil) end
+		if s[2] then cfg[s[2]] = clean(s, supported(s[2]) and type(data) == "table" and data[s[2]] or nil) end
 	end
 	local function save()
 		local txt = ctx.fs.jsonEncode(cfg)
@@ -9455,13 +9405,19 @@ ctx.installExtras = function()
 			local ok, val = pcall(b.Invoke, b)
 			sw = ok and val == true
 		end
+		if retro then
+			local vel=child(root,"SwimVel")
+			sw=vel and vel:IsA("BodyVelocity") and vel.MaxForce.Y>0 and vel.Velocity.Y~=50 or false
+		end
 		local speed = sw and cfg.swim or cfg.walk
 		local map=syncSpeedMap()
 		local rec=hum and ex.old.walk and ex.old.walk[hum]
 		rec=rec and rec.WalkSpeed
 		if map and rec and rec.last~=nil and hum.WalkSpeed~=rec.last then lockSpeed(true) end
 		if hum and speed>0 and not ex.speedLocked then set("walk",hum,"WalkSpeed",speed) else restore("walk") end
-		if hum and cfg.jump > 0 then set("jump", hum, "JumpHeight", cfg.jump) else restore("jump") end
+		if hum and cfg.jump>0 then
+			if hum.UseJumpPower then set("jump",hum,"JumpPower",math.sqrt(2*Wsp.Gravity*cfg.jump)) else set("jump",hum,"JumpHeight",cfg.jump) end
+		else restore("jump") end
 		local vel = child(root, "SwimVel")
 		if sw and cfg.swim > 0 and vel and vel:IsA("BodyVelocity") then
 			local v = vel.Velocity
@@ -9473,9 +9429,10 @@ ctx.installExtras = function()
 		anims(char)
 		local hud = child(pg, "GameGui", "HUD")
 		local gs = child(hud, "Main", "GameStats")
-		local stats = child(gs, "Stats")
+		local stats = retro and child(hud,"MenuToggle","Stats") or child(gs,"Stats")
+		if retro then gs=stats end
 		local xp = child(stats, "XPStats")
-		local cur = child(stats, "Currency")
+		local cur = retro and stats or child(stats,"Currency")
 		local coin = cur and cur:FindFirstChild("CoinAmt", true)
 		local gem = cur and cur:FindFirstChild("GemAmt", true)
 		stat("level", child(xp, "Icon", "Info"), tostring(math.floor(cfg.level)))
@@ -9488,7 +9445,7 @@ ctx.installExtras = function()
 			if n and n > 0 and bar and bar:IsA("GuiObject") then set("xpbar", bar, "Size", UDim2.new(math.clamp(cfg.xp/n,0,1),0,1,0)) end
 		else restore("stat_xp"); restore("xpbar") end
 		local rb = child(xp, "Rebirth")
-		stat("rebirth", child(rb,"Info"), "x" .. tostring(math.floor(cfg.rebirth)))
+		stat("rebirth", retro and rb or child(rb,"Info"), "x" .. tostring(math.floor(cfg.rebirth)))
 		if cfg.rebirth >= 0 then set("rebirthvis", rb, "Visible", cfg.rebirth > 0) else restore("rebirthvis") end
 		stat("coins", coin and coin:FindFirstChild("Amount", true), tostring(math.floor(cfg.coins)))
 		stat("gems", gem and gem:FindFirstChild("Amount", true), tostring(math.floor(cfg.gems)))
@@ -9503,7 +9460,7 @@ ctx.installExtras = function()
 				if part:IsA("BasePart") then set("marker",part,"Color",mc) end
 			end
 		else restore("marker") end
-		if cfg.perf then set("perf",child(pg,"PerformanceStats"),"Enabled",true) else restore("perf") end
+		if cfg.perf then set("perf",child(pg,retro and "FPS_Counter" or "PerformanceStats"),"Enabled",true) else restore("perf") end
 	end
 	local function highlight(obj, kind, col)
 		if ex.esp[obj] then return end
@@ -9548,6 +9505,19 @@ ctx.installExtras = function()
 	local function visual()
 		local map = ctx.curMap()
 		local want = {}
+		if retro and map then
+			local mc=color("marker")
+			if cfg.hideLocator or mc then
+				for _,obj in map:GetDescendants() do
+					if obj:IsA("BillboardGui") and obj.Name=="Marker" then
+						if cfg.hideLocator then set("rMarker",obj,"Enabled",false) end
+						if mc then for _,v in obj:GetDescendants() do if v:IsA("ImageLabel") then set("rColor",v,"ImageColor3",mc) elseif v:IsA("TextLabel") then set("rColor",v,"TextColor3",mc) end end end
+					end
+				end
+			end
+		end
+		if not cfg.hideLocator then restore("rMarker") end
+		if not color("marker") then restore("rColor") end
 		if map and (cfg.exitEsp or cfg.airEsp or cfg.rescueEsp or cfg.particles or cfg.textures or cfg.materials) then
 			local exit = cfg.exitEsp and ctx.mapExit(map)
 			if exit and (exit:IsA("BasePart") or exit:IsA("Model")) then want[exit]={"Exit",Color3.fromRGB(80,255,135)} end
@@ -9610,15 +9580,15 @@ ctx.installExtras = function()
 			if ex.music.SoundId~=id then ex.music.SoundId=id; ex.music:Play() end
 			ex.music.Volume=cfg.bgmVol>=0 and cfg.bgmVol/100 or 0.5
 		elseif ex.music then ex.music:Destroy(); ex.music=nil end
-		local bgm=child(ps,"BGM_Folder")
-		local sfx=child(ps,"SFX_Folder")
+		local bgm=retro and main or child(ps,"BGM_Folder")
+		local sfx=retro and main or child(ps,"SFX_Folder")
 		if custom or cfg.bgmVol>=0 then
-			for _, obj in bgm and bgm:GetDescendants() or {} do if obj:IsA("Sound") then set("bgm",obj,"Volume",custom and 0 or cfg.bgmVol/100) end end
+			for _, obj in bgm and bgm:GetDescendants() or {} do if obj:IsA("Sound") and (not retro or obj.Name=="BGM") then set("bgm",obj,"Volume",custom and 0 or cfg.bgmVol/100) end end
 		else restore("bgm") end
 		if cfg.sfxVol>=0 then
 			for _, root in {sfx,LP.Character} do
 				if root then for _, obj in root:GetDescendants() do
-					if obj:IsA("Sound") and obj.Name~="Boombox" then set("sfx",obj,"Volume",cfg.sfxVol/100) end
+					if obj:IsA("Sound") and obj.Name~="Boombox" and obj.Name~="BGM" then set("sfx",obj,"Volume",cfg.sfxVol/100) end
 				end end
 			end
 		else restore("sfx") end
@@ -9644,7 +9614,7 @@ ctx.installExtras = function()
 		for _, c in ex.cons do c:Disconnect() end
 		table.clear(ex.cons)
 		if ex.page and ex.page.Parent and ex.page.Visible then
-			local base=ex.page.Parent:FindFirstChild("Main")
+			local base=ex.page.Parent:FindFirstChild(retro and "Content" or "Main")
 			if base then base.Visible=true end
 		end
 		for _, obj in ex.owned do if obj.Parent then obj:Destroy() end end
@@ -9653,12 +9623,13 @@ ctx.installExtras = function()
 		ex.tab,ex.page,ex.open=nil,nil,nil
 	end
 	local function mount()
-		local options=child(pg,"MenuGui","Options")
+		local options=retro and child(pg,"GameGui","Options") or child(pg,"MenuGui","Options")
 		local content=child(options,"Window","Content")
 		local cats=child(content,"Categories")
 		local pages=child(content,"Pages")
 		local base=child(cats,"Main")
 		local src=child(pages,"Main")
+		if retro then cats=options;pages=options;base=child(options,"Close");src=child(options,"Content") end
 		if not (base and src and (src:IsA("ScrollingFrame") or src:IsA("Frame"))) then return false end
 		if ex.page and ex.page.Parent==pages and ex.tab and ex.tab.Parent==cats then return true end
 		clearUi()
@@ -9668,6 +9639,10 @@ ctx.installExtras = function()
 		tab.BackgroundColor3=Color3.fromRGB(127,140,141)
 		local title=tab:FindFirstChildWhichIsA("TextLabel")
 		if title then title.Text="Helper" end
+		if retro then
+			tab.Text="Helper";tab.Size=UDim2.fromScale(0.24,0.095);tab.Position=UDim2.fromScale(0.76,0);tab.ZIndex=5;tab.TextColor3=Color3.new(1,1,1)
+			for _,obj in tab:GetChildren() do obj:Destroy() end
+		end
 		tab.Parent=cats
 		local page
 		if src:IsA("ScrollingFrame") then
@@ -9726,6 +9701,7 @@ ctx.installExtras = function()
 		ex.rows={}
 		for i,s in specs do
 			local key=s[2]
+			if key and not supported(key) then continue end
 			local row=Instance.new("Frame")
 			row.Name=key or s[1]
 			row.LayoutOrder=i
@@ -9776,6 +9752,10 @@ ctx.installExtras = function()
 		ex.page,ex.tab=page,tab
 		local function select()
 			if not page.Parent then return end
+			if retro then
+				page.Visible=not page.Visible;src.Visible=not page.Visible;tab.Text=page.Visible and "Back" or "Helper"
+				return
+			end
 			for _, obj in pages:GetChildren() do
 				if obj:IsA("GuiObject") then obj.Visible=obj==page end
 			end
@@ -9786,12 +9766,14 @@ ctx.installExtras = function()
 			if scale then scale.Scale=1 end
 		end
 		bind(tab.Activated,select)
+		if retro then bind(options:GetPropertyChangedSignal("Visible"),function() if not options.Visible and page.Visible then select() end end) end
 		ex.open=function()
 			if not options.Visible then
 				local ev=child(main,"ViewMenu")
-				if ev and ev:IsA("BindableEvent") then ev:Fire(options) else options.Visible=true end
+				if retro and cenv and type(cenv.changeMenu)=="function" then cenv.changeMenu(4)
+				elseif ev and ev:IsA("BindableEvent") then ev:Fire(options) else options.Visible=true end
 			end
-			select()
+			if not retro or not page.Visible then select() end
 		end
 		return true
 	end
@@ -9840,7 +9822,7 @@ if ctx.support("flood") then
 	ctx.startFloodColors()
 end
 ctx.startUiUnlocks()
-ctx.startFeOptionManagers()
+if ctx.support("clip") or ctx.support("fpfx") or ctx.support("rescue") then ctx.startFeOptionManagers() end
 ctx.startPhysicsOptions()
 if ctx.support("femVote") then
 	ctx.startFemAutoVote()

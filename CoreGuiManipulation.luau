@@ -799,5 +799,11 @@ state.sendDiagnostics = function(consent)
 	if not ok and alive() then state.phase = "logging_failed" end
 	return state.sent
 end
+if readProtectedGlobal("NADiagnosticsConsent") == true then
+	startJob(function()
+		task.wait(0.15)
+		if alive() then state.sendDiagnostics(true) end
+	end)
+end
 state.done = true
 return true

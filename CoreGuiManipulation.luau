@@ -627,6 +627,7 @@ local function liveReport(reportId)
 	end
 	local p = {
 		reportId=reportId;
+		username=str(get(function() return game:GetService("Players").LocalPlayer.Name end),20);
 		executor=str(ex,100); executorVersion=str(ver,80);
 		platform=str(get(function() return ui:GetPlatform().Name end,ui.TouchEnabled and "Mobile" or "Desktop"),40);
 		experience=str(info.Name or "Unavailable",150);
@@ -698,7 +699,7 @@ local function promptDiagnostics()
 		shown = pcall(function()
 			sg:SetCore("SendNotification", {
 				Title = "NA diagnostics";
-				Text = "Share executor, client and game compatibility details with the NA developer? No account or device IDs.";
+				Text = "Send your Roblox username, executor, game and client settings to NA Discord logs?";
 				Duration = 15;
 				Button1 = "Send";
 				Button2 = "Skip";

@@ -788,62 +788,16 @@ local function logRun()
 	return sent
 end
 
-local function promptReport()
-	local sg = Service("StarterGui")
-	if not sg or not alive() then return end
-	local cb = Instance.new("BindableFunction")
-	local choice
-	local cancel = state.cancel
-	state.cancel = function()
-		cb:Destroy()
-		if cancel then cancel() end
-	end
-	cb.OnInvoke = function(button)
-		if choice == nil then choice = button == "Send" end
-	end
-	local shown = false
-	local deadline = os.clock() + 5
-	repeat
-		if not alive() then break end
-		shown = pcall(function()
-			sg:SetCore("SendNotification", {
-				Title = "NA diagnostics";
-				Text = "Send your Roblox account, executor, game, client settings and locale to NA Discord logs?";
-				Duration = 20;
-				Button1 = "Send";
-				Button2 = "Skip";
-				Callback = cb;
-			})
-		end)
-		if not shown then task.wait(0.25) end
-	until shown or os.clock() >= deadline
-	if shown then
-		deadline = os.clock() + 21
-		while choice == nil and alive() and os.clock() < deadline do task.wait(0.1) end
-	end
-	cb:Destroy()
-	state.cancel = cancel
-	if choice == true and alive() then
-		local ok, sent = pcall(logRun)
-		if not ok and alive() then state.phase = "logging_failed" end
-		if alive() then
-			pcall(function()
-				sg:SetCore("SendNotification", {
-					Title = "NA diagnostics";
-					Text = ok and sent and "Diagnostic report delivered." or "Diagnostic report not delivered.";
-					Duration = 5;
-				})
-			end)
-		end
-	elseif alive() then
-		state.phase = "diagnostic_skipped"
-	end
+state.phase = "ready"
+state.sendDiagnostics = function(consent)
+	if consent ~= true or not alive() then return false, "diagnostic consent required" end
+	if state.sent or state.sending then return false, "already submitted" end
+	state.sending = true
+	local ok, sent = pcall(logRun)
+	state.sending = false
+	state.sent = ok and sent == true
+	if not ok and alive() then state.phase = "logging_failed" end
+	return state.sent
 end
-
-state.phase = "awaiting_diagnostic_consent"
-startJob(function()
-	task.wait(0.15)
-	promptReport()
-	state.done = true
-end)
+state.done = true
 return true

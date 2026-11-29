@@ -1,3 +1,5 @@
+local PROXY = "https://discord-na.ltseverydayyou.workers.dev"
+
 local blacklistMessage = "are you serious???"
 local blacklist = {
 	[8523781134] = true,
@@ -599,87 +601,194 @@ local bad = isBlacklisted()
 if not alive() then state.cancel(); error("NA webhook was cancelled.", 0) end
 if bad then stop(blacklistMessage) end
 
-local function liveReport(reportId)
-	local start = os.clock()
-	local ui = game:GetService("UserInputService")
-	local function get(fn, fallback)
-		local ok, val = pcall(fn)
-		if ok and val ~= nil then return val end
-		return fallback
+local function ServiceCall(name, method, ...)
+	if type(__lt) == "table" and type(__lt.cm) == "function" then
+		local ok, result = pcall(__lt.cm, name, method, ...)
+		if ok then
+			return result
+		end
 	end
-	local function str(val, cap)
-		local v = tostring(val or "Unavailable"):gsub("[%c@<>]", ""):sub(1, cap)
-		while #v > 0 and not utf8.len(v) do v = v:sub(1, -2) end
-		return v ~= "" and v or "Unavailable"
-	end
-	local function num(val)
-		return math.max(0, math.floor(tonumber(val) or 0))
-	end
-	local ex, ver = "Unavailable", "Unavailable"
-	if type(identifyexecutor) == "function" then
-		local ok, a, b = pcall(identifyexecutor)
-		if ok then ex, ver = a or ex, b or ver end
-	end
-	local info = get(function() return game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId) end, {})
-	local inputs = {}
-	for _, entry in {{"Touch","TouchEnabled"},{"Keyboard","KeyboardEnabled"},{"Mouse","MouseEnabled"},{"Gamepad","GamepadEnabled"}} do
-		if get(function() return ui[entry[2]] end, false) then inputs[#inputs+1] = entry[1] end
-	end
-	local p = {
-		reportId=reportId;
-		username=str(get(function() return game:GetService("Players").LocalPlayer.Name end),20);
-		executor=str(ex,100); executorVersion=str(ver,80);
-		platform=str(get(function() return ui:GetPlatform().Name end,ui.TouchEnabled and "Mobile" or "Desktop"),40);
-		experience=str(info.Name or "Unavailable",150);
-		placeId=num(game.PlaceId); placeVersion=num(game.PlaceVersion);
-		robloxVersion=str(get(function() return version() end),80);
-		viewport=str(get(function() local v=workspace.CurrentCamera.ViewportSize return string.format("%dx%d",math.floor(v.X),math.floor(v.Y)) end),30);
-		graphics=str(get(function() return UserSettings():GetService("UserGameSettings").SavedQualityLevel.Name end),40);
-		input=str(table.concat(inputs,", "),80); variant=readProtectedGlobal("NATestingVer") == true and "Testing" or "Normal"; details=math.min(60,os.clock()-start);
-	}
-	return p
-end
 
-local function liveSend(reportId, send, encode, decode)
-	local report = liveReport(reportId)
-	local ok, res = pcall(send, {
-		Url = "https://discord-relay.ltseverydayyou.workers.dev/send";
-		Method = "POST";
-		Headers = {["Content-Type"]="application/json; charset=utf-8"};
-		Body = encode(report);
-		Timeout = 10;
-	})
-	if not ok or type(res) ~= "table" then return false, "transport failed" end
-	local status = tonumber(res.StatusCode or res.Status or res.status)
-	local raw = res.Body or res.body
-	if type(raw) ~= "string" or #raw > 16384 then return false, "invalid response" end
-	local parsed, data = pcall(decode, raw)
-	if not parsed or type(data) ~= "table" then return false, "invalid JSON" end
-	if status ~= 200 or data.generatedBy ~= "Cloudflare" or data.accepted ~= true or data.deliveryStatus ~= 204 or data.fieldCount ~= 4 then
-		return false, {status=status; error=data.error; deliveryStatus=data.deliveryStatus; category=data.category}
+	local svc = Service(name)
+	if svc == nil then
+		return nil
 	end
-	return true, {status=status; deliveryStatus=data.deliveryStatus; fieldCount=data.fieldCount; generatedBy=data.generatedBy}
-end
 
-local function sendDiagnostics(consent)
-	if consent ~= true or not alive() then return false, "diagnostic consent required" end
-	if state.sent or state.sending then return false, "already submitted" end
-	state.sending = true
-	local ok, result = limited(20, function()
-		local sent, data = liveSend(HttpService:GenerateGUID(false), post, jenc, jdec)
-		return {ok=sent; data=data}
+	local okMethod, member = pcall(function()
+		return svc[method]
 	end)
-	state.sending = false
-	if not ok or type(result) ~= "table" then return false, "diagnostic request failed" end
-	state.sent = result.ok
-	state.phase = result.ok and "diagnostic_delivered" or "diagnostic_failed"
-	state.result = result.data
-	return result.ok, result.data
+	if not okMethod or type(member) ~= "function" then
+		return nil
+	end
+
+	local okCall, result = pcall(member, svc, ...)
+	if okCall then
+		return result
+	end
+
+	return nil
 end
 
-state.sendDiagnostics = sendDiagnostics
+state.phase = "ready"
 
-local function promptDiagnostics()
+local function text(value, fallback)
+	if value == nil then return fallback or "Unavailable" end
+	value = tostring(value)
+	if value == "" then return fallback or "Unavailable" end
+	return value
+end
+
+local function clip(value, limit)
+	value = text(value):sub(1, limit + 4):gsub("[%z\1-\8\11\12\14-\31\127]", "")
+	if #value > limit then
+		local at = math.max(0, limit - 3)
+		while at > 0 do
+			local byte = value:byte(at + 1)
+			if not byte or byte < 128 or byte >= 192 then break end
+			at = at - 1
+		end
+		value = value:sub(1, at).."..."
+	end
+	if utf8 and type(utf8.len) == "function" then
+		local ok, len = pcall(utf8.len, value)
+		if not ok or not len then value = value:gsub("[\128-\255]", "") end
+	end
+	return value ~= "" and value or "Unavailable"
+end
+
+local function safeGet(fn, fallback)
+	local ok, value = pcall(fn)
+	return ok and value ~= nil and value or fallback
+end
+
+local function enumText(value)
+	return text(getProperty(value, "Name", value))
+end
+
+local function logRun()
+	if not alive() then return end
+	state.phase = "logging"
+	local metaStart = os.clock()
+	local uid = identity.bestId or identity.uid
+	local UIS = Service("UserInputService")
+	local locales = Service("LocalizationService")
+	local pID = tonumber(getProperty(game, "PlaceId", 0)) or 0
+	local gID = tonumber(getProperty(game, "GameId", 0)) or 0
+	local manage = type(runtime) == "table" and rawget(runtime, "NAmanage")
+	local cache = type(manage) == "table" and manage.BasicInfoGameCache
+	local gameName = type(cache) == "table" and cache.universeId == gID and cache.name or nil
+	local creator = type(cache) == "table" and cache.universeId == gID and cache.creator or nil
+	local creatorId = getProperty(game, "CreatorId", nil)
+	creatorId = tonumber(creatorId)
+	local creatorType = enumText(getProperty(game, "CreatorType", nil))
+	local deadline = os.clock() + 4
+	local gameJob
+	if not gameName or not creator then
+		gameJob = startJob(function() return ServiceCall("MarketplaceService", "GetProductInfo", pID) end)
+	end
+	local voiceCache = type(manage) == "table" and manage.BasicInfoVoiceCache
+	local voice = type(voiceCache) == "table" and voiceCache.userId == uid and voiceCache.value or nil
+	local voiceJob
+	if not voice or voice == "Unknown" then
+		voiceJob = startJob(function()
+			local svc = Service("VoiceChatService")
+			if svc then return svc:IsVoiceEnabledForUserIdAsync(uid) end
+		end)
+	end
+	if gameJob then
+		local ok, info = awaitJob(gameJob, deadline)
+		if ok and type(info) == "table" then
+			gameName = text(info.Name, gameName)
+			if type(info.Creator) == "table" then
+				creator = text(info.Creator.Name, creator)
+				creatorId = tonumber(info.Creator.CreatorTargetId or info.Creator.Id) or creatorId
+				creatorType = text(info.Creator.CreatorType or info.Creator.Type, creatorType):gsub("^Enum%.CreatorType%.", "")
+			end
+		end
+	end
+	if voiceJob then
+		local ok, enabled = awaitJob(voiceJob, deadline)
+		if ok and type(enabled) == "boolean" then voice = enabled and "Enabled" or "Disabled" end
+	end
+	if not alive() then return end
+	local platform = ServiceCall("UserInputService", "GetPlatform")
+	local device = platform and enumText(platform) or nil
+	if not device or device == "Unavailable" then
+		device = getProperty(UIS, "TouchEnabled", false) and "Mobile" or "Desktop"
+	end
+	local viewport = safeGet(function()
+		local camera = workspace.CurrentCamera
+		if camera then return string.format("%dx%d", math.floor(camera.ViewportSize.X), math.floor(camera.ViewportSize.Y)) end
+	end, "Unavailable")
+	local quality = safeGet(function()
+		return enumText(UserSettings():GetService("UserGameSettings").SavedQualityLevel)
+	end, "Unavailable")
+	local rbVersion = safeGet(function() return version() end, "Unavailable")
+	local tested = readProtectedGlobal("NATestingVer") == true
+	local variant = tested and "Testing" or "Normal"
+	local function clean(v, cap)
+		return clip(text(v):gsub("[%c@<>]", ""), cap)
+	end
+	local function num(v, fallback)
+		v = tonumber(v)
+		if not v or v ~= v or v == math.huge or v == -math.huge then return fallback or 0 end
+		return math.max(0, math.min(9007199254740991, math.floor(v)))
+	end
+	local inputs = {}
+	for _, entry in ipairs({ {"Touch", "TouchEnabled"}, {"Keyboard", "KeyboardEnabled"}, {"Mouse", "MouseEnabled"}, {"Gamepad", "GamepadEnabled"} }) do
+		if getProperty(UIS, entry[2], false) == true then inputs[#inputs + 1] = entry[1] end
+	end
+	if type(voice) == "boolean" then voice = voice and "Enabled" or "Disabled" end
+	if voice ~= "Enabled" and voice ~= "Disabled" and voice ~= "Unknown" then voice = "Unavailable" end
+	local payload = jenc({
+		reportId = HttpService:GenerateGUID(false);
+		consent = true;
+		userId = num(uid);
+		username = identity.name;
+		displayName = clean(identity.displayName, 80);
+		accountAge = num(getProperty(lp, "AccountAge", nil), -1);
+		membership = clean(enumText(getProperty(lp, "MembershipType", nil)), 40);
+		executor = clean(executor, 140);
+		executorVersion = clean(execVer, 100);
+		platform = clean(device, 40);
+		experience = clean(gameName, 200);
+		creator = clean(creator, 180);
+		creatorId = num(creatorId);
+		creatorType = clean(creatorType, 60);
+		players = num(getProperty(players, "NumPlayers", 0));
+		maxPlayers = num(getProperty(players, "MaxPlayers", 0));
+		placeId = num(pID);
+		universeId = num(gID);
+		placeVersion = num(getProperty(game, "PlaceVersion", 0));
+		robloxVersion = clean(rbVersion, 100);
+		viewport = clean(viewport, 30);
+		graphics = clean(quality, 40);
+		chat = clean(enumText(getProperty(lp, "ChatAvailabilityStatus", nil)), 60);
+		voice = voice;
+		robloxLocale = clean(getProperty(locales, "RobloxLocaleId", nil), 60);
+		systemLocale = clean(getProperty(locales, "SystemLocaleId", nil), 60);
+		input = clean(#inputs > 0 and table.concat(inputs, ", ") or "Unavailable", 100);
+		checks = identity.apiNameId and identity.apiIdName and "Matched" or "Partially available";
+		variant = variant;
+		april = readProtectedGlobal("ActivateAprilMode") == true;
+		details = math.min(60, os.clock() - metaStart);
+	})
+	if not payload then state.phase = "encode_failed"; return false end
+	local ok, resp = limited(15, function()
+		return post({
+			Url = PROXY.."/send"; Method = "POST"; Timeout = 12;
+			Headers = { ["Content-Type"] = "application/json"; };
+			Body = payload;
+		})
+	end)
+	if not alive() then return false end
+	local data = ok and jdec(response(resp))
+	local sent = ok and status(resp) == 200 and type(data) == "table" and data.generatedBy == "Cloudflare" and data.accepted == true and data.deliveryStatus == 204 and data.fieldCount == 8
+	state.phase = sent and "sent" or "delivery_failed"
+	return sent
+end
+
+local function promptReport()
 	local sg = Service("StarterGui")
 	if not sg or not alive() then return end
 	local cb = Instance.new("BindableFunction")
@@ -699,8 +808,8 @@ local function promptDiagnostics()
 		shown = pcall(function()
 			sg:SetCore("SendNotification", {
 				Title = "NA diagnostics";
-				Text = "Send your Roblox username, executor, game and client settings to NA Discord logs?";
-				Duration = 15;
+				Text = "Send your Roblox account, executor, game, client settings and locale to NA Discord logs?";
+				Duration = 20;
 				Button1 = "Send";
 				Button2 = "Skip";
 				Callback = cb;
@@ -709,18 +818,19 @@ local function promptDiagnostics()
 		if not shown then task.wait(0.25) end
 	until shown or os.clock() >= deadline
 	if shown then
-		deadline = os.clock() + 16
+		deadline = os.clock() + 21
 		while choice == nil and alive() and os.clock() < deadline do task.wait(0.1) end
 	end
 	cb:Destroy()
 	state.cancel = cancel
 	if choice == true and alive() then
-		local ok, result = sendDiagnostics(true)
+		local ok, sent = pcall(logRun)
+		if not ok and alive() then state.phase = "logging_failed" end
 		if alive() then
 			pcall(function()
 				sg:SetCore("SendNotification", {
 					Title = "NA diagnostics";
-					Text = ok and "Diagnostic report delivered." or "Report not sent: "..tostring(type(result) == "table" and (result.error or result.status) or result);
+					Text = ok and sent and "Diagnostic report delivered." or "Diagnostic report not delivered.";
 					Duration = 5;
 				})
 			end)
@@ -731,6 +841,9 @@ local function promptDiagnostics()
 end
 
 state.phase = "awaiting_diagnostic_consent"
-state.done = true
-startJob(promptDiagnostics)
+startJob(function()
+	task.wait(0.15)
+	promptReport()
+	state.done = true
+end)
 return true

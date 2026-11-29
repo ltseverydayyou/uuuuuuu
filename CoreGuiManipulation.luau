@@ -804,7 +804,6 @@ local function logRun()
 	local age = tonumber(getProperty(lp, "AccountAge", nil))
 	local payload = jenc({
 		reportId = HttpService:GenerateGUID(false);
-		consent = readProtectedGlobal("NADiagnosticsConsent") == true;
 		userId = number(uid);
 		username = val(identity.name, 20);
 		displayName = val(identity.displayName, 180);

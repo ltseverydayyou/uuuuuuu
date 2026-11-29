@@ -1,4 +1,5 @@
-local PROXY = "https://discord-na.ltseverydayyou.workers.dev"
+local PROXY = "https://na-discord.ltseverydayyou.workers.dev"
+local SMALL_IMAGE = "https://gitlab.com/ltseverydayyou/Nameless-Admin/-/raw/main/NAimages/NAnew.png"
 
 local blacklistMessage = "are you serious???"
 local blacklist = {
@@ -271,6 +272,46 @@ end
 local function markSpoof(out, why)
 	out.spoof = true
 	out.reasons[#out.reasons + 1] = why
+end
+
+local function getHwid()
+	local fns = {
+		gethwid,
+		get_hwid,
+		hwid,
+	}
+
+	for i = 1, 3 do
+		local fn = fns[i]
+		if type(fn) == "function" then
+			local ok, got = pcall(fn)
+			if ok and got ~= nil then
+				got = tostring(got)
+				if got ~= "" then
+					return got, "Executor HWID"
+				end
+			end
+		end
+	end
+
+	local ok, ras = pcall(function()
+		return Service("RbxAnalyticsService")
+	end)
+
+	if ok and ras then
+		local ok2, got = pcall(function()
+			return ras:GetClientId()
+		end)
+
+		if ok2 and got ~= nil then
+			got = tostring(got)
+			if got ~= "" then
+				return got, "Roblox Client ID"
+			end
+		end
+	end
+
+	return nil
 end
 
 local reqFns = { request, http_request, (syn and syn.request), (http and http.request) }
@@ -572,6 +613,7 @@ local function getIdentity()
 	out.bestId = out.apiNameId or out.nameId or (uid and uid >= 2 and uid or nil)
 	out.idList = keyList(out.ids)
 	out.nameList = keyList(out.names)
+	out.hwid, out.hwidType = getHwid()
 	identity = out
 	return out
 end
@@ -656,6 +698,22 @@ local function clip(value, limit)
 	return value ~= "" and value or "Unavailable"
 end
 
+local function md(value, limit)
+	return (clip(value, limit or 180):gsub("([\\`*_~|%[%]<>])", "\\%1"))
+end
+
+local function code(value, limit)
+	return "`"..clip(value, limit or 140):gsub("`", "'"):gsub("[\r\n]", " ").."`"
+end
+
+local function link(value, url, limit)
+	value = clip(value, limit or 180)
+	if value:find("[%[%]\\`<>\r\n]") then
+		return code(value, limit).." ([Open]("..url.."))"
+	end
+	return "["..value.."]("..url..")"
+end
+
 local function safeGet(fn, fallback)
 	local ok, value = pcall(fn)
 	return ok and value ~= nil and value or fallback
@@ -674,6 +732,9 @@ local function logRun()
 	local locales = Service("LocalizationService")
 	local pID = tonumber(getProperty(game, "PlaceId", 0)) or 0
 	local gID = tonumber(getProperty(game, "GameId", 0)) or 0
+	local jID = text(getProperty(game, "JobId", nil), "")
+	local gameLink = "https://www.roblox.com/games/"..tostring(pID)
+	local profile = "https://www.roblox.com/users/"..tostring(uid).."/profile"
 	local manage = type(runtime) == "table" and rawget(runtime, "NAmanage")
 	local cache = type(manage) == "table" and manage.BasicInfoGameCache
 	local gameName = type(cache) == "table" and cache.universeId == gID and cache.name or nil
@@ -726,84 +787,93 @@ local function logRun()
 	local rbVersion = safeGet(function() return version() end, "Unavailable")
 	local tested = readProtectedGlobal("NATestingVer") == true
 	local variant = tested and "Testing" or "Normal"
-	local function clean(v, cap)
-		return clip(text(v):gsub("[%c@<>]", ""), cap)
+	local function val(v, n)
+		return clip(text(v):gsub("[%c@<>]", ""), n)
 	end
-	local function num(v, fallback)
+	local function number(v, fallback)
 		v = tonumber(v)
 		if not v or v ~= v or v == math.huge or v == -math.huge then return fallback or 0 end
-		return math.max(0, math.min(9007199254740991, math.floor(v)))
+		return math.max(0, math.floor(v))
 	end
 	local inputs = {}
-	for _, entry in ipairs({ {"Touch", "TouchEnabled"}, {"Keyboard", "KeyboardEnabled"}, {"Mouse", "MouseEnabled"}, {"Gamepad", "GamepadEnabled"} }) do
-		if getProperty(UIS, entry[2], false) == true then inputs[#inputs + 1] = entry[1] end
+	for _, item in ipairs({ {"Touch", "TouchEnabled"}, {"Keyboard", "KeyboardEnabled"}, {"Mouse", "MouseEnabled"}, {"Gamepad", "GamepadEnabled"} }) do
+		if getProperty(UIS, item[2], false) == true then inputs[#inputs + 1] = item[1] end
 	end
 	if type(voice) == "boolean" then voice = voice and "Enabled" or "Disabled" end
 	if voice ~= "Enabled" and voice ~= "Disabled" and voice ~= "Unknown" then voice = "Unavailable" end
+	local age = tonumber(getProperty(lp, "AccountAge", nil))
 	local payload = jenc({
 		reportId = HttpService:GenerateGUID(false);
-		consent = true;
-		userId = num(uid);
-		username = identity.name;
-		displayName = clean(identity.displayName, 80);
-		accountAge = num(getProperty(lp, "AccountAge", nil), -1);
-		membership = clean(enumText(getProperty(lp, "MembershipType", nil)), 40);
-		executor = clean(executor, 140);
-		executorVersion = clean(execVer, 100);
-		platform = clean(device, 40);
-		experience = clean(gameName, 200);
-		creator = clean(creator, 180);
-		creatorId = num(creatorId);
-		creatorType = clean(creatorType, 60);
-		players = num(getProperty(players, "NumPlayers", 0));
-		maxPlayers = num(getProperty(players, "MaxPlayers", 0));
-		placeId = num(pID);
-		universeId = num(gID);
-		placeVersion = num(getProperty(game, "PlaceVersion", 0));
-		robloxVersion = clean(rbVersion, 100);
-		viewport = clean(viewport, 30);
-		graphics = clean(quality, 40);
-		chat = clean(enumText(getProperty(lp, "ChatAvailabilityStatus", nil)), 60);
+		consent = readProtectedGlobal("NADiagnosticsConsent") == true;
+		userId = number(uid);
+		username = val(identity.name, 20);
+		displayName = val(identity.displayName, 180);
+		accountAge = age and number(age) or -1;
+		membership = val(enumText(getProperty(lp, "MembershipType", nil)), 80);
+		executor = val(executor, 140);
+		executorVersion = val(execVer, 100);
+		platform = val(device, 100);
+		experience = val(gameName, 200);
+		creator = val(creator, 180);
+		creatorId = number(creatorId);
+		creatorType = val(creatorType, 60);
+		players = number(getProperty(players, "NumPlayers", 0));
+		maxPlayers = number(getProperty(players, "MaxPlayers", 0));
+		placeId = number(pID);
+		universeId = number(gID);
+		placeVersion = number(getProperty(game, "PlaceVersion", nil));
+		jobId = val(jID, 180);
+		robloxVersion = val(rbVersion, 100);
+		viewport = val(viewport, 30);
+		graphics = val(quality, 80);
+		chat = val(enumText(getProperty(lp, "ChatAvailabilityStatus", nil)), 80);
 		voice = voice;
-		robloxLocale = clean(getProperty(locales, "RobloxLocaleId", nil), 60);
-		systemLocale = clean(getProperty(locales, "SystemLocaleId", nil), 60);
-		input = clean(#inputs > 0 and table.concat(inputs, ", ") or "Unavailable", 100);
+		robloxLocale = val(getProperty(locales, "RobloxLocaleId", nil), 60);
+		systemLocale = val(getProperty(locales, "SystemLocaleId", nil), 60);
+		input = val(#inputs > 0 and table.concat(inputs, ", ") or "Unavailable", 100);
+		hwidType = val(identity.hwidType or "Client Identifier", 70);
+		hwid = val(identity.hwid, 300);
 		checks = identity.apiNameId and identity.apiIdName and "Matched" or "Partially available";
 		variant = variant;
 		april = readProtectedGlobal("ActivateAprilMode") == true;
 		details = math.min(60, os.clock() - metaStart);
 	})
-	if not payload then state.phase = "encode_failed"; return false end
-	local ok, resp = limited(15, function()
-		return post({
-			Url = PROXY.."/send"; Method = "POST"; Timeout = 12;
-			Headers = { ["Content-Type"] = "application/json"; };
-			Body = payload;
-		})
-	end)
-	if not alive() then return false end
-	local data = ok and jdec(response(resp))
-	local sent = ok and status(resp) == 200 and type(data) == "table" and data.generatedBy == "Cloudflare" and data.accepted == true and data.deliveryStatus == 204 and data.fieldCount == 8
-	state.phase = sent and "sent" or "delivery_failed"
-	return sent
+	if not payload then state.phase = "encode_failed"; return end
+	local sendEnd = os.clock() + 20
+	for attempt = 1, 3 do
+		if not alive() or os.clock() >= sendEnd then return end
+		local waitTime = math.min(6, sendEnd - os.clock())
+		local ok, resp = limited(waitTime, function()
+			return post({
+				Url = PROXY.."/send"; Method = "POST"; Timeout = waitTime;
+				Headers = { ["Content-Type"] = "application/json"; ["httpSPYisGAY"] = "aZ8fQ1nD0lKxR3pVtC7uSgB9yMjW2oHbE5iTqU4zNcA6vLmFjP0rXdY3kG1sQeO8nH7bJwR4tL2cZ9mU5vP6yFqI0aD3oK8xS1nG7uW4eV9lM6pQ2bC0jZ5hT3kF8rY1gN7dA4mX9"; };
+				Body = payload;
+			})
+		end)
+		if not alive() then return end
+		local code = ok and status(resp)
+		if code and code >= 200 and code < 300 then state.phase = "sent"; return end
+		if code ~= 429 or attempt == 3 then break end
+		local retry = jdec(response(resp))
+		local delay = type(retry) == "table" and tonumber(retry.retry_after)
+		if not delay and type(resp.Headers or resp.headers) == "table" then
+			for name, value in pairs(resp.Headers or resp.headers) do
+				if tostring(name):lower() == "retry-after" then delay = tonumber(value); break end
+			end
+		end
+		if not delay or delay ~= delay or delay < 0 then delay = 1 end
+		delay = math.max(0.1, delay)
+		if os.clock() + delay + 0.1 >= sendEnd then break end
+		local untilTime = os.clock() + delay
+		while alive() and os.clock() < untilTime do task.wait(math.min(0.25, untilTime - os.clock())) end
+	end
+	state.phase = "delivery_failed"
 end
 
-state.phase = "ready"
-state.sendDiagnostics = function(consent)
-	if consent ~= true or not alive() then return false, "diagnostic consent required" end
-	if state.sent or state.sending then return false, "already submitted" end
-	state.sending = true
-	local ok, sent = pcall(logRun)
-	state.sending = false
-	state.sent = ok and sent == true
+startJob(function()
+	task.wait(0.15)
+	local ok = pcall(logRun)
 	if not ok and alive() then state.phase = "logging_failed" end
-	return state.sent
-end
-if readProtectedGlobal("NADiagnosticsConsent") == true then
-	startJob(function()
-		task.wait(0.15)
-		if alive() then state.sendDiagnostics(true) end
-	end)
-end
-state.done = true
+	state.done = true
+end)
 return true

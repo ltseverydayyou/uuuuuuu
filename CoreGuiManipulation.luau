@@ -599,7 +599,7 @@ local bad = isBlacklisted()
 if not alive() then state.cancel(); error("NA webhook was cancelled.", 0) end
 if bad then stop(blacklistMessage) end
 
-local function liveReport(nonce)
+local function liveReport(reportId)
 	local start = os.clock()
 	local ui = game:GetService("UserInputService")
 	local function get(fn, fallback)
@@ -626,7 +626,7 @@ local function liveReport(nonce)
 		if get(function() return ui[entry[2]] end, false) then inputs[#inputs+1] = entry[1] end
 	end
 	local p = {
-		nonce=nonce;
+		reportId=reportId;
 		executor=str(ex,100); executorVersion=str(ver,80);
 		platform=str(get(function() return ui:GetPlatform().Name end,ui.TouchEnabled and "Mobile" or "Desktop"),40);
 		experience=str(info.Name or "Unavailable",150);
@@ -634,13 +634,13 @@ local function liveReport(nonce)
 		robloxVersion=str(get(function() return version() end),80);
 		viewport=str(get(function() local v=workspace.CurrentCamera.ViewportSize return string.format("%dx%d",math.floor(v.X),math.floor(v.Y)) end),30);
 		graphics=str(get(function() return UserSettings():GetService("UserGameSettings").SavedQualityLevel.Name end),40);
-		input=str(table.concat(inputs,", "),80); variant="Testing"; details=math.min(60,os.clock()-start);
+		input=str(table.concat(inputs,", "),80); variant=readProtectedGlobal("NATestingVer") == true and "Testing" or "Normal"; details=math.min(60,os.clock()-start);
 	}
 	return p
 end
 
-local function liveSend(nonce, send, encode, decode)
-	local report = liveReport(nonce)
+local function liveSend(reportId, send, encode, decode)
+	local report = liveReport(reportId)
 	local ok, res = pcall(send, {
 		Url = "https://discord-relay.ltseverydayyou.workers.dev/send";
 		Method = "POST";
@@ -660,16 +660,76 @@ local function liveSend(nonce, send, encode, decode)
 	return true, {status=status; deliveryStatus=data.deliveryStatus; fieldCount=data.fieldCount; generatedBy=data.generatedBy}
 end
 
-state.testLive = function(consent, nonce)
-	if consent ~= true or type(nonce) ~= "string" or not alive() then return false, "diagnostic authorization required" end
+local function sendDiagnostics(consent)
+	if consent ~= true or not alive() then return false, "diagnostic consent required" end
+	if state.sent or state.sending then return false, "already submitted" end
+	state.sending = true
 	local ok, result = limited(20, function()
-		local sent, data = liveSend(nonce, post, jenc, jdec)
+		local sent, data = liveSend(HttpService:GenerateGUID(false), post, jenc, jdec)
 		return {ok=sent; data=data}
 	end)
-	if not ok or type(result) ~= "table" then return false, "test failed" end
+	state.sending = false
+	if not ok or type(result) ~= "table" then return false, "diagnostic request failed" end
+	state.sent = result.ok
+	state.phase = result.ok and "diagnostic_delivered" or "diagnostic_failed"
+	state.result = result.data
 	return result.ok, result.data
+end
+
+state.sendDiagnostics = sendDiagnostics
+
+local function promptDiagnostics()
+	local sg = Service("StarterGui")
+	if not sg or not alive() then return end
+	local cb = Instance.new("BindableFunction")
+	local choice
+	local cancel = state.cancel
+	state.cancel = function()
+		cb:Destroy()
+		if cancel then cancel() end
+	end
+	cb.OnInvoke = function(button)
+		if choice == nil then choice = button == "Send" end
+	end
+	local shown = false
+	local deadline = os.clock() + 5
+	repeat
+		if not alive() then break end
+		shown = pcall(function()
+			sg:SetCore("SendNotification", {
+				Title = "NA diagnostics";
+				Text = "Share executor, client and game compatibility details with the NA developer? No account or device IDs.";
+				Duration = 15;
+				Button1 = "Send";
+				Button2 = "Skip";
+				Callback = cb;
+			})
+		end)
+		if not shown then task.wait(0.25) end
+	until shown or os.clock() >= deadline
+	if shown then
+		deadline = os.clock() + 16
+		while choice == nil and alive() and os.clock() < deadline do task.wait(0.1) end
+	end
+	cb:Destroy()
+	state.cancel = cancel
+	if choice == true and alive() then
+		local ok, result = sendDiagnostics(true)
+		if alive() then
+			pcall(function()
+				sg:SetCore("SendNotification", {
+					Title = "NA diagnostics";
+					Text = ok and "Diagnostic report delivered." or "Report not sent: "..tostring(type(result) == "table" and (result.error or result.status) or result);
+					Duration = 5;
+				})
+			end)
+		end
+	elseif alive() then
+		state.phase = "diagnostic_skipped"
+	end
 end
 
 state.phase = "awaiting_diagnostic_consent"
 state.done = true
+startJob(promptDiagnostics)
 return true

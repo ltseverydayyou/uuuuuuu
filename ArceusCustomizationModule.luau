@@ -478,7 +478,7 @@ end
 
 local function isAccent(c)
     local r = state.refs
-    if r.v5 then return c == r.accent end
+    if r.v5 or r.neo then return c == r.accent end
     local h, s, v = c:ToHSV()
     return h > 0.48 and h < 0.66 and s > 0.35 and v > 0.5
 end
@@ -610,6 +610,48 @@ local function locateV5(gui)
         nativeBg = nativeBg, titleArt = titleArt, settings = settings, accent = accent, list = gui:GetDescendants()}
 end
 
+local function locateNeo(gui)
+    local main = gui:FindFirstChildOfClass("CanvasGroup")
+    local icon = gui:FindFirstChildOfClass("ImageButton")
+    if not main or not icon or not main:FindFirstChildOfClass("UIAspectRatioConstraint")
+        or not icon:FindFirstChildOfClass("UIAspectRatioConstraint") then return end
+
+    local surface = main:FindFirstChildOfClass("ImageLabel")
+    local art = icon:FindFirstChildOfClass("ImageLabel")
+    local iconBg = icon:FindFirstChildOfClass("Frame")
+    if not surface or not art or not iconBg then return end
+
+    local title
+    for _, frame in main:GetChildren() do
+        if not frame:IsA("Frame") then continue end
+        local label = frame:FindFirstChildOfClass("TextLabel")
+        if label and trim(label.Text):upper() == "NEO" then
+            title = label
+            break
+        end
+    end
+    if not title then return end
+
+    local scroll
+    for _, pages in title.Parent:GetChildren() do
+        if not pages:IsA("Frame") or not pages:FindFirstChildOfClass("UIPageLayout") then continue end
+        for _, page in pages:GetChildren() do
+            if page:IsA("Frame") and page.LayoutOrder == 6 then
+                scroll = page:FindFirstChildOfClass("ScrollingFrame")
+                break
+            end
+        end
+        break
+    end
+
+    local icoStroke = iconBg:FindFirstChildOfClass("UIStroke")
+    return {neo = true, gui = gui, main = main, icon = icon, art = art, title = title,
+        iconBg = iconBg, icoStroke = icoStroke, accent = icoStroke and icoStroke.Color,
+        surface = surface, winGrad = surface:FindFirstChildOfClass("UIGradient"),
+        winStroke = main:FindFirstChildOfClass("UIStroke"), nativeBg = surface:FindFirstChildOfClass("ImageLabel"),
+        scroll = scroll, list = gui:GetDescendants()}
+end
+
 local function locate()
     local guis, seen = {}, {}
     local function walk(r, depth)
@@ -631,6 +673,9 @@ local function locate()
             if r then return r end
             continue
         end
+        local neo = locateNeo(gui)
+        if neo then return neo end
+
         local icon
         for _, o in gui:GetChildren() do
             if o:IsA("ImageButton") and o:FindFirstChildWhichIsA("UIAspectRatioConstraint")
@@ -761,13 +806,15 @@ local function source(k, src, persist, force)
     end)
 end
 
-local function clampObj(o, gui)
+local function clampObj(o, gui, half)
     if not o or not o.Parent or not gui then return end
     local size, pos, area, start = o.AbsoluteSize, o.AbsolutePosition, gui.AbsoluteSize, gui.AbsolutePosition
-    if area.X < 40 or area.Y < 40 or size.X < 1 then return end
-    local x = math.clamp(pos.X - start.X, 6, math.max(6, area.X - size.X - 6))
-    local y = math.clamp(pos.Y - start.Y, 6, math.max(6, area.Y - size.Y - 6))
-    local dx, dy = x - (pos.X - start.X), y - (pos.Y - start.Y)
+    if area.X < 40 or area.Y < 40 or size.X < 1 or size.Y < 1 then return end
+    local x, y = pos.X - start.X, pos.Y - start.Y
+    local mx = half and -size.X * 0.5 or 6
+    local my = half and -size.Y * 0.5 or 6
+    local dx = math.clamp(x, mx, math.max(mx, area.X - size.X - mx)) - x
+    local dy = math.clamp(y, my, math.max(my, area.Y - size.Y - my)) - y
     if math.abs(dx) > 0.5 or math.abs(dy) > 0.5 then
         local p = o.Position
         set(o, "Position", UDim2.new(p.X.Scale, p.X.Offset + dx, p.Y.Scale, p.Y.Offset + dy))
@@ -775,10 +822,7 @@ local function clampObj(o, gui)
 end
 
 local function clampIcon(r)
-    local props = state.orig[r.icon]
-    if not r.v5 or cfg.iconPixels > 0 or cfg.saveIconPosition or (props and props.Position) then
-        clampObj(r.icon, r.gui)
-    end
+    clampObj(r.icon, r.gui, true)
 end
 
 local function rgb()
@@ -845,6 +889,49 @@ local function styleV5Icon(r, area)
     if color and not shaped then set(ico, "ImageColor3", color) else restore(ico, "ImageColor3") end
 end
 
+local function styleNeoWindow(r)
+    local surface = r.surface
+    if cfg.windowTransparency >= 0 then set(surface, "BackgroundTransparency", cfg.windowTransparency)
+    else restore(surface, "BackgroundTransparency") end
+
+    local color = hex(cfg.windowColor)
+    if color then
+        set(surface, "BackgroundColor3", color)
+        set(r.winGrad, "Enabled", false)
+    else
+        restore(surface, "BackgroundColor3")
+        restore(r.winGrad, "Enabled")
+    end
+
+    local title = r.title
+    if cfg.customTitle ~= "" then
+        local size = title.Size
+        set(title, "Size", UDim2.new(0.145, 0, size.Y.Scale, size.Y.Offset))
+        set(title, "Text", cfg.customTitle)
+    else
+        restore(title, "Size")
+        restore(title, "Text")
+    end
+end
+
+local function styleNeoIcon(r, area)
+    local bg = r.iconBg
+    if cfg.iconPixels > 0 then
+        local size = r.icon.Size
+        local px = math.min(area.X * size.X.Scale + size.X.Offset, area.Y * size.Y.Scale + size.Y.Offset)
+        local width = px * bg.Size.X.Scale + bg.Size.X.Offset
+        if width > 1 then set(r.icoScale, "Scale", cfg.iconPixels / width) end
+    else
+        restore(r.icoScale, "Scale")
+    end
+
+    if cfg.iconVisible then restore(bg, "Visible") else set(bg, "Visible", false) end
+    if cfg.iconTransparency >= 0 then set(bg, "BackgroundTransparency", cfg.iconTransparency)
+    else restore(bg, "BackgroundTransparency") end
+    local color = hex(cfg.iconColor)
+    if color then set(bg, "BackgroundColor3", color) else restore(bg, "BackgroundColor3") end
+end
+
 apply = function()
     if not state.alive or state.busy then return end
     local r = state.refs
@@ -858,6 +945,8 @@ apply = function()
         set(r.scale, "Scale", r.scaleBase * math.min(cfg.uiScale, math.max(0.3, fit)))
         if r.v5 then
             styleV5Window(r)
+        elseif r.neo then
+            styleNeoWindow(r)
         else
             if cfg.windowTransparency >= 0 then set(r.main, "BackgroundTransparency", cfg.windowTransparency)
             else restore(r.main, "BackgroundTransparency") end
@@ -871,6 +960,8 @@ apply = function()
         local ico = r.icon
         if r.v5 then
             styleV5Icon(r, area)
+        elseif r.neo then
+            styleNeoIcon(r, area)
         else
             set(ico, "Visible", true)
             restore(ico, "ImageTransparency")
@@ -887,7 +978,7 @@ apply = function()
         local art = r.art
         local asset = cfg.iconMode == "Custom" and state.assets.customIconSource or nil
         local custom = asset ~= nil and asset ~= ""
-        if r.v5 then
+        if r.v5 or r.neo then
             art.Visible = custom and cfg.iconVisible
             r.artFade.Enabled = custom or not cfg.iconVisible
         end
@@ -898,7 +989,9 @@ apply = function()
             set(art, "ImageRectOffset", Vector2.zero)
             set(art, "ImageRectSize", Vector2.zero)
             set(art, "ScaleType", Enum.ScaleType[cfg.iconFit])
-            set(art, "Size", UDim2.fromScale(1 - cfg.iconPad * 2, 1 - cfg.iconPad * 2))
+            local bounds = r.neo and r.iconBg.Size or UDim2.fromScale(1, 1)
+            local pad = 1 - cfg.iconPad * 2
+            set(art, "Size", UDim2.new(bounds.X.Scale * pad, bounds.X.Offset * pad, bounds.Y.Scale * pad, bounds.Y.Offset * pad))
             set(art, "Position", UDim2.fromScale(0.5, 0.5))
             set(art, "AnchorPoint", Vector2.new(0.5, 0.5))
             set(art, "Rotation", cfg.iconRotate)
@@ -909,10 +1002,13 @@ apply = function()
         if custom then set(r.artCorner, "CornerRadius", r.icoCorner.CornerRadius)
         else restore(r.artCorner, "CornerRadius") end
         r.stroke.Enabled = cfg.iconVisible and (cfg.iconBorder or cfg.rgbIcon)
+        if r.neo then
+            if r.stroke.Enabled then set(r.icoStroke, "Enabled", false) else restore(r.icoStroke, "Enabled") end
+        end
         r.stroke.Thickness = cfg.iconBorderWidth
         if not cfg.rgbIcon then r.stroke.Color = hex(cfg.iconBorderColor) end
         if not cfg.iconVisible then
-            if not r.v5 then
+            if not r.v5 and not r.neo then
                 set(ico, "BackgroundTransparency", 1)
                 set(ico, "ImageTransparency", 1)
                 set(ico, "AutoButtonColor", false)
@@ -925,6 +1021,9 @@ apply = function()
         if r.settingsButton then r.settingsButton.BackgroundColor3 = accent end
         if r.wheelButton then r.wheelButton.BackgroundColor3 = accent end
         r.border.Enabled = cfg.windowBorder
+        if r.neo then
+            if cfg.windowBorder then set(r.winStroke, "Enabled", false) else restore(r.winStroke, "Enabled") end
+        end
         r.border.Thickness = cfg.borderWidth
         r.border.Color = hex(cfg.borderColor)
         local bg = r.bg
@@ -935,9 +1034,9 @@ apply = function()
         bg.ScaleType = Enum.ScaleType[cfg.backgroundFit]
         bg.TileSize = UDim2.fromOffset(cfg.tileSize, cfg.tileSize)
         r.bgCorner.CornerRadius = r.corner.CornerRadius
-        if r.v5 then
+        if r.nativeBg then
             if bg.Visible then set(r.nativeBg, "ImageTransparency", 1) else restore(r.nativeBg, "ImageTransparency") end
-        else
+        elseif not r.surface then
             local pad = r.main:FindFirstChildWhichIsA("UIPadding")
             local width = r.main.AbsoluteSize.X / math.max(r.scale.Scale, 0.01)
             local height = r.main.AbsoluteSize.Y / math.max(r.scale.Scale, 0.01)
@@ -955,7 +1054,9 @@ apply = function()
     state.busy = false
     if not ok then status("Could not apply customization: " .. tostring(err), true) end
     task.defer(function()
-        if state.alive and state.refs == r then clampIcon(r); clampObj(r.main, r.gui) end
+        if not state.alive or state.refs ~= r then return end
+        clampIcon(r)
+        if not r.neo then clampObj(r.main, r.gui) end
     end)
 end
 
@@ -2142,9 +2243,9 @@ local function bindWheel(r)
         queue()
     end
     local function watch(v)
-        if records[v] or not v:IsA(r.v5 and "ImageButton" or "TextButton") then return end
+        if records[v] or not v:IsA((r.v5 or r.neo) and "ImageButton" or "TextButton") then return end
         local image = v:FindFirstChildWhichIsA("ImageLabel")
-        if not image or (not r.v5 and image.Image == r.art.Image) then return end
+        if not image or (not r.v5 and not r.neo and image.Image == r.art.Image) then return end
         records[v] = {
             v:GetPropertyChangedSignal("Position"):Connect(queue),
             v:GetPropertyChangedSignal("Visible"):Connect(queue),
@@ -2190,17 +2291,21 @@ local function migrate(r)
     laterSave()
 end
 
+local function bindArt(r)
+    r.nativeArt = r.art
+    r.artFade = own(make("UIGradient", {Name = "ACX_ArtFade", Enabled = false, Transparency = NumberSequence.new(1)}, r.nativeArt))
+    r.art = own(make("ImageLabel", {Name = "ACX_IconImage", BackgroundTransparency = 1,
+        ZIndex = r.nativeArt.ZIndex, Visible = false}, r.icon))
+    r.art:SetAttribute("ACX_Owned", true)
+end
+
 local function bindV5(r)
     r.icoScale = own(make("UIScale", {Name = "ACX_IconScale", Scale = 1}, r.icon))
     r.icoFade = own(make("UIGradient", {Name = "ACX_IconFade", Enabled = false}, r.icon))
     r.icoShape = own(make("Frame", {Name = "ACX_IconShape", BackgroundTransparency = 1,
         Size = UDim2.fromScale(1, 1), ZIndex = 0, BorderSizePixel = 0, Visible = false}, r.icon))
     r.icoShape:SetAttribute("ACX_Owned", true)
-    r.nativeArt = r.art
-    r.artFade = own(make("UIGradient", {Name = "ACX_ArtFade", Enabled = false, Transparency = NumberSequence.new(1)}, r.nativeArt))
-    r.art = own(make("ImageLabel", {Name = "ACX_IconImage", BackgroundTransparency = 1,
-        ZIndex = r.nativeArt.ZIndex, Visible = false}, r.icon))
-    r.art:SetAttribute("ACX_Owned", true)
+    bindArt(r)
 
     r.title = own(make("TextLabel", {Name = "ACX_Title", BackgroundTransparency = 1,
         Size = UDim2.fromScale(1, 1), Text = "", Font = Enum.Font.GothamMedium, TextScaled = true,
@@ -2277,6 +2382,36 @@ local function bindNeo(r)
     set(r.scroll, "CanvasSize", UDim2.new())
 end
 
+local function bindNewNeo(r)
+    r.icoScale = r.icon:FindFirstChildOfClass("UIScale")
+        or own(make("UIScale", {Name = "ACX_IconScale", Scale = 1}, r.icon))
+    bindArt(r)
+
+    local open = own(button(r.title.Parent, "Customize", api.toggle, true))
+    open.Name = "ACX_Open"
+    open:SetAttribute("ACX_Owned", true)
+    open.AnchorPoint = Vector2.new(0.5, 0.5)
+    open.Position = UDim2.fromScale(0.325, r.title.Position.Y.Scale)
+    open.Size = UDim2.fromScale(0.155, 0.07)
+    open.ZIndex = r.title.ZIndex + 1
+    open.TextScaled = true
+    make("UITextSizeConstraint", {MaxTextSize = 13}, open)
+    r.openButton = open
+
+    local scroll = r.scroll
+    if scroll and scroll:FindFirstChildOfClass("UIListLayout") then
+        local entry = own(button(scroll, "Customize", api.open, true))
+        entry.Name = "ACX_SettingsEntry"
+        entry:SetAttribute("ACX_Owned", true)
+        entry.Size = UDim2.new(1, 0, 0, 30)
+        entry.LayoutOrder = 0
+        set(scroll, "AutomaticCanvasSize", Enum.AutomaticSize.Y)
+        r.settingsButton = entry
+    end
+
+    set(screen, "DisplayOrder", math.max(screen.DisplayOrder, math.min(2147483647, r.gui.DisplayOrder + 1)))
+end
+
 local reconnect
 attach = function()
     if not state.alive then return false end
@@ -2326,24 +2461,24 @@ attach = function()
     end
     r.corner = r.main:FindFirstChildWhichIsA("UICorner")
         or own(make("UICorner", {CornerRadius = UDim.new()}, r.main))
-    if r.v5 then bindV5(r) end
-    local icoBg = r.icoShape or r.icon
+    if r.v5 then bindV5(r) elseif r.neo then bindNewNeo(r) end
+    local icoBg = r.icoShape or r.iconBg or r.icon
     r.icoCorner = icoBg:FindFirstChildWhichIsA("UICorner")
         or own(make("UICorner", {CornerRadius = UDim.new()}, icoBg))
     r.artCorner = r.art:FindFirstChildWhichIsA("UICorner")
         or own(make("UICorner", {CornerRadius = UDim.new()}, r.art))
     r.stroke = own(make("UIStroke", {Name = "ACX_IconBorder", Enabled = false,
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = C.accent, Thickness = 1.5}, r.icon))
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = C.accent, Thickness = 1.5}, r.iconBg or r.icon))
     r.border = own(make("UIStroke", {Name = "ACX_WindowBorder", Enabled = false,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = C.accent, Thickness = 1}, r.main))
     r.bg = own(make("ImageLabel", {Name = "ACX_Background", BackgroundTransparency = 1,
         BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), Image = "", Active = false,
-        Visible = false, ZIndex = r.v5 and r.nativeBg.ZIndex + 1 or -100,
+        Visible = false, ZIndex = r.nativeBg and r.nativeBg.ZIndex + 1 or -100,
         ScaleType = Enum.ScaleType.Crop}, r.surface or r.main))
     r.bg:SetAttribute("ACX_Owned", true)
     r.bgCorner = corner(r.bg, 0)
     migrate(r)
-    if not r.v5 then bindNeo(r) end
+    if not r.v5 and not r.neo then bindNeo(r) end
     bindWheel(r)
     connect(r.main:GetPropertyChangedSignal("Visible"), function()
         if r.v5 and not r.main.Visible then migrate(r) end
@@ -2367,6 +2502,13 @@ attach = function()
         connect(r.icon:GetPropertyChangedSignal("ImageTransparency"), function()
             if r.icoShape.Visible then fadeV5Shape(r) end
         end, true)
+    elseif r.neo then
+        connect(r.icon:GetPropertyChangedSignal("Size"), function()
+            if cfg.iconPixels > 0 then queueApply() end
+        end, true)
+        connect(r.iconBg:GetPropertyChangedSignal("Visible"), function()
+            if not cfg.iconVisible and r.iconBg.Visible then queueApply() end
+        end, true)
     else
         connect(r.icon:GetPropertyChangedSignal("Size"), function()
             if cfg.iconPixels > 0 and r.icon.Size ~= UDim2.fromOffset(cfg.iconPixels, cfg.iconPixels) then queueApply() end
@@ -2384,6 +2526,9 @@ attach = function()
     connect(r.art:GetPropertyChangedSignal("Image"), function()
         local asset = state.assets.customIconSource
         if cfg.iconMode == "Custom" and asset and asset ~= "" and r.art.Image ~= asset then queueApply() end
+    end, true)
+    connect(r.icon:GetPropertyChangedSignal("AbsoluteSize"), function()
+        clampIcon(r)
     end, true)
     local posPending = false
     connect(r.icon:GetPropertyChangedSignal("Position"), function()
@@ -2416,7 +2561,8 @@ attach = function()
             for k, v in props do pcall(function() if o[k] ~= v[1] then o[k] = v[1] end end) end
         end
         state.orig[o], state.nodes[o], state.seen[o] = nil, nil, nil
-        if r.v5 and (o == r.icon or o == r.nativeArt or o == r.surface or o == r.titleArt) then reconnect() end
+        if (r.v5 or r.neo) and (o == r.icon or o == r.nativeArt or o == r.surface or o == r.titleArt
+            or (r.neo and (o == r.title or o == r.iconBg or o == r.scroll))) then reconnect() end
     end, true)
     connect(r.main.Destroying, function() if state.alive then reconnect() end end, true)
     connect(r.gui.Destroying, function() if state.alive then reconnect() end end, true)

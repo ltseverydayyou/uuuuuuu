@@ -81,7 +81,7 @@ local branch = "main"
 local importCache = {}
 
 local function getAssetUrl(asset)
-    return ("https://raw.githubusercontent.com/%s/%s/%s/%s/%s.lua"):format(user, repo, branch, repoPath, asset)
+    return ("https://%s.gitlab.io/%s/%s/%s.lua"):format(user, repo, repoPath, asset)
 end
 
 local function fetchAsset(asset)
@@ -269,13 +269,26 @@ end
 useMethods(globalMethods)
 
 local HttpService = __betterGetService("HttpService")
-local releaseInfo = { tag_name = branch }
+local releaseInfo = { tag_name = "gitlab:" .. branch }
 do
-    local ran, response = pcall(game.HttpGetAsync, game, ("https://api.github.com/repos/%s/%s/releases"):format(user, repo))
-    if ran then
-        local decoded = HttpService:JSONDecode(response)
-        if type(decoded) == "table" and decoded[1] and decoded[1].tag_name then
-            releaseInfo = decoded[1]
+    local api = "https://gitlab.com/api/v4/projects/" .. HttpService:UrlEncode(user .. "/" .. repo)
+
+    local function getLatest(url)
+        local ok, result = pcall(function()
+            return HttpService:JSONDecode(game:HttpGetAsync(url))
+        end)
+        if ok and type(result) == "table" and type(result[1]) == "table" then
+            return result[1]
+        end
+    end
+
+    local release = getLatest(api .. "/releases?per_page=1")
+    if release and type(release.tag_name) == "string" then
+        releaseInfo = release
+    else
+        local commit = getLatest(api .. "/repository/commits?ref_name=" .. HttpService:UrlEncode(branch) .. "&path=" .. HttpService:UrlEncode(repoPath) .. "&per_page=1")
+        if commit and type(commit.id) == "string" then
+            releaseInfo.tag_name = commit.id
         end
     end
 end

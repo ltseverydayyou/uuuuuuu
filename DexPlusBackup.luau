@@ -2,7 +2,7 @@
 local _dex_boot = {
 	hostEnv = type(__NARootHost) == "table" and __NARootHost or ((getgenv and getgenv()) or _G or {}),
 	launch = getfenv(),
-	patch = "2026-11-08-remote-caller-1",
+	patch = "2026-12-04-player-init-1",
 	kind = "modular",
 }
 _dex_boot.hostGetfenv = _dex_boot.hostEnv.getfenv or getfenv
@@ -472,12 +472,58 @@ DefaultSettings = (function()
 	}
 end)()
 
+local function getService(name)
+	local ok, serv = pcall(function()
+		return cref(game:GetService(name))
+	end)
+	if ok and typeof(serv) == "Instance" then
+		return serv
+	end
+	ok, serv = pcall(function()
+		return game:GetService(name)
+	end)
+	if ok and typeof(serv) == "Instance" then
+		return serv
+	end
+	ok, serv = pcall(__lt.cs, name, cref)
+	if ok and typeof(serv) == "Instance" then
+		return serv
+	end
+end
+
 local service = setmetatable({},{__index = function(self,name)
-	local serv
-	serv = __lt.cs(name, cref)
-	self[name] = serv
+	local serv = getService(name)
+	if serv then
+		rawset(self, name, serv)
+	end
 	return serv
 end})
+
+local function getPlayer()
+	local deadline = os.clock() + 15
+	repeat
+		local serv = getService("Players")
+		if serv then
+			local ok, player = pcall(function()
+				return serv.LocalPlayer
+			end)
+			if ok and typeof(player) == "Instance" then
+				rawset(service, "Players", serv)
+				return player
+			end
+		end
+		local ok, players, player = pcall(function()
+			local players = game:GetService("Players")
+			return players, players.LocalPlayer
+		end)
+		if ok and typeof(player) == "Instance" then
+			rawset(service, "Players", players)
+			return player
+		end
+		task.wait(0.1)
+	until os.clock() >= deadline
+	error("Dex initialization failed: Players.LocalPlayer unavailable after 15 seconds", 0)
+end
 
 
 local function decodeBase64(data)
@@ -534,7 +580,7 @@ local function decodeBase64(data)
 
 	return false, "Base64 decode failed"
 end
-local plr = service.Players.LocalPlayer or service.Players.PlayerAdded:Wait()
+local plr = getPlayer()
 
 local create = function(data)
 	local insts = {}
@@ -983,7 +1029,7 @@ Main = (function()
 			if Main.Elevated then
 				gui.Parent = service.CoreGui
 			else
-				gui.Parent = service.Players.LocalPlayer:WaitForChild("PlayerGui")
+				gui.Parent = plr:WaitForChild("PlayerGui")
 			end
 		end
 	end
@@ -1833,7 +1879,7 @@ Main = (function()
 
 			local function getLocalHumanoid()
 				local ok, player = pcall(function()
-					return __lt.cs("Players", cloneref).LocalPlayer
+					return plr
 				end)
 				local character = ok and player and player.Character
 				if character then

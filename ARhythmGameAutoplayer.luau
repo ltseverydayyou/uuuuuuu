@@ -1,4 +1,4 @@
-if game.GameId ~= 10768160184 and game.PlaceId ~= 99478661441431 then
+if game.GameId ~= 10768160184 then
     error("This script supports A Rhythm Game.")
 end
 

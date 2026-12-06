@@ -91,16 +91,25 @@ local Stats = __lt.cs("Stats", cloneref);
 local GuiService = __lt.cs("GuiService", cloneref);
 local HttpService = __lt.cs("HttpService", cloneref);
 local VirtualInputManager = __lt.cs("VirtualInputManager", cloneref);
+local vimHold = false;
 local function fireVim()
-	local ok1 = pcall(function()
-		VirtualInputManager:SendKeyEvent(true, "F", false, game);
-	end);
-	local ok2 = pcall(function()
-		VirtualInputManager:SendKeyEvent(false, "F", false, game);
-	end);
-	if not ok1 or not ok2 then
-		return;
+	if not VirtualInputManager or vimHold then
+		return false;
 	end;
+	local ok = pcall(function()
+		VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.F, false, game);
+	end);
+	if not ok then
+		return false;
+	end;
+	vimHold = true;
+	task.delay(0.08, function()
+		pcall(function()
+			VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.F, false, game);
+		end);
+		vimHold = false;
+	end);
+	return true;
 end;
 local _apErr = {
 	msg = nil,
@@ -117,7 +126,7 @@ local function apWarn(err)
 end;
 local function setSpamKeyState(isDown)
 	local ok, err = pcall(function()
-		VirtualInputManager:SendKeyEvent(isDown == true, "F", false, game);
+		VirtualInputManager:SendKeyEvent(isDown == true, Enum.KeyCode.F, false, game);
 	end);
 	if not ok then
 		apWarn(err);
@@ -126,12 +135,12 @@ local function setSpamKeyState(isDown)
 	return true;
 end;
 local function sendFKey()
-	local ok, err = pcall(fireVim);
+	local ok, pressed = pcall(fireVim);
 	if not ok then
-		apWarn(err);
+		apWarn(pressed);
 		return false;
 	end;
-	return true;
+	return pressed == true;
 end;
 local IsOnMobile = (function()
 	local platform = __lt.cm("UserInputService", "GetPlatform");

@@ -1016,6 +1016,7 @@ ctx.clearBonuses = function()
 	end
 	bMap = nil
 	bCache = nil
+	ctx.cache.bonusContact=nil
 	bDirty = true
 	bScanAt = 0
 end
@@ -2027,16 +2028,38 @@ ctx.getBonuses = function(map)
 	return bCache
 end
 
-ctx.takeBonus = function(obj, r, notify, msg)
+ctx.takeBonus = function(obj, r, notify, msg, allowMove)
 	if not (obj and obj.Parent) then
 		return false
 	end
 	local now = os.clock()
-	if bonusSeen[obj] and now - bonusSeen[obj] <= 2 then
-		return false
+	if allowMove and msg=="Got Lost Page." and bonusSeen[obj] and now-bonusSeen[obj]<=2 then return false end
+	local part = ctx.anyPart(obj)
+	if not (part and r and r.Parent) then return false end
+	local ok = false
+	if allowMove and msg == "Got Lost Page." then
+		bonusSeen[obj] = now
+		ok = ctx.moveTo(obj, r)
+	else
+		local rel = part.CFrame:PointToObjectSpace(r.Position)
+		local half = part.Size * 0.5
+		local dist = (rel - Vector3.new(math.clamp(rel.X,-half.X,half.X),math.clamp(rel.Y,-half.Y,half.Y),math.clamp(rel.Z,-half.Z,half.Z))).Magnitude
+		local seen=ctx.cache.bonusContact
+		if not seen then seen=setmetatable({}, {__mode="k"});ctx.cache.bonusContact=seen end
+		if dist>3 then seen[obj]=nil;return false end
+		if seen[obj] then return false end
+		seen[obj]=true
+		bonusSeen[obj] = now
+		local char = r.Parent
+		local hb = char:FindFirstChild("FE2_Hitbox") or r
+		if __exec.firetouchinterest and hb:IsA("BasePart") then
+			ok = pcall(function()
+				__exec.firetouchinterest(hb, part, 0)
+				task.wait()
+				if hb.Parent and part.Parent then __exec.firetouchinterest(hb, part, 1) end
+			end)
+		end
 	end
-	bonusSeen[obj] = now
-	local ok = ctx.moveTo(obj, r)
 	if ok then
 		if notify then
 			ctx.note(msg)
@@ -2046,7 +2069,7 @@ ctx.takeBonus = function(obj, r, notify, msg)
 	return ok
 end
 
-ctx.collectMapBonuses = function(map, r, notify)
+ctx.collectMapBonuses = function(map, r, notify, allowMove)
 	if not (map and map.Parent) then
 		return false
 	end
@@ -2077,8 +2100,8 @@ ctx.collectMapBonuses = function(map, r, notify)
 			bc.ct = ct
 		end
 	end
-	moved = ctx.takeBonus(bc.pg, r, nil, "Got Lost Page.") or moved
-	moved = ctx.takeBonus(bc.ct, r, nil, "Got Escapee.") or moved
+	moved = ctx.takeBonus(bc.pg, r, nil, "Got Lost Page.", allowMove) or moved
+	moved = ctx.takeBonus(bc.ct, r, nil, "Got Escapee.", false) or moved
 	return moved
 end
 
@@ -4480,7 +4503,7 @@ ctx.onMap = function(map, id)
 		ctx.mergeLocatorBtns(btns, map)
 		ctx.startAutoFarmButtonSpam(map, id, btns)
 
-		ctx.collectMapBonuses(map, r, true)
+		ctx.collectMapBonuses(map, r, true, true)
 
 		ctx.note("Commencing Auto Farm")
 
@@ -5340,117 +5363,8 @@ ctx.slidePts = function(bm, r)
 	return Vector3.new(a.X, y, a.Z), Vector3.new(b.X, y, b.Z), ax
 end
 
-ctx.trySlideChallenge = function(list, remoteOnly)
-	local now = os.clock()
-	if now - chSlideAt < 6 then
-		return false
-	end
-	list = type(list) == "table" and list or {}
-	local r, h, c = ctx.rh(false)
-	if not (r and r.Parent and h and c and c.Parent) then
-		return false
-	end
-	local best = nil
-	local bestDist = math.huge
-	for _, bm in list do
-		if bm and bm.Parent then
-			local t = chSlideSeen[bm]
-			if not t or now - t > 8 then
-				local d = (r.Position - bm.Position).Magnitude
-				if d < bestDist then
-					best = bm
-					bestDist = d
-				end
-			end
-		end
-	end
-	local p1, p2, dir
-	if best then
-		p1, p2, dir = ctx.slidePts(best, r)
-	else
-		return false
-	end
-	if not (p1 and p2 and dir) then
-		return false
-	end
-	chSlideAt = now
-	if best then
-		chSlideSeen[best] = now
-	end
-	if remoteOnly == true then
-		return ctx.fireChallenge("SlideCheck", p1, Vector3.new(p2.X, p1.Y, p2.Z))
-	end
-	local old = r.CFrame
-	local ok = false
-	local env = ctx.feEnv()
-	pcall(function()
-		ctx.pivotRootTo(CFrame.new(p1, p1 + dir), r, c)
-		r.AssemblyLinearVelocity = Vector3.zero
-		r.AssemblyAngularVelocity = Vector3.zero
-	end)
-	task.wait(0.05)
-	local fe = ctx.feScript()
-	local sl = fe and fe:FindFirstChild("Slide")
-	if sl and sl:IsA("BindableEvent") then
-		pcall(function()
-			sl:Fire(nil, Enum.UserInputState.Begin, best ~= nil)
-		end)
-	end
-	if env and type(env.runSlide) == "function" then
-		pcall(env.runSlide, nil, Enum.UserInputState.Begin, best ~= nil)
-	end
-	task.wait(0.12)
-	pcall(function()
-		ctx.pivotRootTo(CFrame.new(p2, p2 + dir), r, c)
-		r.AssemblyLinearVelocity = Vector3.zero
-		r.AssemblyAngularVelocity = Vector3.zero
-	end)
-	task.wait(0.05)
-	if env and type(env.endSlide) == "function" then
-		ok = pcall(env.endSlide, p1) or ok
-	end
-	ok = ctx.fireChallenge("SlideCheck", p1, Vector3.new(p2.X, p1.Y, p2.Z)) or ok
-	if old and r and r.Parent and on then
-		task.delay(0.15, function()
-			if ctx.alive() and on and r and r.Parent then
-				pcall(function()
-					ctx.pivotRootTo(old, r, c)
-					r.AssemblyLinearVelocity = Vector3.zero
-					r.AssemblyAngularVelocity = Vector3.zero
-				end)
-			end
-		end)
-	end
-	return ok
-end
 
-ctx.tryWallChallenge = function(list, remoteOnly)
-	list = type(list) == "table" and list or {}
-	ctx.tmpWallSent = false
-	for _, wall in list do
-		if wall and wall.Parent and not chWallSeen[wall] then
-			chWallSeen[wall] = os.clock()
-			ctx.tmpWallSent = ctx.fireChallenge("Walljumped", wall) or ctx.tmpWallSent
-			task.wait(0.05)
-		end
-	end
-	return ctx.tmpWallSent
-end
-ctx.tryZipChallenge = function(list, remoteOnly)
-	list = type(list) == "table" and list or {}
-	ctx.tmpZipSent = false
-	for _, rope in list do
-		if rope and rope.Parent then
-			ctx.tmpZipLast = chZipSeen[rope]
-			if not ctx.tmpZipLast then
-				chZipSeen[rope] = os.clock()
-				ctx.tmpZipSent = ctx.fireChallenge("RideZipline", rope) or ctx.tmpZipSent
-				task.wait(0.05)
-			end
-		end
-	end
-	return ctx.tmpZipSent
-end
+
 ctx.getFeHitbox = function()
 	local c = ctx.chr(false)
 	if not c then
@@ -5463,71 +5377,7 @@ ctx.getFeHitbox = function()
 	return nil
 end
 
-ctx.touchAirTank = function(hb, remoteOnly)
-	if not (hb and hb.Parent and hb:IsA("BasePart")) then
-		return false
-	end
-	local now = os.clock()
-	local last = chSeen[hb]
-	if last and now - last < 2.5 then
-		return false
-	end
-	local r, h = ctx.rh(false)
-	if not (r and r.Parent) or (h and h.Health <= 0) then
-		return false
-	end
-	local dist = (r.Position - hb.Position).Magnitude
-	if remoteOnly == true then
-		chSeen[hb] = now
-		return ctx.fireChallenge("GetAirBubble", hb)
-	end
-	if dist > 10 then
-		return false
-	end
-	chSeen[hb] = now
-	local fe = ctx.getFeHitbox()
-	local ok = false
-	if fe and fe.Parent and __exec.firetouchinterest ~= nil then
-		pcall(__exec.firetouchinterest, fe, hb, 0)
-		pcall(__exec.firetouchinterest, hb, fe, 0)
-		task.wait(0.05)
-		pcall(__exec.firetouchinterest, fe, hb, 1)
-		pcall(__exec.firetouchinterest, hb, fe, 1)
-		ok = true
-	end
-	if hb and hb.Parent then
-		ok = ctx.fireChallenge("GetAirBubble", hb) or ok
-	end
-	return ok
-end
 
-ctx.tryAirChallenges = function(list, remoteOnly)
-	local now = os.clock()
-	if now - chAirAt < 1.5 then
-		return false
-	end
-	chAirAt = now
-	list = type(list) == "table" and list or {}
-	local r = select(1, ctx.rh(false))
-	if not (r and r.Parent) then
-		return false
-	end
-	local best = nil
-	local bestDist = remoteOnly == true and math.huge or 10
-	for _, hb in list do
-		if hb and hb.Parent then
-			local t = chSeen[hb]
-			if not t or now - t > 6 then
-				local d = (r.Position - hb.Position).Magnitude
-				if d <= bestDist then
-					best = hb
-					bestDist = d
-				end
-			end
-		end
-	end
-	return best and ctx.touchAirTank(best, remoteOnly) or false
-end
 
 ctx.cache.challengePlan = ctx.cache.challengePlan or {
 	known = false,
@@ -5554,7 +5404,7 @@ ctx.updateChallengePlan = function(data)
 	if type(ctx.tmpStandard) == "table" then
 		ctx.tmpAllStandard = true
 		for _, challenge in ctx.tmpStandard do
-			if type(challenge) == "table" and challenge.completed ~= true then
+			if type(challenge)=="table" and challenge.completed~=true and (tonumber(challenge.amtCurrent) or 0)<(tonumber(challenge.amtRequired) or 1) then
 				ctx.tmpAllStandard = false
 				break
 			end
@@ -5583,6 +5433,12 @@ ctx.updateChallengePlan = function(data)
 		zip = false,
 		premium = ctx.isLocalPremium(),
 		premiumBlocked = false,
+		tier = ctx.tmpTier,
+		rows = {},
+		rescue = false,
+		page = false,
+		explode = false,
+		group = false,
 	}
 
 	for _, challenge in ctx.tmpRows do
@@ -5593,8 +5449,13 @@ ctx.updateChallengePlan = function(data)
 			ctx.tmpPremiumAllowed = not ctx.tmpPremiumChallenge or ctx.tmpPlan.premium == true
 			if challenge.completed ~= true and ctx.tmpCurrent < ctx.tmpRequired and ctx.tmpPremiumAllowed then
 				ctx.tmpPlan.active = true
-				ctx.tmpDesc = string.lower(tostring(challenge.desc or challenge.name or ""))
+				local name=tostring(challenge.desc or challenge.name or "Challenge")
+				ctx.tmpPlan.rows[#ctx.tmpPlan.rows+1]={name=name,current=ctx.tmpCurrent,required=ctx.tmpRequired}
+				ctx.tmpDesc=string.lower(name)
 				ctx.tmpMatched = false
+				for key,word in {rescue="rescu",page="lost page",explode="explod",group="group button"} do
+					if ctx.tmpDesc:find(word,1,true) then ctx.tmpPlan[key]=true;ctx.tmpMatched=true end
+				end
 				if string.find(ctx.tmpDesc, "air", 1, true) or string.find(ctx.tmpDesc, "bubble", 1, true) or string.find(ctx.tmpDesc, "tank", 1, true) or string.find(ctx.tmpDesc, "regenerat", 1, true) then
 					ctx.tmpPlan.air = true
 					ctx.tmpMatched = true
@@ -5616,7 +5477,7 @@ ctx.updateChallengePlan = function(data)
 					ctx.tmpMatched = true
 				end
 				if not ctx.tmpMatched then
-					ctx.tmpPlan.all = true
+					ctx.tmpPlan.other = true
 				end
 			elseif challenge.completed ~= true and ctx.tmpCurrent < ctx.tmpRequired and ctx.tmpPremiumChallenge then
 				ctx.tmpPlan.premiumBlocked = true
@@ -5660,46 +5521,117 @@ ctx.challengeNeeded = function(kind)
 	return ctx.tmpPlan.all == true or ctx.tmpPlan[kind] == true
 end
 
-ctx.doChallenges = function(map, remoteOnly)
-	if not (autoChallenges and ctx.isRoundIngame()) then
+ctx.doChallenges = function(map)
+	if not (autoChallenges and ctx.isRoundIngame() and map) then
+		ctx.cache.challengeHint=nil
 		return
 	end
-	ctx.dumpChallenges()
-	ctx.tmpNow = os.clock()
-	if ctx.challengeNeeded("lava") and ctx.tmpNow - chLavaAt > 5 then
-		chLavaAt = ctx.tmpNow
-		ctx.fireChallenge("SwimInLava")
+	local plan=ctx.cache.challengePlan
+	if not (plan and plan.known and plan.active) then return end
+	local r,h=ctx.rh(false)
+	if not (r and r.Parent and h and h.Health>0) then return end
+	local hits=ctx.challengeHits(map)
+	local best,dist,kind=nil,math.huge,nil
+	local function consider(obj,label)
+		local part=ctx.anyPart(obj)
+		if part and part.Parent then
+			local d=(r.Position-part.Position).Magnitude
+			if d<dist then best,dist,kind=part,d,label end
+		end
 	end
-	ctx.tmpHits = ctx.challengeHits(map)
-	if ctx.challengeNeeded("air") then
-		ctx.tryAirChallenges(ctx.tmpHits.air, remoteOnly == true)
+	for key,label in {air="Air tank",slide="Slide",wall="Wall jump",zip="Zipline"} do
+		if plan[key] then
+			for _,obj in hits[key] or {} do consider(obj,label) end
+		end
 	end
-	if ctx.challengeNeeded("slide") then
-		ctx.trySlideChallenge(ctx.tmpHits.slide, remoteOnly == true)
+	if plan.rescue or plan.page then
+		local bc=ctx.getBonuses(map)
+		if bc then
+			if plan.rescue then consider(bc.ct,"Escapee");ctx.takeBonus(bc.ct,r,false,"Got Escapee.",false) end
+			if plan.page then consider(bc.pg,"Lost page");ctx.takeBonus(bc.pg,r,false,"Got Lost Page.",false) end
+		end
 	end
-	if ctx.challengeNeeded("wall") then
-		ctx.tryWallChallenge(ctx.tmpHits.wall, remoteOnly == true)
+	if plan.explode or plan.group then
+		for hit,entry in locBtns do
+			if hit.Parent and hit:IsDescendantOf(map) then
+				local src=entry.src or hit
+				if plan.explode and ctx.isFuseBtn(src) then consider(hit,"Exploding button")
+				elseif plan.group then
+					local val=src:GetAttribute("GroupButton") or src:GetAttribute("IsGroupButton")
+					if val==true then consider(hit,"Group button") end
+				end
+			end
+		end
 	end
-	if ctx.challengeNeeded("zip") then
-		ctx.tryZipChallenge(ctx.tmpHits.zip, remoteOnly == true)
+	if plan.air then
+		for _,obj in hits.air or {} do
+			local part=ctx.anyPart(obj)
+			if part and (r.Position-part.Position).Magnitude<=8 then ctx.takeBonus(part,r,false,"Air tank",false) end
+		end
+	end
+	if plan.slide and h.FloorMaterial~=Enum.Material.Air and h.MoveDirection.Magnitude>0.1 and os.clock()-chSlideAt>4 then
+		local fe=ctx.feScript()
+		local slide=fe and fe:FindFirstChild("Slide")
+		if slide and slide:IsA("BindableEvent") then
+			local dir=h.MoveDirection
+			for _,beam in hits.slide or {} do
+				if beam:IsA("BasePart") and beam.Parent and beam.Name=="SlideBeam" and not chSlideSeen[beam] then
+					local rel=beam.CFrame:PointToObjectSpace(r.Position+dir*4)
+					local half=beam.Size*0.5
+					if math.abs(rel.X)<=half.X+1.5 and math.abs(rel.Z)<=half.Z+1.5 and rel.Y<=half.Y and rel.Y>=-half.Y-5 then
+						chSlideAt=os.clock()
+						chSlideSeen[beam]=chSlideAt
+						slide:Fire(nil,Enum.UserInputState.Begin,true)
+						break
+					end
+				end
+			end
+		end
+	end
+	local hint=best and (kind.." nearby: "..math.floor(dist+0.5).." studs") or (plan.lava and "Lava swim challenge active" or nil)
+	local old=ctx.cache.challengeHint
+	if hint and (not old or old.map~=map or old.kind~=kind or os.clock()-old.at>20) then
+		ctx.cache.challengeHint={map=map,kind=kind,at=os.clock()}
+		ctx.note(hint)
 	end
 end
 
 ctx.startChallenges = function()
 	ctx.updateChallengePlan(pdata)
 	ctx.spawnLoop(function()
+		local prev,refreshAt=nil,0
 		while ctx.alive() do
 			if autoChallenges then
-				ctx.doChallenges(ctx.curMap(), true)
+				if os.clock()>=refreshAt then
+					refreshAt=os.clock()+2
+					local main=ctx.mainScript()
+					local ev=main and main:FindFirstChild("GetPlayerData")
+					if ev and ev:IsA("BindableFunction") then
+						local ok,data=pcall(ev.Invoke,ev)
+						if ok and type(data)=="table" and type(data.dailyChallenges)=="table" then ctx.updateChallengePlan(data) end
+					end
+					local plan=ctx.cache.challengePlan
+					if plan and plan.known then
+						local rows={}
+						for _,v in plan.rows or {} do rows[#rows+1]=v.name.." ("..v.current.."/"..v.required..")" end
+						local progress=#rows>0 and table.concat(rows," | ") or "All eligible challenges complete"
+						if progress~=prev then
+							prev=progress
+							ctx.note(progress)
+						end
+					end
+				end
+				ctx.doChallenges(ctx.curMap())
+			else
+				ctx.cache.challengeHint=nil
+				prev=nil
 			end
-			task.wait(CHI)
+			task.wait(0.25)
 		end
 	end)
 	ctx.spawnLoop(function()
 		while ctx.alive() do
-			if ctx.opt.infAirOn or (autoChallenges and ctx.challengeNeeded("air")) then
-				ctx.fireRegenAir()
-			end
+			if ctx.opt.infAirOn then ctx.fireRegenAir() end
 			task.wait(1)
 		end
 	end)
@@ -5708,7 +5640,7 @@ end
 ctx.startBonusCollector = function()
 	ctx.spawnLoop(function()
 		while ctx.alive() do
-			if autoCollectBonuses then
+			if autoCollectBonuses and ctx.isRoundIngame() then
 				local map = ctx.curMap()
 				if map and map.Parent then
 					local r = select(1, ctx.rh(false))
@@ -5770,7 +5702,16 @@ end
 ctx.floodSetProp = function(obj, prop, col)
 	pcall(function()
 		local old = obj[prop]
-		obj[prop] = typeof(old) == "ColorSequence" and ColorSequence.new(col) or col
+		local val = typeof(old) == "ColorSequence" and ColorSequence.new(col) or col
+		local cache = ctx.cache.floodOld
+		if not cache then cache = setmetatable({}, {__mode="k"});ctx.cache.floodOld=cache end
+		local props = cache[obj]
+		if not props then props={};cache[obj]=props end
+		local rec = props[prop]
+		if not rec then rec={base=old};props[prop]=rec
+		elseif old~=rec.last then rec.base=old end
+		if old~=val then obj[prop]=val end
+		rec.last=val
 	end)
 end
 
@@ -5818,28 +5759,83 @@ ctx.floodState = function(part)
 	return "water"
 end
 
-ctx.floodApply = function(root)
-	if not (ctx.opt.floodOn and ctx.opt.floodEnabled and root) then
-		return
-	end
-	local cols = ctx.floodCols()
-	local desc = ctx.descOf(root)
-	for _, obj in desc do
-		if obj:IsA("BasePart") and string.find(obj.Name, "_Water") then
-			local col = cols[ctx.floodState(obj)] or cols.water
-			ctx.floodVisual(col, obj)
+ctx.floodRestore = function()
+	local old = ctx.cache.floodOld
+	if not old then return end
+	for obj, props in old do
+		if obj.Parent then
+			for prop, rec in props do
+				pcall(function()
+					if obj[prop]==rec.last and obj[prop]~=rec.base then obj[prop]=rec.base end
+				end)
+			end
 		end
 	end
-	for _, obj in desc do
-		if obj:IsA("ObjectValue") and obj.Name == "_LinkColor" and obj.Value and obj.Value:IsA("BasePart") then
-			local p = obj.Parent
-			if p then
-				local col = obj.Value.Color
-				ctx.floodVisual(col, p)
-				for _, ch in ctx.descOf(p) do
-					ctx.floodVisual(col, ch)
-				end
-			end
+	ctx.cache.floodOld=nil
+end
+
+ctx.floodIndex = function(root)
+	local idx=ctx.cache.floodIndex
+	if idx and idx.root==root then return idx end
+	if idx then
+		for _,c in idx.cons do c:Disconnect() end
+		for _,c in idx.watch do c:Disconnect() end
+	end
+	idx={root=root,water={},links={},cons={},watch={}}
+	ctx.cache.floodIndex=idx
+	local function add(obj)
+		if obj:IsA("BasePart") and obj.Name:find("_Water",1,true) then idx.water[obj]=true
+		elseif obj:IsA("ObjectValue") and obj.Name=="_LinkColor" then idx.links[obj]=true end
+	end
+	local function refresh()
+		if idx.pending then return end
+		idx.pending=true
+		task.defer(function()
+			idx.pending=false
+			if ctx.alive() and ctx.cache.floodIndex==idx then ctx.floodApply(root) end
+		end)
+	end
+	local function watch(obj)
+		if obj:IsA("ValueBase") and (obj.Name=="WaterState" or idx.links[obj]) and not idx.watch[obj] then
+			idx.watch[obj]=obj:GetPropertyChangedSignal("Value"):Connect(refresh)
+		end
+	end
+	for _,obj in ctx.descOf(root) do add(obj);watch(obj) end
+	idx.cons[1]=root.DescendantAdded:Connect(function(obj)
+		add(obj);watch(obj)
+		if idx.water[obj] or idx.links[obj] or obj.Name=="WaterState" or obj.Parent and (idx.water[obj.Parent] or obj.Parent:FindFirstChild("_LinkColor")) then refresh() end
+	end)
+	idx.cons[2]=root.DescendantRemoving:Connect(function(obj)
+		idx.water[obj]=nil
+		idx.links[obj]=nil
+		if idx.watch[obj] then idx.watch[obj]:Disconnect();idx.watch[obj]=nil end
+	end)
+	return idx
+end
+
+ctx.floodApply = function(root)
+	if not (ctx.opt.floodOn and ctx.opt.floodEnabled) then
+		local idx=ctx.cache.floodIndex
+		if idx then
+			for _,c in idx.cons do c:Disconnect() end
+			for _,c in idx.watch do c:Disconnect() end
+			ctx.cache.floodIndex=nil
+		end
+		ctx.floodRestore()
+		return
+	end
+	if not (root and root.Parent) then return end
+	local idx=ctx.floodIndex(root)
+	local cols=ctx.floodCols()
+	for obj in idx.water do
+		if obj.Parent then ctx.floodVisual(cols[ctx.floodState(obj)] or cols.water,obj) end
+	end
+	for obj in idx.links do
+		if obj.Parent and obj.Value and obj.Value:IsA("BasePart") then
+			local p=obj.Parent
+			local col=obj.Value.Color
+			ctx.floodVisual(col,p)
+			for _,ch in ctx.descOf(p) do ctx.floodVisual(col,ch) end
 		end
 	end
 end
@@ -5901,9 +5897,10 @@ ctx.floodUi = function()
 					local cn = it.n == "Saturation" and "Sat" or it.n == "Value" and "Val" or it.n
 					local obj = box.Config[cn]
 					obj.Info.Text = it.n .. ": " .. tostring(math.floor(it.v * 100 * 1.021) - 1) .. "%"
-					obj.Bar.Graphic.Marker:TweenPosition(UDim2.new(it.v, 0, 0.5, 0), "Out", "Sine", 0.3, true)
+					local pos=UDim2.new(it.v,0,0.5,0)
+					if obj.Bar.Graphic.Marker.Position~=pos then obj.Bar.Graphic.Marker.Position=pos end
 				end
-				box.Input.HexInput.Text = "#" .. col:ToHex()
+				if not box.Input.HexInput:IsFocused() then box.Input.HexInput.Text = "#" .. col:ToHex() end
 				box.Preview.BackgroundColor3 = col
 				box.Config.Val.Bar.Graphic.BackgroundColor3 = Color3.fromHSV(h, ss, 1)
 				box.Config.Sat.Bar.Graphic.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
@@ -5918,7 +5915,7 @@ ctx.floodPush = function()
 	local ev = wc and wc:FindFirstChild("UpdCustomColors")
 	if ev and ev.Fire then
 		pcall(function()
-			ev:Fire(ctx.flood.floodColors, ctx.opt.floodEnabled, ctx.opt.floodRandom, "RGB")
+			ev:Fire(ctx.flood.floodColors, ctx.opt.floodOn and ctx.opt.floodEnabled, ctx.opt.floodRandom, "RGB")
 		end)
 	end
 	ctx.floodUi()
@@ -6040,9 +6037,14 @@ ctx.startFloodColors = function()
 					uiAt = now + 3
 				end
 				local map = ctx.curMap()
-				if map and map ~= lastMap then
+				if map ~= lastMap then
 					lastMap = map
-					task.defer(ctx.floodApply, map)
+					if map then ctx.floodApply(map)
+					else
+						local idx=ctx.cache.floodIndex
+						if idx then for _,c in idx.cons do c:Disconnect() end;for _,c in idx.watch do c:Disconnect() end;ctx.cache.floodIndex=nil end
+						ctx.floodRestore()
+					end
 				end
 			end
 			task.wait(1.5)
@@ -9190,15 +9192,33 @@ ctx.installExtras = function()
 	local path = ctx.cfgDir .. "/extras-" .. ctx.profileName() .. ".json"
 	local specs = {
 		{"Movement"},
-		{"Walk speed", "walk", "num", 0, 100, 0},
-		{"Jump height", "jump", "num", 0, 50, 0},
-		{"Swim speed", "swim", "num", 0, 100, 0},
+		{"Walk speed boost (+studs/s)", "walk", "num", 0, 100, 0},
+		{"Jump height boost (+studs)", "jump", "num", 0, 50, 0},
+		{"Swim speed boost (+studs/s)", "swim", "num", 0, 100, 0},
+		{"Hip height offset", "hip", "num", -2, 5, 0},
+		{"Disable automatic rotation", "noRotate", "bool"},
+		{"Shop cosmetics"},
+		{"Enable modded shop", "shopPreview", "bool"},
+		{"Free emote previews", "shopEmotes", "bool"},
+		{"Free animation previews", "shopAnimations", "bool"},
+		{"Local tank cosmetics", "shopTanks", "bool"},
+		{"Local skin cosmetics", "shopSkins", "bool"},
+		{"Local buddy cosmetics", "shopBuddies", "bool"},
+		{"Local aura cosmetics", "shopAuras", "bool"},
 		{"Character animations"},
+		{"Selected emote ID", "emote", "id"},
+		{"Shop animation pack", "animPack", "pack"},
 		{"Idle animation ID", "idle", "id"},
 		{"Walk animation ID", "walkAnim", "id"},
 		{"Jump animation ID", "jumpAnim", "id"},
 		{"Fall animation ID", "fall", "id"},
+		{"Run animation ID", "runAnim", "id"},
 		{"Swim animation ID", "swimAnim", "id"},
+		{"Swim idle animation ID", "swimIdle", "id"},
+		{"Slide animation ID", "slideAnim", "id"},
+		{"Air dive animation ID", "diveAnim", "id"},
+		{"Swing animation ID", "swingAnim", "id"},
+		{"Wall hang animation ID", "wallAnim", "id"},
 		{"Local stat previews"},
 		{"Level (-1 = game)", "level", "num", -1, 999999999, -1},
 		{"XP (-1 = game)", "xp", "num", -1, 999999999, -1},
@@ -9206,14 +9226,22 @@ ctx.installExtras = function()
 		{"Gems (-1 = game)", "gems", "num", -1, 999999999, -1},
 		{"Rebirths (-1 = game)", "rebirth", "num", -1, 999999999, -1},
 		{"Appearance"},
-		{"Aura color (hex)", "aura", "hex"},
-		{"Interface accent (hex)", "theme", "hex"},
+		{"Aura color", "aura", "hex"},
+		{"Interface accent", "theme", "hex"},
+		{"Ambient lighting", "ambient", "hex"},
 		{"Camera FOV (0 = game)", "fov", "num", 0, 120, 0},
+		{"Hide character aura", "hideAura", "bool"},
+		{"Remove screen bloom", "noBloom", "bool"},
 		{"HUD and markers"},
 		{"Hide game stats", "hideStats", "bool"},
 		{"Hide map event info", "hideEvents", "bool"},
 		{"Hide objective locator", "hideLocator", "bool"},
-		{"Locator color (hex)", "marker", "hex"},
+		{"Hide player count", "hidePlayers", "bool"},
+		{"Hide button count", "hideButtons", "bool"},
+		{"Hide air counter", "hideAir", "bool"},
+		{"Hide air bars", "hideAirBars", "bool"},
+		{"Hide round timer", "hideTimer", "bool"},
+		{"Locator color", "marker", "hex"},
 		{"Helper alert seconds (0 = game)", "alertTime", "num", 0, 15, 0},
 		{"Helper alert prefix", "prefix", "str"},
 		{"ESP"},
@@ -9227,7 +9255,12 @@ ctx.installExtras = function()
 		{"Disable shadows", "shadows", "bool"},
 		{"Performance statistics", "perf", "bool"},
 		{"Audio"},
-		{"Custom background music ID", "music", "id"},
+		{"Background music", "music", "id"},
+		{"UI click sound", "clickSnd", "id"},
+		{"Wall jump sound", "wallSnd", "id"},
+		{"Slide sound", "slideSnd", "id"},
+		{"Zipline sound", "zipSnd", "id"},
+		{"Air pickup sound", "airSnd", "id"},
 		{"Music volume (-1 = game)", "bgmVol", "num", -1, 100, -1},
 		{"Game SFX volume (-1 = game)", "sfxVol", "num", -1, 100, -1},
 		{"Boombox volume (-1 = game)", "boxVol", "num", -1, 100, -1},
@@ -9244,7 +9277,7 @@ ctx.installExtras = function()
 		if k == "hex" then
 			v = v:gsub("^#", ""):upper()
 			return #v == 6 and v:match("^%x+$") and v or ""
-		elseif k == "id" then
+		elseif k == "id" or k=="pack" then
 			return v:match("^rbxassetid://(%d+)$") or v:match("^(%d+)$") or ""
 		end
 		return v:sub(1, 32)
@@ -9261,6 +9294,23 @@ ctx.installExtras = function()
 	for _, s in specs do
 		if s[2] then cfg[s[2]] = clean(s, supported(s[2]) and type(data) == "table" and data[s[2]] or nil) end
 	end
+	local catsMap={Emotes="shopEmotes",Animations="shopAnimations",Tanks="shopTanks",Skins="shopSkins",Buddies="shopBuddies",Auras="shopAuras"}
+	local cosKeys={Tanks="tankId",Skins="skinId",Buddies="buddyId",Auras="auraId"}
+	for _,key in catsMap do
+		if type(data)~="table" or data[key]==nil then cfg[key]=true end
+	end
+	for _,key in cosKeys do
+		cfg[key]=type(data)=="table" and tostring(data[key] or ""):match("^%d+$") or ""
+		cfg[key]=cfg[key] or ""
+	end
+	if type(data)~="table" or data.shopPreview==nil then cfg.shopPreview=true end
+	local function shopOn(cat)
+		return cfg.shopPreview and catsMap[cat]~=nil and cfg[catsMap[cat]]==true
+	end
+	if type(data)=="table" and data.moveMode~="boost" then
+		cfg.walk,cfg.jump,cfg.swim=0,0,0
+	end
+	cfg.moveMode="boost"
 	local function save()
 		local txt = ctx.fs.jsonEncode(cfg)
 		if type(txt) == "string" then ctx.fs.write(path, txt) end
@@ -9281,6 +9331,12 @@ ctx.installExtras = function()
 			if not done then return end
 		end
 		rec.last = val
+	end
+	local function base(group,obj,prop)
+		local rec=ex.old[group] and ex.old[group][obj]
+		rec=rec and rec[prop]
+		local cur=obj[prop]
+		return rec and cur==rec.last and rec.base or cur
 	end
 	local function restore(group)
 		local bucket = ex.old[group]
@@ -9313,27 +9369,334 @@ ctx.installExtras = function()
 		ex.cons[#ex.cons + 1] = c
 		return c
 	end
+	local slots={idle="idle",walk="walkAnim",run="runAnim",jump="jumpAnim",fall="fall",swim="swimAnim",swimidle="swimIdle",slide="slideAnim",airdive="diveAnim",swing="swingAnim",wallhang="wallAnim"}
+	local function setPack(id)
+		local items=child(Rsp,"Items","Animations")
+		local pack=id~="" and child(items,id)
+		if id~="" and not pack then return false end
+		cfg.animPack=id
+		for slot,key in slots do
+			local val=pack and pack:GetAttribute(slot)
+			cfg[key]=val and tostring(val) or ""
+			local ctrl=ex.rows[key]
+			if ctrl then ctrl.Text=cfg[key] end
+		end
+		return true
+	end
 	local function anims(char)
-		local scr = child(char, "Animate")
-		for slot, key in {idle="idle", walk="walkAnim", jump="jumpAnim", fall="fall", swim="swimAnim"} do
-			local id = cfg[key]
-			local rec = ex.anim[slot]
-			if rec and (id == "" or rec.scr ~= scr or rec.id ~= id or not rec.obj.Parent) then
+		local scr=child(char,"Animate")
+		for slot,key in slots do
+			local id=(cfg.animPack=="" or shopOn("Animations")) and cfg[key] or ""
+			local group="anim_"..slot
+			local rec=ex.anim[slot]
+			if rec and (id=="" or rec.scr~=scr or rec.id~=id or not rec.obj.Parent) then
 				if rec.obj.Parent then rec.obj:Destroy() end
-				ex.anim[slot] = nil
-				rec = nil
+				ex.anim[slot]=nil
+				rec=nil
 			end
-			if scr and id ~= "" and not rec and not scr:FindFirstChild(slot) then
-				local folder = Instance.new("Folder")
-				folder.Name = slot
-				local anim = Instance.new("Animation")
-				anim.Name = "HelperAnimation"
-				anim.AnimationId = "rbxassetid://" .. id
-				anim.Parent = folder
-				folder.Parent = scr
-				ex.anim[slot] = {obj=folder, scr=scr, id=id}
+			if id=="" or not scr then
+				restore(group)
+			else
+				local folder=scr:FindFirstChild(slot)
+				if folder then
+					for _,obj in folder:GetChildren() do
+						if obj:IsA("Animation") then set(group,obj,"AnimationId","rbxassetid://"..id) end
+					end
+				elseif not rec then
+					local folder=Instance.new("Folder")
+					folder.Name=slot
+					local anim=Instance.new("Animation")
+					anim.Name="HelperAnimation"
+					anim.AnimationId="rbxassetid://"..id
+					anim.Parent=folder
+					folder.Parent=scr
+					ex.anim[slot]={obj=folder,scr=scr,id=id}
+				end
 			end
 		end
+	end
+
+	local function syncEmote(char)
+		local scr=child(char,"Animate")
+		local rec=ex.emote
+		if rec and rec.scr~=scr then
+			if rec.created and rec.folder.Parent then rec.folder:Destroy()
+			elseif rec.added and rec.added.Parent then rec.added:Destroy() end
+			ex.emote=nil
+			rec=nil
+		end
+		local id=shopOn("Emotes") and cfg.emote or ""
+		if not scr or id=="" then
+			restore("emote")
+			if rec then
+				if rec.created and rec.folder.Parent then rec.folder:Destroy()
+				elseif rec.added and rec.added.Parent then rec.added:Destroy() end
+				ex.emote=nil
+			end
+			return
+		end
+		local folder=scr:FindFirstChild("customemote")
+		if folder and not folder:IsA("Folder") then return end
+		if not folder then
+			folder=Instance.new("Folder")
+			folder.Name="customemote"
+			local anim=Instance.new("Animation")
+			anim.Name="FE2HelperEmote"
+			anim.AnimationId="rbxassetid://"..id
+			anim.Parent=folder
+			folder.Parent=scr
+			ex.emote={scr=scr,folder=folder,created=true}
+		else
+			if not rec or rec.folder~=folder then rec={scr=scr,folder=folder};ex.emote=rec end
+			local any=false
+			for _,anim in folder:GetChildren() do
+				if anim:IsA("Animation") then
+					set("emote",anim,"AnimationId","rbxassetid://"..id)
+					any=true
+				end
+			end
+			if not any then
+				local anim=Instance.new("Animation")
+				anim.Name="FE2HelperEmote"
+				anim.AnimationId="rbxassetid://"..id
+				anim.Parent=folder
+				rec.added=anim
+			end
+		end
+	end
+	local cosmetics={}
+	local cosFails={}
+	local cosRoot
+	local cosConn
+	local function localRoot()
+		if cosRoot and cosRoot.Parent then return cosRoot end
+		cosRoot=Instance.new("Folder")
+		cosRoot.Name="FE2HelperLocalCosmetics"
+		cosRoot.Parent=Wsp
+		return cosRoot
+	end
+	local function cleanCos(cat)
+		local rec=cosmetics[cat]
+		if not rec then return end
+		cosmetics[cat]=nil
+		restore("cos_"..cat)
+		for _,obj in rec.owned do
+			if obj.Parent then obj:Destroy() end
+		end
+		for obj,parent in rec.held do
+			if obj.Parent==rec.bin and parent.Parent then
+				pcall(function() obj.Parent=parent end)
+			end
+		end
+		if rec.bin then rec.bin:Destroy() end
+	end
+	local function cosOwn(rec,obj)
+		rec.owned[#rec.owned+1]=obj
+		return obj
+	end
+	local function hold(rec,obj)
+		if not obj or not obj.Parent or rec.held[obj] then return end
+		rec.held[obj]=obj.Parent
+		obj.Parent=rec.bin
+	end
+	local function strip(obj)
+		for _,v in obj:GetDescendants() do
+			if v:IsA("BaseScript") or v:IsA("ModuleScript") or v:IsA("ProximityPrompt") or v:IsA("ClickDetector") or v:IsA("Sound") then
+				v:Destroy()
+			elseif v:IsA("BasePart") then
+				v.CanCollide=false
+				v.CanTouch=false
+				v.CanQuery=false
+				v.Massless=true
+			end
+		end
+	end
+	local function hideModel(cat,obj)
+		if not obj then return end
+		local group="cos_"..cat
+		for _,v in obj:GetDescendants() do
+			if v:IsA("BasePart") then set(group,v,"LocalTransparencyModifier",1)
+			elseif v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Beam") or v:IsA("Light") then set(group,v,"Enabled",false)
+			elseif v:IsA("Decal") then set(group,v,"Transparency",1) end
+		end
+	end
+	local function skinItem(obj)
+		return obj:IsA("Accessory") or obj:IsA("Clothing") or obj:IsA("ShirtGraphic") or obj:IsA("CharacterMesh") or obj:IsA("BodyColors")
+	end
+	local function skinHead(obj)
+		return obj:IsA("Decal") or obj:IsA("SpecialMesh")
+	end
+	local function buildCos(cat,rec,asset)
+		local char=rec.char
+		local group="cos_"..cat
+		if cat=="Tanks" or cat=="Buddies" then
+			if not asset:IsA("Model") then return false end
+			local model=cosOwn(rec,asset:Clone())
+			model.Name="FE2Helper"..cat
+			strip(model)
+			local root=cat=="Tanks" and model:FindFirstChild("Center",true) or model.PrimaryPart or model:FindFirstChild("HumanoidRootPart",true) or model:FindFirstChild("Head",true) or model:FindFirstChildWhichIsA("BasePart",true)
+			if not root or not root:IsA("BasePart") then model:Destroy();return false end
+			model.PrimaryPart=root
+			for _,obj in model:GetDescendants() do
+				if obj:IsA("BasePart") then obj.Anchored=true end
+			end
+			model.Parent=localRoot()
+			rec.model=model
+			rec.root=root
+			if cat=="Tanks" then
+				local torso=child(char,"Torso") or child(char,"UpperTorso")
+				if torso then model:PivotTo(torso.CFrame) end
+			else
+				local hr=child(char,"HumanoidRootPart")
+				if hr then
+					rec.cf=hr.CFrame*CFrame.new(2.8,-1.2,2.4)
+					model:PivotTo(rec.cf)
+				end
+			end
+		elseif cat=="Auras" then
+			for _,folder in asset:GetChildren() do
+				local part=child(char,folder.Name)
+				if part and part:IsA("BasePart") then
+					for _,obj in folder:GetChildren() do
+						if obj:IsA("ParticleEmitter") or obj:IsA("Attachment") or obj:IsA("Light") then
+							local clone=cosOwn(rec,obj:Clone())
+							strip(clone)
+							if clone:IsA("ParticleEmitter") then clone.Enabled=true end
+							for _,v in clone:GetDescendants() do
+								if v:IsA("ParticleEmitter") then v.Enabled=true end
+							end
+							clone.Parent=part
+						end
+					end
+				end
+			end
+		elseif cat=="Skins" then
+			local head=child(char,"Head")
+			if not head then return false end
+			local src=asset:Clone()
+			strip(src)
+			local r6=src:FindFirstChild("R6")
+			if r6 then for _,obj in r6:GetChildren() do obj.Parent=src end end
+			local function attach(obj)
+				local handle=obj:FindFirstChild("Handle")
+				if not handle or not handle:IsA("BasePart") then obj:Destroy();return end
+				for _,joint in handle:GetChildren() do if joint:IsA("JointInstance") or joint:IsA("WeldConstraint") then joint:Destroy() end end
+				local att=handle:FindFirstChildWhichIsA("Attachment")
+				local target=att and char:FindFirstChild(att.Name,true)
+				local part=target and target:IsA("Attachment") and target.Parent or head
+				if not part:IsA("BasePart") then part=head end
+				local weld=Instance.new("Weld")
+				weld.Name="AccessoryWeld"
+				weld.Part0=handle
+				weld.Part1=part
+				weld.C0=att and att.CFrame or CFrame.identity
+				weld.C1=target and target:IsA("Attachment") and target.CFrame or CFrame.new(0,head.Size.Y/2,0)*obj.AttachmentPoint:Inverse()
+				handle.CFrame=part.CFrame*weld.C1*weld.C0:Inverse()
+				handle.Anchored=false
+				weld.Parent=handle
+				obj.Parent=char
+			end
+			for _,obj in char:GetChildren() do
+				if skinItem(obj) then hold(rec,obj) end
+			end
+			for _,obj in head:GetChildren() do
+				if skinHead(obj) then hold(rec,obj) end
+			end
+			for _,obj in src:GetChildren() do
+				if skinItem(obj) or skinHead(obj) then
+					local clone=cosOwn(rec,obj:Clone())
+					if clone:IsA("Accessory") then
+						attach(clone)
+					elseif skinHead(clone) then
+						clone.Parent=head
+					else
+						clone.Parent=char
+					end
+				end
+			end
+			src:Destroy()
+		end
+		return #rec.owned>0
+	end
+	local function syncCos()
+		local char=LP.Character
+		local root=char and child(char,"HumanoidRootPart")
+		for cat,key in cosKeys do
+			local id=not retro and shopOn(cat) and cfg[key] or ""
+			local rec=cosmetics[cat]
+			if rec and (rec.char~=char or rec.id~=id or not root) then cleanCos(cat);rec=nil end
+			if id~="" and root then
+				if not rec then
+					local fail=cosFails[cat]
+					local asset=child(Rsp,"Items",cat,id)
+					if asset and not (fail and fail.char==char and fail.id==id and os.clock()<fail.untilAt) then
+						local bin=Instance.new("Folder")
+						bin.Name="Original"..cat
+						bin.Parent=cat=="Skins" and Rsp or localRoot()
+						rec={char=char,id=id,owned={},held={},bin=bin}
+						cosmetics[cat]=rec
+						local ok,done=pcall(buildCos,cat,rec,asset)
+						if not ok or not done then
+							cleanCos(cat)
+							cosFails[cat]={char=char,id=id,untilAt=os.clock()+5}
+							if not ex.cosErr then ex.cosErr=true;warn("FE2 Helper cosmetic: "..tostring(done)) end
+							rec=nil
+						else
+							cosFails[cat]=nil
+						end
+					end
+				end
+				if rec then
+					if cat=="Tanks" then
+						hideModel(cat,child(char,"Tank"))
+					elseif cat=="Buddies" then
+						hideModel(cat,child(Wsp,"Buddies",LP.Name.."_Buddy"))
+					elseif cat=="Skins" then
+						local owned={}
+						for _,v in rec.owned do owned[v]=true end
+						for _,v in char:GetChildren() do
+							if not owned[v] and skinItem(v) then hold(rec,v) end
+						end
+						local head=child(char,"Head")
+						for _,v in head and head:GetChildren() or {} do
+							if not owned[v] and skinHead(v) then hold(rec,v) end
+						end
+					elseif cat=="Auras" then
+						local owned={}
+						for _,v in rec.owned do owned[v]=true end
+						for _,part in char:GetChildren() do
+							if part:IsA("BasePart") then
+								for _,v in part:GetChildren() do
+									if v:IsA("ParticleEmitter") and not owned[v] and (v.Name=="Particles" or v.Name:sub(1,5)=="Aura_") then
+										set("cos_"..cat,v,"Enabled",false)
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+		local moving=cosmetics.Tanks or cosmetics.Buddies
+		if moving and not cosConn then
+			local run=ctx.gt("RunService")
+			cosConn=run.RenderStepped:Connect(function(dt)
+				local tank=cosmetics.Tanks
+				if tank and tank.model and tank.model.Parent then
+					local torso=child(tank.char,"Torso") or child(tank.char,"UpperTorso")
+					if torso then tank.model:PivotTo(torso.CFrame) end
+				end
+				local buddy=cosmetics.Buddies
+				if buddy and buddy.model and buddy.model.Parent then
+					local hr=child(buddy.char,"HumanoidRootPart")
+					if hr then
+						local target=hr.CFrame*CFrame.new(2.8,-1.2,2.4)
+						buddy.cf=(buddy.cf or target):Lerp(target,1-math.exp(-9*dt))
+						buddy.model:PivotTo(buddy.cf)
+					end
+				end
+			end)
+		elseif not moving and cosConn then cosConn:Disconnect();cosConn=nil end
 	end
 	local function stat(key, obj, text)
 		if cfg[key] >= 0 then set("stat_" .. key, obj, "Text", text) else restore("stat_" .. key) end
@@ -9410,23 +9773,32 @@ ctx.installExtras = function()
 			sw=vel and vel:IsA("BodyVelocity") and vel.MaxForce.Y>0 and vel.Velocity.Y~=50 or false
 		end
 		local speed = sw and cfg.swim or cfg.walk
-		local map=syncSpeedMap()
-		local rec=hum and ex.old.walk and ex.old.walk[hum]
-		rec=rec and rec.WalkSpeed
-		if map and rec and rec.last~=nil and hum.WalkSpeed~=rec.last then lockSpeed(true) end
-		if hum and speed>0 and not ex.speedLocked then set("walk",hum,"WalkSpeed",speed) else restore("walk") end
+		if ex.wasSwimming~=sw then restore("walk");ex.wasSwimming=sw end
+		syncSpeedMap()
+		if hum and speed>0 and not ex.speedLocked then set("walk",hum,"WalkSpeed",base("walk",hum,"WalkSpeed")+speed) else restore("walk") end
 		if hum and cfg.jump>0 then
-			if hum.UseJumpPower then set("jump",hum,"JumpPower",math.sqrt(2*Wsp.Gravity*cfg.jump)) else set("jump",hum,"JumpHeight",cfg.jump) end
-		else restore("jump") end
+			if hum.UseJumpPower then
+				restore("jumpH")
+				local pow=base("jump",hum,"JumpPower")
+				set("jump",hum,"JumpPower",math.sqrt(pow*pow+2*Wsp.Gravity*cfg.jump))
+			else
+				restore("jump")
+				set("jumpH",hum,"JumpHeight",base("jumpH",hum,"JumpHeight")+cfg.jump)
+			end
+		else restore("jump");restore("jumpH") end
+		if hum and cfg.hip~=0 then set("hip",hum,"HipHeight",math.max(0,base("hip",hum,"HipHeight")+cfg.hip)) else restore("hip") end
+		if hum and cfg.noRotate then set("rotate",hum,"AutoRotate",false) else restore("rotate") end
 		local vel = child(root, "SwimVel")
 		if sw and cfg.swim > 0 and vel and vel:IsA("BodyVelocity") then
-			local v = vel.Velocity
-			if math.abs(v.Y) > 0.1 and math.abs(math.abs(v.Y)-cfg.swim) > 0.01 then
-				set("swimvel",vel,"Velocity",Vector3.new(v.X, math.sign(v.Y)*cfg.swim, v.Z))
-			end
+			local v=base("swimvel",vel,"Velocity")
+			if math.abs(v.Y)>0.1 then
+				set("swimvel",vel,"Velocity",Vector3.new(v.X,v.Y+math.sign(v.Y)*cfg.swim,v.Z))
+			else restore("swimvel") end
 		else restore("swimvel") end
 		if cfg.fov > 0 then set("fov", Wsp.CurrentCamera, "FieldOfView", math.clamp(cfg.fov, 1, 120)) else restore("fov") end
 		anims(char)
+		syncEmote(char)
+		syncCos()
 		local hud = child(pg, "GameGui", "HUD")
 		local gs = child(hud, "Main", "GameStats")
 		local stats = retro and child(hud,"MenuToggle","Stats") or child(gs,"Stats")
@@ -9450,6 +9822,11 @@ ctx.installExtras = function()
 		stat("coins", coin and coin:FindFirstChild("Amount", true), tostring(math.floor(cfg.coins)))
 		stat("gems", gem and gem:FindFirstChild("Amount", true), tostring(math.floor(cfg.gems)))
 		if cfg.hideStats then set("hudstats", gs, "Visible", false) else restore("hudstats") end
+		local ing=child(gs,"Ingame")
+		local info=child(ing,"Info")
+		for key,obj in {hidePlayers=child(info,"PlayerCount"),hideButtons=child(info,"Buttons"),hideAir=child(info,"Air"),hideTimer=child(info,"Time"),hideAirBars=child(ing,"AirBars")} do
+			if cfg[key] then set(key,obj,"Visible",false) else restore(key) end
+		end
 		if cfg.hideEvents then set("hudevents", child(hud,"MapEventInfo"), "Visible", false) else restore("hudevents") end
 		local loc = child(pg, "LocatorGui")
 		if cfg.hideLocator then set("locator", loc, "Enabled", false) else restore("locator") end
@@ -9546,18 +9923,30 @@ ctx.installExtras = function()
 			set("shadows",light,"GlobalShadows",false)
 			set("shadows",child(light,"GPU_SkipGlow"),"Enabled",true)
 		else restore("shadows") end
+		local amb=color("ambient")
+		if amb then set("ambient",light,"Ambient",amb);set("ambient",light,"OutdoorAmbient",amb) else restore("ambient") end
+		if cfg.noBloom then
+			for _,obj in light and light:GetChildren() or {} do if obj:IsA("BloomEffect") then set("bloom",obj,"Enabled",false) end end
+		else restore("bloom") end
 		local ac = color("aura")
 		local char = LP.Character
-		if ac and char then
+		if (ac or cfg.hideAura) and char then
 			for _, obj in char:GetDescendants() do
 				local n=obj.Name
 				if n~="Bubbles" and n~="SlideParticles" and n~="PlayBeam" and not obj:FindFirstAncestor("FE2_Character") and not obj:FindFirstChild("_IgnoreAura") then
-					if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then set("aura",obj,"Color",ColorSequence.new(ac))
-					elseif obj:IsA("Sparkles") then set("aura",obj,"SparkleColor",ac)
-					elseif obj:IsA("Fire") or obj:IsA("Smoke") then set("aura",obj,"Color",ac) end
+					if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Sparkles") or obj:IsA("Fire") or obj:IsA("Smoke") then
+						if cfg.hideAura then set("hideAura",obj,"Enabled",false) end
+						if ac then
+							if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then set("aura",obj,"Color",ColorSequence.new(ac))
+							elseif obj:IsA("Sparkles") then set("aura",obj,"SparkleColor",ac)
+							else set("aura",obj,"Color",ac) end
+						end
+					end
 				end
 			end
-		else restore("aura") end
+		end
+		if not ac then restore("aura") end
+		if not cfg.hideAura then restore("hideAura") end
 		local tc = color("theme")
 		if tc and pg then
 			for _, obj in pg:GetDescendants() do
@@ -9582,6 +9971,10 @@ ctx.installExtras = function()
 		elseif ex.music then ex.music:Destroy(); ex.music=nil end
 		local bgm=retro and main or child(ps,"BGM_Folder")
 		local sfx=retro and main or child(ps,"SFX_Folder")
+		for key,name in {clickSnd="UI_Click",wallSnd="Wall_Jump",slideSnd="Slide",zipSnd="Ziplining",airSnd="GetAir"} do
+			local obj=sfx and sfx:FindFirstChild(name,true)
+			if cfg[key]~="" and obj and obj:IsA("Sound") then set(key,obj,"SoundId","rbxassetid://"..cfg[key]) else restore(key) end
+		end
 		if custom or cfg.bgmVol>=0 then
 			for _, obj in bgm and bgm:GetDescendants() or {} do if obj:IsA("Sound") and (not retro or obj.Name=="BGM") then set("bgm",obj,"Volume",custom and 0 or cfg.bgmVol/100) end end
 		else restore("bgm") end
@@ -9609,8 +10002,436 @@ ctx.installExtras = function()
 			local ok,err=pcall(fn)
 			if not ok then warn("FE2 Helper: "..tostring(err)) end
 		end
+		if ex.shopSync then ex.shopSync() end
+	end
+	local function clearShop()
+		for _,c in ex.shopCons or {} do c:Disconnect() end
+		for _,c in ex.shopCards or {} do c:Disconnect() end
+		ex.shopCons,ex.shopCards={},{}
+		if ex.shopRestore then ex.shopRestore();ex.shopRestore=nil end
+		if ex.shopPanel then ex.shopPanel:Destroy() end
+		ex.shop,ex.shopPanel,ex.shopCat,ex.shopSync=nil,nil,nil,nil
+	end
+	local function mountShop()
+		if retro then return end
+		local gui=LP:FindFirstChildOfClass("PlayerGui")
+		local shop=child(gui,"MenuGui","Shop")
+		local content=child(shop,"Window","Content")
+		local list=child(content,"ItemList")
+		local cats=child(content,"Categories")
+		local temp=child(shop,"CL_ShopScript","ItemListFrame")
+		local orig=child(content,"ItemView")
+		local native=child(list,"ScrollingFrame")
+		if not (shop and list and cats and temp and orig and native) then
+			if ex.shop then clearShop() end
+			return
+		end
+		if ex.shop==shop and ex.shopPanel and ex.shopPanel.Parent==list then
+			if ex.shopSync then ex.shopSync() end
+			return
+		end
+		clearShop()
+		ex.shop=shop
+		ex.shopCons={}
+		ex.shopCards={}
+		local mod=child(Rsp,"Modules","Client","ViewportLibrary")
+		local ok,lib=pcall(require,mod)
+		local renderer=ok and type(lib)=="table" and lib.DisplayItemImgOrViewport or nil
+		local previews={}
+		local pending=false
+		local selected
+		local blockUntil=0
+		local nativeState
+		local panel=Instance.new("Frame")
+		panel.Name="FE2HelperShopPreview"
+		panel.BorderSizePixel=0
+		panel.Size=UDim2.fromScale(1,1)
+		panel.BackgroundColor3=Color3.fromRGB(28,40,52)
+		panel.ZIndex=50
+		panel.Active=true
+		panel.Visible=false
+		panel.Parent=list
+		ex.shopPanel=panel
+		local function syncNative()
+			if panel.Visible and panel.Parent then
+				if not nativeState then nativeState={visible=native.Visible,interactable=native.Interactable} end
+				if native.Interactable then native.Interactable=false end
+				if native.Visible then native.Visible=false end
+			elseif nativeState then
+				local state=nativeState
+				nativeState=nil
+				if native.Parent then
+					if native.Visible~=state.visible then native.Visible=state.visible end
+					if native.Interactable~=state.interactable then native.Interactable=state.interactable end
+				end
+			end
+		end
+		ex.shopRestore=function()
+			if nativeState and native.Parent then
+				native.Visible=nativeState.visible
+				native.Interactable=nativeState.interactable
+			end
+			nativeState=nil
+		end
+		local function text(parent,name,msg,size,pos,color)
+			local obj=Instance.new("TextLabel")
+			obj.Name=name
+			obj.Text=msg
+			obj.Font=Enum.Font.Highway
+			obj.TextColor3=color or Color3.new(1,1,1)
+			obj.TextSize=17
+			obj.TextXAlignment=Enum.TextXAlignment.Left
+			obj.TextTruncate=Enum.TextTruncate.AtEnd
+			obj.BackgroundTransparency=1
+			obj.Size=size
+			obj.Position=pos
+			obj.ZIndex=51
+			obj.Parent=parent
+			return obj
+		end
+		local title=text(panel,"Title","Emotes",UDim2.new(1,-12,0,24),UDim2.fromOffset(6,1))
+		title.TextSize=21
+		local desc=text(panel,"Desc","FREE LOCAL PREVIEW • Ownership unchanged",UDim2.new(1,-12,0,18),UDim2.fromOffset(6,24),Color3.fromRGB(165,188,207))
+		desc.TextSize=12
+		local search=Instance.new("TextBox")
+		search.Name="Search"
+		search.PlaceholderText="Search cosmetics..."
+		search.ClearTextOnFocus=false
+		search.Text=""
+		search.Font=Enum.Font.Highway
+		search.TextSize=16
+		search.TextColor3=Color3.new(1,1,1)
+		search.PlaceholderColor3=Color3.fromRGB(166,182,193)
+		search.BackgroundColor3=Color3.fromRGB(55,75,92)
+		search.Size=UDim2.new(1,-12,0,29)
+		search.Position=UDim2.fromOffset(6,45)
+		search.ZIndex=51
+		search.Parent=panel
+		local corner=Instance.new("UICorner")
+		corner.CornerRadius=UDim.new(0,5)
+		corner.Parent=search
+		local scroll=Instance.new("ScrollingFrame")
+		scroll.Name="Catalog"
+		scroll.Size=UDim2.new(1,-12,1,-86)
+		scroll.Position=UDim2.fromOffset(6,80)
+		scroll.BackgroundTransparency=1
+		scroll.BorderSizePixel=0
+		scroll.ScrollBarThickness=4
+		scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
+		scroll.CanvasSize=UDim2.new()
+		scroll.ScrollingDirection=Enum.ScrollingDirection.Y
+		scroll.ZIndex=51
+		scroll.Parent=panel
+		local layout=Instance.new("UIGridLayout")
+		layout.SortOrder=Enum.SortOrder.LayoutOrder
+		layout.CellPadding=UDim2.fromOffset(5,5)
+		layout.Parent=scroll
+		local detail=orig:Clone()
+		detail.Name="FE2HelperItemView"
+		detail.AnchorPoint=Vector2.zero
+		detail.Position=UDim2.fromScale(0,0)
+		detail.Size=UDim2.fromScale(1,1)
+		detail.Visible=false
+		detail.Active=true
+		detail.ZIndex=60
+		for _,obj in detail:GetDescendants() do
+			if obj:IsA("GuiObject") then obj.ZIndex+=60
+			elseif obj:IsA("UIScale") then obj.Scale=1 end
+		end
+		local view=detail.ItemViewport
+		for _,obj in view:GetChildren() do obj:Destroy() end
+		view.CurrentCamera=nil
+		detail.Parent=panel
+		local gate=Instance.new("Frame")
+		gate.Name="FE2DetailVisibility"
+		gate.BackgroundTransparency=1
+		gate.Size=UDim2.fromOffset(0,0)
+		gate.Visible=false
+		gate.Parent=detail
+		local function isEquipped(it)
+			if it.catagory=="Emotes" then return cfg.emote==tostring(it.animID) end
+			if it.catagory=="Animations" then return cfg.animPack==tostring(it.ID) end
+			local key=cosKeys[it.catagory]
+			return key~=nil and cfg[key]==tostring(it.ID)
+		end
+		local function syncDetail()
+			if selected then
+				local label=detail.Confirm.Info
+				local msg=isEquipped(selected) and "Unequip" or "Equip"
+				if label.Text~=msg then label.Text=msg end
+			end
+			local visible=selected~=nil and shop.Visible and list.Visible and panel.Visible and detail.Visible
+			if gate.Visible~=visible then gate.Visible=visible end
+		end
+		local function sizeCells()
+			local w=scroll.AbsoluteSize.X
+			local cols=math.clamp(math.floor(w/105),2,5)
+			local size=UDim2.new(1/cols,-5,0,math.max(76,math.min(108,w/cols)))
+			if layout.CellSize~=size then layout.CellSize=size end
+		end
+		local function updateViews()
+			if pending then return end
+			pending=true
+			task.defer(function()
+				pending=false
+				if not panel.Parent or ex.shop~=shop then return end
+				syncDetail()
+				local active=shop.Visible and list.Visible and panel.Visible and not detail.Visible
+				local top=scroll.AbsolutePosition.Y
+				local bottom=top+scroll.AbsoluteSize.Y
+				for frame,rec in previews do
+					if not frame.Parent then
+						previews[frame]=nil
+					else
+						local y=frame.AbsolutePosition.Y
+						local visible=active and scroll.AbsoluteSize.Y>0 and y+frame.AbsoluteSize.Y>top and y<bottom
+						if rec.gate.Visible~=visible then rec.gate.Visible=visible end
+						if visible and not rec.started then
+							rec.started=true
+							if renderer then
+								local good,err=pcall(renderer,rec.item,rec.icon,rec.view,false,0,rec.gate)
+								if not good then warn("FE2 Helper viewport: "..tostring(err)) end
+							end
+						end
+					end
+				end
+			end)
+		end
+		local function itemsFor(cat)
+			local lib=ctx.dataLib()
+			local all=lib and lib.ItemData or ctx.cache.shopItems
+			local out={}
+			for _,it in all or {} do
+				if type(it)=="table" and it.catagory==cat then
+					if cat=="Emotes" and tostring(it.animID or ""):match("^%d+$") then
+						out[#out+1]=it
+					elseif cat~="Emotes" and child(Rsp,"Items",cat,tostring(it.ID)) then
+						out[#out+1]=it
+					end
+				end
+			end
+			table.sort(out,function(a,b) return tostring(a.name):lower()<tostring(b.name):lower() end)
+			return out
+		end
+		local function clearDetail()
+			if selected then blockUntil=os.clock()+0.15 end
+			selected=nil
+			detail.Visible=false
+			gate.Visible=false
+			for _,obj in view:GetChildren() do obj:Destroy() end
+			view.CurrentCamera=nil
+			title.Visible=true
+			desc.Visible=true
+			search.Visible=true
+			scroll.Visible=true
+			scroll.Interactable=true
+			scroll.ScrollingEnabled=true
+			updateViews()
+		end
+		local function openDetail(it)
+			if selected or not panel.Visible or not shop.Visible or not scroll.Interactable or os.clock()<blockUntil then return end
+			clearDetail()
+			selected=it
+			detail.ItemName.Text=tostring(it.name or it.ID)
+			detail.ItemDesc.Visible=false
+			detail.CurrencyInfo.Visible=false
+			detail.Cancel.Info.Text="Back"
+			local cat=cats:FindFirstChild(it.catagory)
+			if cat then
+				local h=cat.BackgroundColor3:ToHSV()
+				detail.BackgroundColor3=Color3.fromHSV(h,0.45098039215686275,0.25098039215686274)
+			end
+			title.Visible=false
+			desc.Visible=false
+			search.Visible=false
+			scroll.Interactable=false
+			scroll.ScrollingEnabled=false
+			scroll.Visible=false
+			detail.Visible=true
+			syncDetail()
+			local icon=detail.ItemImg
+			icon.Image=tonumber(it.imgID) and "rbxassetid://"..tostring(it.imgID) or ""
+			if renderer then
+				local good,err=pcall(renderer,it,icon,view,false,0,gate)
+				if not good then warn("FE2 Helper viewport: "..tostring(err)) end
+			else
+				icon.Visible=true
+				view.Visible=false
+			end
+			updateViews()
+		end
+		local function refresh()
+			for _,c in ex.shopCards do c:Disconnect() end
+			table.clear(ex.shopCards)
+			table.clear(previews)
+			for _,obj in scroll:GetChildren() do
+				if obj:IsA("GuiObject") then obj:Destroy() end
+			end
+			local cat=ex.shopCat
+			if not shopOn(cat) then return end
+			local needle=search.Text:lower()
+			local all=itemsFor(cat)
+			local total=0
+			for _,it in all do
+				if needle=="" or tostring(it.name):lower():find(needle,1,true) or tostring(it.ID):find(needle,1,true) then
+					total+=1
+					local frame=temp:Clone()
+					frame.Name="Cosmetic_"..tostring(it.ID)
+					frame.LayoutOrder=total
+					frame.Visible=true
+					frame.ZIndex=52
+					local btn=frame:FindFirstChild("ItemButton")
+					if btn and btn:IsA("GuiButton") then
+						btn.ZIndex=53
+						local id=cat=="Emotes" and tostring(it.animID) or tostring(it.ID)
+						local chosen=isEquipped(it)
+						local name=btn:FindFirstChild("ItemName")
+						if name then
+							name.Text=(chosen and "✓ " or "")..tostring(it.name or it.ID)
+							name.ZIndex=54
+						end
+						local icon=btn:FindFirstChild("ItemImg")
+						local view=btn:FindFirstChild("ItemViewport")
+						if icon and icon:IsA("ImageLabel") then
+							icon.Image=tonumber(it.imgID) and "rbxassetid://"..tostring(it.imgID) or ""
+							icon.ZIndex=53
+						end
+						if renderer and icon and view and view:IsA("ViewportFrame") then
+							view.ZIndex=53
+							local gate=Instance.new("Frame")
+							gate.Name="FE2PreviewVisibility"
+							gate.BackgroundTransparency=1
+							gate.Size=UDim2.fromOffset(0,0)
+							gate.Visible=false
+							gate.Parent=frame
+							previews[frame]={gate=gate,item=it,icon=icon,view=view}
+						end
+						local cur=btn:FindFirstChild("Currency")
+						if cur then
+							cur.Visible=true
+							cur.ZIndex=54
+							local amt=cur:FindFirstChild("Amt")
+							if amt then amt.Text=chosen and "SELECTED" or "FREE";amt.ZIndex=55 end
+							local img=cur:FindFirstChild("Currency_Img")
+							if img then img.Visible=false end
+						end
+						local status=btn:FindFirstChild("OwnStatus")
+						if status then status.Visible=false end
+						ex.shopCards[#ex.shopCards+1]=btn.Activated:Connect(function()
+							openDetail(it)
+						end)
+					end
+					frame.Parent=scroll
+				end
+			end
+			title.Text=cat.." • "..tostring(total).." available"
+			sizeCells()
+			updateViews()
+		end
+		ex.shopCons[#ex.shopCons+1]=detail.Confirm.Activated:Connect(function()
+			local it=selected
+			if not it or not detail.Visible or not panel.Visible or not shop.Visible then return end
+			local equipped=isEquipped(it)
+			if it.catagory=="Emotes" then
+				cfg.emote=equipped and "" or tostring(it.animID)
+				local row=ex.rows.emote
+				if row then row.Text=cfg.emote end
+				syncEmote(LP.Character)
+			elseif it.catagory=="Animations" then
+				if not setPack(equipped and "" or tostring(it.ID)) then return end
+				local row=ex.rows.animPack
+				if row then row.Text=cfg.animPack end
+				anims(LP.Character)
+			else
+				local key=cosKeys[it.catagory]
+				if not key then return end
+				cfg[key]=equipped and "" or tostring(it.ID)
+				syncCos()
+			end
+			save()
+			syncDetail()
+			for frame,rec in previews do
+				local btn=frame:FindFirstChild("ItemButton")
+				if btn then
+					local chosen=isEquipped(rec.item)
+					btn.ItemName.Text=(chosen and "✓ " or "")..tostring(rec.item.name or rec.item.ID)
+					btn.Currency.Amt.Text=chosen and "SELECTED" or "FREE"
+				end
+			end
+		end)
+		ex.shopCons[#ex.shopCons+1]=detail.Cancel.Activated:Connect(clearDetail)
+		local function show(cat)
+			clearDetail()
+			ex.shopCat=cat
+			local yes=shopOn(cat)
+			panel.Visible=yes
+			syncNative()
+			if yes then refresh() end
+			updateViews()
+		end
+		ex.shopSync=function()
+			local current
+			for cat in catsMap do
+				local button=cats:FindFirstChild(cat)
+				if button and not button.Visible then current=cat;break end
+			end
+			local changed=ex.shopCat~=current
+			ex.shopCat=current
+			local yes=shopOn(current)
+			if panel.Visible~=yes then panel.Visible=yes;changed=true end
+			syncNative()
+			if changed then clearDetail() end
+			if yes and changed then refresh() end
+			syncDetail()
+			updateViews()
+		end
+		for _,button in cats:GetChildren() do
+			if button:IsA("GuiButton") and (button.Name=="Emotes" or button.Name=="Animations" or button.Name=="Auras" or button.Name=="Tanks" or button.Name=="Buddies" or button.Name=="Skins" or button.Name=="Gamepasses" or button.Name=="Currency" or button.Name=="BoostIntensity") then
+				ex.shopCons[#ex.shopCons+1]=button.Activated:Connect(function()
+					show(button.Name)
+				end)
+			end
+		end
+		local ev=child(shop,"CL_ShopScript","ShowCategory")
+		if ev and ev:IsA("BindableEvent") then
+			ex.shopCons[#ex.shopCons+1]=ev.Event:Connect(function(cat)
+				if type(cat)=="string" then show(cat:sub(1,1):upper()..cat:sub(2):lower()) end
+			end)
+		end
+		ex.shopCons[#ex.shopCons+1]=search:GetPropertyChangedSignal("Text"):Connect(function()
+			if shopOn(ex.shopCat) then refresh() end
+		end)
+		ex.shopCons[#ex.shopCons+1]=scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			sizeCells()
+			updateViews()
+		end)
+		for _,obj in {shop,list,panel} do
+			ex.shopCons[#ex.shopCons+1]=obj:GetPropertyChangedSignal("Visible"):Connect(function()
+				if not shop.Visible then clearDetail() end
+				updateViews()
+			end)
+		end
+		for _,prop in {"Visible","Interactable"} do
+			ex.shopCons[#ex.shopCons+1]=native:GetPropertyChangedSignal(prop):Connect(function()
+				if panel.Visible then syncNative() end
+			end)
+		end
+		ex.shopCons[#ex.shopCons+1]=scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(updateViews)
+		ex.shopCons[#ex.shopCons+1]=layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateViews)
+		for name in catsMap do
+			local button=cats:FindFirstChild(name)
+			if button then
+				ex.shopCons[#ex.shopCons+1]=button:GetPropertyChangedSignal("Visible"):Connect(function()
+					task.defer(function()
+						if ctx.alive() and ex.shop==shop and ex.shopSync then ex.shopSync() end
+					end)
+				end)
+			end
+		end
+		ex.shopSync()
 	end
 	local function clearUi()
+		if ex.closePick then ex.closePick();ex.closePick=nil end
 		for _, c in ex.cons do c:Disconnect() end
 		table.clear(ex.cons)
 		if ex.page and ex.page.Parent and ex.page.Visible then
@@ -9620,6 +10441,7 @@ ctx.installExtras = function()
 		for _, obj in ex.owned do if obj.Parent then obj:Destroy() end end
 		table.clear(ex.owned)
 		table.clear(ex.rows)
+		if ex.swatches then table.clear(ex.swatches) end
 		ex.tab,ex.page,ex.open=nil,nil,nil
 	end
 	local function mount()
@@ -9698,13 +10520,119 @@ ctx.installExtras = function()
 			c.CornerRadius=UDim.new(0,5)
 			c.Parent=obj
 		end
+		local function assetId(val)
+			return tostring(val or ""):match("^%s*rbxassetid://(%d+)%s*$") or tostring(val or ""):match("^%s*(%d+)%s*$")
+		end
+		local function picks(key, typ)
+			local out,seen={},{}
+			local function add(name,id)
+				id=assetId(id)
+				if id and not seen[id] then seen[id]=true;out[#out+1]={name=name,id=id} end
+			end
+			if typ=="hex" then
+				for _,v in {{"White","FFFFFF"},{"Red","F44336"},{"Orange","FF9800"},{"Yellow","FFEB3B"},{"Green","4CAF50"},{"Cyan","00BCD4"},{"Blue","2196F3"},{"Purple","9C27B0"},{"Pink","E91E63"},{"Slate","607D8B"}} do out[#out+1]={name=v[1],id=v[2]} end
+				return out
+			end
+			local slot
+			for name,k in slots do if k==key then slot=name;break end end
+			if slot or typ=="pack" then
+				local items=child(Rsp,"Items","Animations")
+				local lib=ctx.dataLib()
+				local names={}
+				for _,it in lib and lib.ItemData or ctx.cache.shopItems or {} do
+					if type(it)=="table" and tostring(it.catagory):lower()=="animations" then names[tostring(it.ID)]=it.name end
+				end
+				for _,pack in items and items:GetChildren() or {} do
+					add(names[pack.Name] or ("Animation "..pack.Name),typ=="pack" and pack.Name or pack:GetAttribute(slot))
+				end
+				if slot then
+					local defaults=child(Rsp,"Animations","AnimIDs")
+					for _,obj in defaults and defaults:GetChildren() or {} do
+						if obj:IsA("ValueBase") and obj.Name:lower()==slot then add("Game default",obj.Value) end
+					end
+				end
+			else
+				for _,root in {child(ps,"BGM_Folder"),child(ps,"SFX_Folder"),ss,retro and main or nil,Rsp,ctx.curMap()} do
+					if root then
+						for _,obj in root:GetDescendants() do
+							if obj:IsA("Sound") and obj~=ex.music then
+								local id=obj.SoundId
+								for _,group in {"clickSnd","wallSnd","slideSnd","zipSnd","airSnd"} do
+									local rec=ex.old[group] and ex.old[group][obj]
+									rec=rec and rec.SoundId
+									if rec and id==rec.last then id=rec.base;break end
+								end
+								add(obj.Name,id)
+							end
+						end
+					end
+				end
+			end
+			table.sort(out,function(a,b) return a.name:lower()<b.name:lower() end)
+			return out
+		end
+		local popup,pcons,pkey
+		local function closePick()
+			for _,c in pcons or {} do c:Disconnect() end
+			pcons,pkey=nil,nil
+			if popup then popup:Destroy();popup=nil end
+		end
+		ex.closePick=closePick
+		local function showPick(key,s,ctrl,row)
+			if popup then
+				local same=pkey==key
+				closePick()
+				if same then return end
+			end
+			pkey=key
+			local opts=picks(key,s[3])
+			table.insert(opts,1,{name="Game default / clear",id=""})
+			local box=Instance.new("ScrollingFrame")
+			box.Name="AssetChoices"
+			box.LayoutOrder=row.LayoutOrder+1
+			box.Size=UDim2.new(1,0,0,math.min(180,#opts*30+6))
+			box.AutomaticCanvasSize=Enum.AutomaticSize.Y
+			box.CanvasSize=UDim2.new()
+			box.ScrollBarThickness=4
+			box.BackgroundColor3=Color3.fromRGB(28,39,50)
+			rounded(box)
+			local layout=Instance.new("UIListLayout",box)
+			layout.SortOrder=Enum.SortOrder.LayoutOrder
+			popup=box
+			pcons={}
+			for i,opt in opts do
+				local btn=Instance.new("TextButton")
+				btn.LayoutOrder=i
+				btn.Size=UDim2.new(1,-6,0,30)
+				btn.BackgroundColor3=Color3.fromRGB(54,73,88)
+				btn.TextColor3=Color3.new(1,1,1)
+				btn.Text=opt.name..(s[3]=="id" and opt.id~="" and ("  ·  "..opt.id) or "")
+				btn.Font=Enum.Font.Highway
+				btn.TextSize=15
+				if s[3]=="hex" and opt.id~="" then
+					btn.BackgroundColor3=Color3.fromHex(opt.id)
+					local c=btn.BackgroundColor3
+					btn.TextColor3=c.R*0.299+c.G*0.587+c.B*0.114>0.6 and Color3.new(0,0,0) or Color3.new(1,1,1)
+				end
+				btn.Parent=box
+				pcons[#pcons+1]=btn.Activated:Connect(function()
+					local val=clean(s,opt.id)
+					if s[3]=="pack" then setPack(val) else cfg[key]=val end
+					ctrl.Text=tostring(cfg[key])
+					if ex.swatches and ex.swatches[key] then ex.swatches[key]() end
+					closePick();save();apply()
+				end)
+			end
+			box.Parent=page
+		end
 		ex.rows={}
+		ex.swatches={}
 		for i,s in specs do
 			local key=s[2]
 			if key and not supported(key) then continue end
 			local row=Instance.new("Frame")
 			row.Name=key or s[1]
-			row.LayoutOrder=i
+			row.LayoutOrder=i*2
 			row.Size=UDim2.new(1,0,0,key and 42 or 29)
 			row.BackgroundColor3=key and Color3.fromRGB(43,60,77) or Color3.fromRGB(31,44,56)
 			row.BackgroundTransparency=key and 0.15 or 0.1
@@ -9725,11 +10653,13 @@ ctx.installExtras = function()
 					ctrl=Instance.new("TextBox")
 					ctrl.ClearTextOnFocus=false
 					ctrl.Text=tostring(cfg[key])
-					ctrl.PlaceholderText=s[3]=="hex" and "Default" or s[3]=="id" and "Asset ID" or "Default"
+					ctrl.PlaceholderText=s[3]=="hex" and "Default" or s[3]=="id" and "Asset ID" or s[3]=="pack" and "Shop pack" or "Default"
 					ctrl.BackgroundColor3=Color3.fromRGB(79,98,115)
 					bind(ctrl.FocusLost,function()
-						cfg[key]=clean(s,ctrl.Text)
+						local val=clean(s,ctrl.Text)
+						if s[3]=="pack" then setPack(val) else cfg[key]=val end
 						ctrl.Text=tostring(cfg[key])
+						if ex.swatches[key] then ex.swatches[key]() end
 						save();apply()
 					end)
 				end
@@ -9741,6 +10671,31 @@ ctx.installExtras = function()
 				ctrl.Position=UDim2.fromScale(0.61,0.11)
 				rounded(ctrl)
 				ctrl.Parent=row
+				if s[3]=="id" or s[3]=="hex" or s[3]=="pack" then
+					ctrl.Size=UDim2.fromScale(0.25,0.78)
+					local pick=Instance.new("TextButton")
+					pick.Name="Browse"
+					pick.Text="..."
+					pick.Font=Enum.Font.Highway
+					pick.TextSize=20
+					pick.TextColor3=Color3.new(1,1,1)
+					pick.BackgroundColor3=Color3.fromRGB(52,106,145)
+					pick.Size=UDim2.fromScale(0.10,0.78)
+					pick.Position=UDim2.fromScale(0.87,0.11)
+					rounded(pick)
+					pick.Parent=row
+					if s[3]=="hex" then
+						local function swatch()
+							local c=color(key)
+							pick.BackgroundColor3=c or Color3.fromRGB(52,106,145)
+							pick.TextColor3=c and c.R*0.299+c.G*0.587+c.B*0.114>0.6 and Color3.new(0,0,0) or Color3.new(1,1,1)
+							pick.Text=c and " " or "..."
+						end
+						ex.swatches[key]=swatch
+						swatch()
+					end
+					bind(pick.Activated,function() showPick(key,s,ctrl,row) end)
+				end
 				local lim=Instance.new("UITextSizeConstraint")
 				lim.MaxTextSize=18
 				lim.MinTextSize=9
@@ -9779,9 +10734,22 @@ ctx.installExtras = function()
 	end
 	local prevStop=ctx.stop
 	ctx.stop=function()
+		local idx=ctx.cache.floodIndex
+		if idx then for _,c in idx.cons do c:Disconnect() end;for _,c in idx.watch do c:Disconnect() end;ctx.cache.floodIndex=nil end
+		ctx.floodRestore()
 		ctx.cut(ex.speedConn)
 		ex.speedConn=nil
+		clearShop()
 		clearUi()
+		if cosConn then cosConn:Disconnect();cosConn=nil end
+		for cat in cosmetics do cleanCos(cat) end
+		if cosRoot then cosRoot:Destroy();cosRoot=nil end
+		if ex.emote then
+			restore("emote")
+			if ex.emote.created and ex.emote.folder.Parent then ex.emote.folder:Destroy()
+			elseif ex.emote.added and ex.emote.added.Parent then ex.emote.added:Destroy() end
+			ex.emote=nil
+		end
 		for group in ex.old do restore(group) end
 		for obj in ex.esp do clearEsp(obj) end
 		for _, rec in ex.anim do if rec.obj.Parent then rec.obj:Destroy() end end
@@ -9791,6 +10759,7 @@ ctx.installExtras = function()
 	end
 	ex.mount=mount
 	mount()
+	mountShop()
 	ctx.spawnLoop(function()
 		local slow=0
 		while ctx.alive() do
@@ -9798,7 +10767,7 @@ ctx.installExtras = function()
 			if not ok and not ex.fastErr then ex.fastErr=true;warn("FE2 Helper: "..tostring(err)) end
 			if os.clock()>=slow then
 				slow=os.clock()+1.25
-				for _,fn in {mount,visual,audio} do
+				for _,fn in {mount,mountShop,visual,audio} do
 					local good,e=pcall(fn)
 					if not good and not ex[fn] then ex[fn]=true;warn("FE2 Helper: "..tostring(e)) end
 				end

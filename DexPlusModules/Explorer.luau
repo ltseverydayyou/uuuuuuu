@@ -3675,7 +3675,7 @@ return search]==]
 
 		selection = Lib.Set.new()
 		selection.ShiftSet = {}
-		Main.Connect(selection.Changed, Properties.ShowExplorerProps)
+		Main.Connect(selection.Changed, Properties.OnSelectionChanged)
 		Explorer.Selection = selection
 
 		Explorer.InitRightClick()

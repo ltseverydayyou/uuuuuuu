@@ -59,6 +59,21 @@ local function main()
     local isScriptable = env and env.isscriptable or isscriptable
     local setHiddenProperty = env and (env.sethiddenproperty or env.sethiddenprop) or sethiddenproperty or sethiddenprop
     local hasDirectHiddenGetter = type(getHiddenProperty) == "function"
+    local bulkCache = setmetatable({}, {__mode = "k"})
+    local function getBulk(obj, getter)
+        local now = os.clock()
+        local cache = bulkCache[obj]
+        if not cache then
+            cache = {}
+            bulkCache[obj] = cache
+        end
+        local rec = cache[getter]
+        if rec and now - rec.at < 0.5 then return rec.value end
+        local ok, value = pcall(getter, obj)
+        value = ok and type(value) == "table" and value or false
+        cache[getter] = {at = now, value = value}
+        return value
+    end
 
     local function findBulkPropertyValue(propertyTable, propName)
         if type(propertyTable) ~= "table" then
@@ -94,14 +109,14 @@ local function main()
         (type(getHiddenProperties) == "function" or type(getProperties) == "function") then
         getHiddenProperty = function(obj, propName)
             if type(getHiddenProperties) == "function" then
-                local hidden = getHiddenProperties(obj)
+                local hidden = getBulk(obj, getHiddenProperties)
                 local found, value = findBulkPropertyValue(hidden, propName)
                 if found then
                     return value
                 end
             end
             if type(getProperties) == "function" then
-                local allProperties = getProperties(obj)
+                local allProperties = getBulk(obj, getProperties)
                 local found, value = findBulkPropertyValue(allProperties, propName)
                 if found then
                     return value
@@ -118,8 +133,11 @@ local function main()
     local checkboxes, propCons = {}, {}
     local rowCons, rowChk, rowIco, winCons = {}, {}, {}, {}
     local hiddenPollRows = {}
+    local hiddenExpanded = false
+    local hiddenAvailable = false
+    local hiddenSelection = nil
     local hiddenPollToken = 0
-    local HIDDEN_POLL_INTERVAL = 0.15
+    local HIDDEN_POLL_INTERVAL = 0.5
     local HIDDEN_NIL = {}
     local HIDDEN_ABSENT = {}
 
@@ -245,7 +263,8 @@ local function main()
 
     Properties.CollapsedCategories = {
         ["Surface Inputs"] = true,
-        ["Surface"] = true
+        ["Surface"] = true,
+        ["Hidden Properties"] = true
     }
 
     Properties.ConflictSubProps = {
@@ -360,7 +379,7 @@ local function main()
                 return
             end
 
-            if value == nil and type(getHiddenProperty) == "function" then
+            if value == nil and hasDirectHiddenGetter then
                 local okValue, fetchedValue = pcall(getHiddenProperty, obj, name)
                 if okValue then
                     value = fetchedValue
@@ -425,16 +444,16 @@ local function main()
 
         local gotHidden = false
         if type(getHiddenProperties) == "function" then
-            local okHidden, hidden = pcall(getHiddenProperties, obj)
-            if okHidden and type(hidden) == "table" then
+            local hidden = getBulk(obj, getHiddenProperties)
+            if type(hidden) == "table" then
                 consumeProperties(hidden, true)
                 gotHidden = true
             end
         end
 
         if not gotHidden and type(getProperties) == "function" and type(isScriptable) == "function" then
-            local okProperties, allProperties = pcall(getProperties, obj)
-            if okProperties then
+            local allProperties = getBulk(obj, getProperties)
+            if allProperties then
                 consumeProperties(allProperties, false)
             end
         end
@@ -755,6 +774,17 @@ local function main()
                 if not isMultiType then
                     local firstVal, firstObj, firstSet
                     local classList = classLists[prop.Class] or {}
+                    if prop.IsHiddenProperty and not hiddenExpanded then
+                        continue
+                    end
+                    if #classList == 1 and not isAttribute then
+                        local obj = classList[1]
+                        autoUpdateObjs[gName] = obj
+                        for _, sub in subProps do
+                            autoUpdateObjs[gName .. "." .. sub] = obj
+                        end
+                        continue
+                    end
                     for c = 1, #classList do
                         local obj = classList[c]
                         if not firstSet then
@@ -876,6 +906,17 @@ local function main()
     Properties.ShowExplorerProps = function()
         local maxConflictCheck = Settings.Properties.MaxConflictCheck
         local sList = Explorer.Selection.List
+        local selected = #sList == 1 and sList[1] or nil
+        if selected ~= hiddenSelection then
+            hiddenSelection = selected
+            hiddenExpanded = false
+            expanded["CAT_Hidden Properties"] = false
+        end
+        hiddenPollToken += 1
+        hiddenPollRows = {}
+        local hiddenClasses = {}
+        hiddenAvailable = #sList > 0 and (type(getHiddenProperties) == "function" or
+            (type(getProperties) == "function" and type(isScriptable) == "function"))
         local foundClasses = {}
         local propCount = 1
         local elevated = Main.Elevated
@@ -913,8 +954,9 @@ local function main()
                     local apiProps = indexableProps[APIClassName]
                     if not apiProps then
                         apiProps = Properties.GetIndexableProps(obj, apiClass)
-                        indexableProps[APIClassName] = apiProps
+                        if apiProps then indexableProps[APIClassName] = apiProps end
                     end
+                    apiProps = apiProps or {}
 
                     local classVisibleNames = {}
                     for i = 1, #apiProps do
@@ -951,8 +993,8 @@ local function main()
                 apiClass = apiClass.Superclass
             end
 
-            if type(getHiddenProperties) == "function" or
-                (type(getProperties) == "function" and type(isScriptable) == "function") then
+            if hiddenExpanded and hiddenAvailable and not hiddenClasses[class] then
+                hiddenClasses[class] = true
                 local executorHidden = Properties.GetExecutorHiddenProps(obj)
                 if #executorHidden > 0 then
                     local existingNames = {}
@@ -1070,6 +1112,24 @@ local function main()
 
         Properties.Update()
         Properties.Refresh()
+    end
+
+    Properties.OnSelectionChanged = function()
+        hiddenSelection = nil
+        hiddenExpanded = false
+        expanded["CAT_Hidden Properties"] = false
+        hiddenPollToken += 1
+        hiddenPollRows = {}
+        discArr(propCons)
+        if window and window:IsContentVisible() then
+            Properties.ShowExplorerProps()
+        else
+            table.clear(props)
+            table.clear(viewList)
+            table.clear(autoUpdateObjs)
+            Properties.ClassLists = {}
+            inputProp = nil
+        end
     end
 
     Properties.UpdateView = function()
@@ -1295,6 +1355,13 @@ local function main()
         end
 
         recur(props, 1)
+        if hiddenAvailable then
+            local found = false
+            for _, item in viewList do
+                if item.CategoryName == "Hidden Properties" then found = true; break end
+            end
+            if not found then viewList[#viewList + 1] = {CategoryName = "Hidden Properties"} end
+        end
 
         inputProp = nil
         Properties.ViewWidth = maxWidth + 9 + Properties.EntryOffset
@@ -1401,8 +1468,13 @@ local function main()
                     end
 
                     expanded[fullName] = not expanded[fullName]
-                    Properties.Update()
-                    Properties.Refresh()
+                    if fullName == "CAT_Hidden Properties" then
+                        hiddenExpanded = expanded[fullName] == true
+                        Properties.ShowExplorerProps()
+                    else
+                        Properties.Update()
+                        Properties.Refresh()
+                    end
                 end
             )
         )
@@ -2483,7 +2555,7 @@ local function main()
 
     local function hiddenPollCanRun(rows)
         local sList = Explorer and Explorer.Selection and Explorer.Selection.List
-        if not sList or #sList == 0 or not rows or #rows == 0 or not window then
+        if not hiddenExpanded or not sList or #sList == 0 or not rows or #rows == 0 or not window then
             return false
         end
         local okVisible, visible = pcall(window.IsContentVisible, window)
@@ -2518,8 +2590,7 @@ local function main()
                         elseif type(getHiddenProperties) == "function" then
                             local hidden = bulkCache[obj]
                             if hidden == nil then
-                                local okBulk, bulk = pcall(getHiddenProperties, obj)
-                                hidden = okBulk and type(bulk) == "table" and bulk or false
+                                hidden = getBulk(obj, getHiddenProperties)
                                 bulkCache[obj] = hidden
                             end
                             if hidden then
@@ -2826,13 +2897,15 @@ local function main()
     end
 
     Properties.Refresh = function()
+        if Main.__DexExiting or not window or not window:IsContentVisible() then return end
         if rf then
             rq = true
             return
         end
         rf = true
-        _doRefresh()
+        local ok, err = pcall(_doRefresh)
         rf = false
+        if not ok then warn(tostring(err)) end
         if rq then
             rq = false
             task.defer(Properties.Refresh)
@@ -3057,6 +3130,7 @@ local function main()
                         elseif prop.IsHiddenProperty then
                             if setHiddenProperty then
                                 setHiddenProperty(obj, propName, setVal)
+                                bulkCache[obj] = nil
                             end
                         else
                             obj[propName] = setVal
@@ -3788,20 +3862,24 @@ local function main()
         winCons[#winCons + 1] =
             Main.Connect(window.OnActivate,
             function()
-                Properties.UpdateView()
-                Properties.Update()
-                Properties.Refresh()
+                Properties.ShowExplorerProps()
             end
         )
 
         winCons[#winCons + 1] =
             Main.Connect(window.OnRestore,
             function()
-                Properties.UpdateView()
-                Properties.Update()
-                Properties.Refresh()
+                Properties.ShowExplorerProps()
             end
         )
+
+        local function suspend()
+            hiddenPollToken += 1
+            hiddenPollRows = {}
+            discArr(propCons)
+        end
+        addWinCon(Main.Connect(window.OnDeactivate, suspend))
+        addWinCon(Main.Connect(window.OnMinimize, suspend))
 
         scrollV = Lib.ScrollBar.new()
         scrollV.WheelIncrement = 3
@@ -3861,6 +3939,7 @@ local function main()
     end
 
     Properties.Destroy = function()
+        table.clear(bulkCache)
         hiddenPollToken = hiddenPollToken + 1
         hiddenPollRows = {}
         local pt = Properties.SoundPreviewTime

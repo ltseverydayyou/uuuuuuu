@@ -295,6 +295,13 @@ end
 
 if readFile and writeFile then
     local hasFolderFunctions = (isFolder and makeFolder) ~= nil
+    local function cacheFile(asset)
+        local suffix = asset == "ui/controls/TabSelector" and "-20261216" or ""
+        if hasFolderFunctions then
+            return "hydroxide/user/" .. user .. "/" .. asset .. suffix .. ".lua"
+        end
+        return "hydroxide-" .. user .. "-" .. asset:gsub("/", "-") .. suffix .. ".lua"
+    end
     local ran, result = pcall(readFile, "__oh_version.txt")
 
     if not ran or releaseInfo.tag_name ~= result then
@@ -327,7 +334,7 @@ if readFile and writeFile then
                 assets = { game:GetObjects(asset)[1] }
             elseif web then
                 if readFile and writeFile then
-                    local file = (hasFolderFunctions and "hydroxide/user/" .. user .. '/' .. asset .. ".lua") or ("hydroxide-" .. user .. '-' .. asset:gsub('/', '-') .. ".lua")
+                    local file = cacheFile(asset)
                     local content
 
                     if (isFile and not isFile(file)) or not importCache[asset] then
@@ -368,7 +375,7 @@ if readFile and writeFile then
             if asset:find("rbxassetid://") then
                 assets = { game:GetObjects(asset)[1] }
             elseif web then
-                local file = (hasFolderFunctions and "hydroxide/user/" .. user .. '/' .. asset .. ".lua") or ("hydroxide-" .. user .. '-' .. asset:gsub('/', '-') .. ".lua")
+                local file = cacheFile(asset)
                 local ran, result = pcall(readFile, file)
                 local content
 

@@ -44,8 +44,25 @@ local constants = {
     iconUnselected = Color3.fromRGB(127, 127, 127)
 }
 
-local selectedTab 
-local selectedPage = Pages.Home
+local selectedTab
+local selectedPage = Pages:FindFirstChild("Home")
+if not selectedPage or not selectedPage:IsA("GuiObject") then
+    selectedPage = Instance.new("Frame")
+    selectedPage.Name = "Home"
+    selectedPage.Size = UDim2.new(1, 0, 1, 0)
+    selectedPage.BackgroundTransparency = 1
+    selectedPage.Parent = Pages
+
+    local text = Instance.new("TextLabel")
+    text.Size = UDim2.new(1, -24, 1, -24)
+    text.Position = UDim2.new(0, 12, 0, 12)
+    text.BackgroundTransparency = 1
+    text.Text = "Select a tab to get started."
+    text.TextColor3 = Color3.fromRGB(180, 180, 180)
+    text.TextSize = 14
+    text.TextWrapped = true
+    text.Parent = selectedPage
+end
 
 local function methodsCheck(methods)
     local globalMethods = oh.Methods
@@ -62,6 +79,14 @@ end
 
 local animationCache = {}
 local function selectTab(tabName)
+    local tab = Tabs:FindFirstChild(tabName)
+    local page = Pages:FindFirstChild(tabName)
+    local icon = tab and tab:FindFirstChild("Icon")
+    if not (tab and tab:IsA("ImageButton") and page and page:IsA("GuiObject") and icon and (icon:IsA("ImageLabel") or icon:IsA("ImageButton"))) then
+        MessageBox.Show("Section unavailable", "This section is missing from the loaded interface.", MessageType.OK)
+        return false
+    end
+
     local methodsFound = requiredMethods[tabName]
     local missingMethods = methodsFound and methodsCheck(methodsFound)
 
@@ -73,21 +98,20 @@ local function selectTab(tabName)
         )
     end
 
-    local tab = Tabs:FindFirstChild(tabName)
-    local page = Pages:FindFirstChild(tabName)
-
-    if selectedTab then
-        local tabAnimation = animationCache[selectedTab]
+    local tabAnimation = selectedTab and animationCache[selectedTab]
+    if tabAnimation then
         tabAnimation.unselected:Play()
         tabAnimation.iconUnselected:Play()
     end
 
-    selectedPage.Visible = false
+    if selectedPage and selectedPage.Parent then selectedPage.Visible = false end
     page.Visible = true
     tab.ImageColor3 = constants.tabSelected
-    tab.Icon.ImageColor3 = constants.iconSelected
+    icon.ImageColor3 = constants.iconSelected
 
-    oh.setStatus(page.Name:sub(1, 1) .. page.Name:sub(2):gsub('%u', function(c) return ' ' .. c end))
+    if type(oh.setStatus) == "function" then
+        oh.setStatus(page.Name:sub(1, 1) .. page.Name:sub(2):gsub('%u', function(c) return ' ' .. c end))
+    end
     
     selectedTab = tab
     selectedPage = page
@@ -95,12 +119,13 @@ local function selectTab(tabName)
 end
 
 for _i, tab in Tabs:GetChildren() do
-    if tab:IsA("ImageButton") then
+    local icon = tab:FindFirstChild("Icon")
+    if tab:IsA("ImageButton") and icon and (icon:IsA("ImageLabel") or icon:IsA("ImageButton")) then
         tab.Active = true
         local selected = TweenService:Create(tab, constants.fadeLength, { ImageColor3 = constants.tabSelected })
         local unselected = TweenService:Create(tab, constants.fadeLength, { ImageColor3 = constants.tabUnselected })
-        local iconSelected = TweenService:Create(tab.Icon, constants.fadeLength, { ImageColor3 = constants.iconSelected })
-        local iconUnselected = TweenService:Create(tab.Icon, constants.fadeLength, { ImageColor3 = constants.iconUnselected })
+        local iconSelected = TweenService:Create(icon, constants.fadeLength, { ImageColor3 = constants.iconSelected })
+        local iconUnselected = TweenService:Create(icon, constants.fadeLength, { ImageColor3 = constants.iconUnselected })
 
         animationCache[tab] = {
             selected = selected,

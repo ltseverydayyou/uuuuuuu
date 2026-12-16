@@ -360,7 +360,7 @@ local function main()
                 return
             end
 
-            if type(getHiddenProperty) == "function" then
+            if value == nil and type(getHiddenProperty) == "function" then
                 local okValue, fetchedValue = pcall(getHiddenProperty, obj, name)
                 if okValue then
                     value = fetchedValue
@@ -423,14 +423,16 @@ local function main()
             end
         end
 
+        local gotHidden = false
         if type(getHiddenProperties) == "function" then
             local okHidden, hidden = pcall(getHiddenProperties, obj)
-            if okHidden then
+            if okHidden and type(hidden) == "table" then
                 consumeProperties(hidden, true)
+                gotHidden = true
             end
         end
 
-        if type(getProperties) == "function" and type(isScriptable) == "function" then
+        if not gotHidden and type(getProperties) == "function" and type(isScriptable) == "function" then
             local okProperties, allProperties = pcall(getProperties, obj)
             if okProperties then
                 consumeProperties(allProperties, false)

@@ -7799,59 +7799,70 @@ local function main()
 			con.Func = nil
 		end
 
-		funcs.Trigger = function(self, item, button, X, Y)
-			if table.find(self.AllowedButtons, button) then
-				if self.LastButton ~= button or self.LastItem ~= item or self.Combo == self.MaxCombo or tick() - self.ClickId > self.ComboTime then
-					self.Combo = 0
-					self.LastButton = button
-					self.LastItem = item
-				end
-
-				self.Combo = self.Combo + 1
-				self.ClickId = tick()
-
-				task.spawn(function()
-					if self.InputDown then
-						self.InputDown = false
-					else
-						self.InputDown = tick()
-
-						local Connection = trackConn(item.MouseButton1Up:Once(function()
-							self.InputDown = false
-						end))
-
-						while self.InputDown and not Explorer.Dragging do
-							if (tick() - self.InputDown) >= 0.4 then
-								self.InputDown = false
-								self["OnRelease"]:Fire(item, self.Combo, 2, Vector2.new(X, Y))
-								break
-							end;task.wait()
-						end
-					end
-				end)
-
-				local release
-				release = Main.Connect(service.UserInputService.InputEnded, function(input)
-					if input.UserInputType == Enum.UserInputType["MouseButton" .. button] then
-						release:Disconnect()
-						if Lib.CheckMouseInGui(item) and self.LastButton == button and self.LastItem == item then
-							self.InputDown = false -- infinite yield dev forgot to do this, and ended up OnRelease fired twice ??
-							self["OnRelease"]:Fire(item,self.Combo,button)
-						end
-					end
-				end)
-
-				self["OnDown"]:Fire(item,self.Combo,button)
+		local function clearPress(self)
+			self.InputDown = false
+			if self.ReleaseConn then self.ReleaseConn:Disconnect() self.ReleaseConn = nil end
+			if self.MoveConn then self.MoveConn:Disconnect() self.MoveConn = nil end
+			if self.HoldTask then
+				task.cancel(self.HoldTask)
+				self.HoldTask = nil
 			end
+		end
+
+		funcs.Trigger = function(self, item, button, X, Y, press)
+			if not table.find(self.AllowedButtons, button) then return end
+			clearPress(self)
+			if self.LastButton ~= button or self.LastItem ~= item or self.Combo == self.MaxCombo or tick() - self.ClickId > self.ComboTime then
+				self.Combo = 0
+				self.LastButton = button
+				self.LastItem = item
+			end
+			self.Combo += 1
+			self.ClickId = tick()
+			self.InputDown = true
+			local combo = self.Combo
+			local touch = press and press.UserInputType == Enum.UserInputType.Touch
+			local inputType = touch and Enum.UserInputType.Touch or Enum.UserInputType["MouseButton" .. button]
+			local inputSvc = service.UserInputService
+
+			self.ReleaseConn = Main.Connect(inputSvc.InputEnded, function(input)
+				if input.UserInputType ~= inputType or (touch and input ~= press) then return end
+				clearPress(self)
+				local pos = input.Position
+				local top, size = item.AbsolutePosition, item.AbsoluteSize
+				local inside = touch and pos.X >= top.X and pos.X < top.X + size.X and pos.Y >= top.Y and pos.Y < top.Y + size.Y
+				if not touch then inside = Lib.CheckMouseInGui(item) end
+				if inside and not Explorer.Dragging and self.LastButton == button and self.LastItem == item then
+					self.OnRelease:Fire(item, combo, button)
+				end
+			end)
+			self.MoveConn = Main.Connect(inputSvc.InputChanged, function(input)
+				if touch then
+					if input ~= press then return end
+				elseif input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+				local pos = input.Position
+				if math.abs(pos.X - X) > 5 or math.abs(pos.Y - Y) > 5 then clearPress(self) end
+			end)
+
+			if button == 1 then
+				self.HoldTask = task.delay(0.4, function()
+					self.HoldTask = nil
+					if not self.InputDown or Explorer.Dragging then return end
+					clearPress(self)
+					self.OnRelease:Fire(item, combo, 2, Vector2.new(X, Y))
+				end)
+			end
+			self.OnDown:Fire(item, combo, button)
 		end
 
 		funcs.Add = function(self,item)
 			if table.find(self.Items,item) then return end
-
 			local cons = {}
-			cons[1] = Main.Connect(item.MouseButton1Down, function(X, Y) self:Trigger(item, 1, X, Y) end)
-			cons[2] = Main.Connect(item.MouseButton2Down, function(X, Y) self:Trigger(item, 2, X, Y) end)
-
+			cons[1] = Main.Connect(item.InputBegan, function(input)
+				local typ = input.UserInputType
+				local button = typ == Enum.UserInputType.MouseButton2 and 2 or (typ == Enum.UserInputType.MouseButton1 or typ == Enum.UserInputType.Touch) and 1
+				if button then self:Trigger(item, button, input.Position.X, input.Position.Y, input) end
+			end)
 			self.ItemCons[item] = cons
 			self.Items[#self.Items+1] = item
 		end
@@ -7859,6 +7870,10 @@ local function main()
 		funcs.Remove = function(self,item)
 			local ind = table.find(self.Items,item)
 			if not ind then return end
+			if self.LastItem == item then
+				clearPress(self)
+				self.LastItem = nil
+			end
 
 			for i,v in self.ItemCons[item] do
 				v:Disconnect()

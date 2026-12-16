@@ -149,6 +149,12 @@ local function main()
 	local getDescendants = queryDescendants
 	local getTextSize = service.TextService.GetTextSize
 	local updateDebounce,refreshDebounce = false,false
+	local scrollQueued = false
+	local rowClasses = {}
+	local rowIconStyle
+	local searchRun,searchEdit = 0,0
+	local searchPending
+	local initialPending
 	local nilNode = {Obj = Main.TrackResource(Instance.new("Folder"))}
 	local pinnedNode = {Obj = Main.TrackResource(Instance.new("Folder"))}
 	local idCounter = 0
@@ -293,6 +299,7 @@ local function main()
 				par = nilNode
 				isNil = true
 			else
+				if initialPending then initialPending[root] = true end
 				return
 			end
 		elseif nilMap[rootParObj] or par == nilNode then
@@ -366,8 +373,9 @@ local function main()
 			end
 		end
 
-		if searchFunc and autoUpdateSearch then
-			searchFunc({newNode})
+		if autoUpdateSearch then
+			if searchPending then searchPending[#searchPending + 1] = newNode end
+			if searchFunc then searchFunc({newNode}) end
 		end
 
 		local autoUpdateMode = tonumber(Settings.Explorer.AutoUpdateMode) or 0
@@ -401,12 +409,19 @@ local function main()
 				local node = root[i]
 				if not node.Del then
 					nodes[node.Obj] = nil
+					node.Del = true
+					searchResults[node] = nil
+					Explorer.Expanded[node] = nil
+					Explorer.SearchExpanded[node] = nil
 					if #node > 0 then recur(node) end
 				end
 			end
 		end
 		recur(node)
 		node.Del = true
+		searchResults[node] = nil
+		Explorer.Expanded[node] = nil
+		Explorer.SearchExpanded[node] = nil
 		nodes[root] = nil
 
 		local autoUpdateMode = tonumber(Settings.Explorer.AutoUpdateMode) or 0
@@ -432,6 +447,7 @@ local function main()
 			if nilMap[obj] then
 				newPar = nilNode
 			else
+				if initialPending then initialPending[obj] = true end
 				return
 			end
 		elseif nilMap[newPar.Obj] or newPar == nilNode then
@@ -585,7 +601,8 @@ local function main()
 	end
 
 	Explorer.NodeSorter = function(a,b)
-		if a.Del or b.Del then return false end -- Ghost node
+		if a.Del then return false end
+		if b.Del then return true end
 
 		local aClass = a.Class
 		local bClass = b.Class
@@ -628,12 +645,22 @@ local function main()
 		local function recur(root,depth)
 			if depth > maxDepth then maxDepth = depth end
 			depth = depth + 1
+			local children = root
 			if sortingEnabled and not root.Sorted then
-				tSort(root,sortFunc)
-				root.Sorted = true
+				if isSearching then
+					children = {}
+					for i = 1,#root do
+						local n = root[i]
+						if not n.Del and searchResults[n] then children[#children + 1] = n end
+					end
+					tSort(children,sortFunc)
+				else
+					tSort(root,sortFunc)
+					root.Sorted = true
+				end
 			end
-			for i = 1,#root do
-				local n = root[i]
+			for i = 1,#children do
+				local n = children[i]
 
 				if (isSearching and not searchResults[n]) or n.Del then continue end
 
@@ -968,6 +995,10 @@ local function main()
 		local maxNodes = math.max(math.ceil((treeFrame.AbsoluteSize.Y) / 20), 0)	
 		local renameNodeVisible = false
 		local isa = game.IsA
+		if rowIconStyle ~= Settings.ClassIcon then
+			rowIconStyle = Settings.ClassIcon
+			table.clear(rowClasses)
+		end
 
 		for i = 1,maxNodes do
 			local entry = listEntries[i]
@@ -987,7 +1018,12 @@ local function main()
 
 				entry.Indent.EntryName.TextTruncate = (Settings.Explorer.UseNameWidth and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd)
 
-				Explorer.MiscIcons:DisplayExplorerIcons(entry.Indent.Icon, obj.ClassName)
+				local class = node.Class or obj.ClassName
+				node.Class = class
+				if rowClasses[i] ~= class then
+					Explorer.MiscIcons:DisplayExplorerIcons(entry.Indent.Icon, class)
+					rowClasses[i] = class
+				end
 
 				if selection.Map[node] then
 					entry.Indent.BackgroundColor3 = Settings.Theme.ListSelection
@@ -1032,7 +1068,19 @@ local function main()
 			Explorer.ClickSystem:Remove(listEntries[i])
 			listEntries[i]:Destroy()
 			listEntries[i] = nil
+			rowClasses[i] = nil
 		end
+	end
+
+	local function queueScrollRefresh()
+		if scrollQueued then return end
+		scrollQueued = true
+		task.defer(function()
+			scrollQueued = false
+			if Main.__DexExiting or not Explorer.Window:IsVisible() then return end
+			Explorer.Index = scrollV.Index
+			Explorer.Refresh()
+		end)
 	end
 
 	Explorer.PerformUpdate = function(instant)
@@ -1107,21 +1155,20 @@ local function main()
 		end
 
 		if autoUpdateMode < 3 then
-			if Settings.Explorer.UseNameWidth then
-				itemChangedCon = Main.Connect(game.ItemChanged, function(obj,prop)
-					if prop == "Parent" and nodes[obj] then
-						moveObject(obj)
-					elseif prop == "Name" and nodes[obj] then
-						nodes[obj].NameWidth = nil
-					end
-				end)
-			else
-				itemChangedCon = Main.Connect(game.ItemChanged, function(obj,prop)
-					if prop == "Parent" and nodes[obj] then
-						moveObject(obj)
-					end
-				end)
-			end
+			local useNameWidth = Settings.Explorer.UseNameWidth
+			local onChanged = Main.WrapCall(function(obj, prop)
+				local node = nodes[obj]
+				if not node then return end
+				if prop == "Parent" then
+					moveObject(obj)
+				else
+					node.NameWidth = nil
+				end
+			end)
+			itemChangedCon = Main.TrackConn(game.ItemChanged:Connect(function(obj, prop)
+				if prop ~= "Parent" and (not useNameWidth or prop ~= "Name") then return end
+				if nodes[obj] then onChanged(obj, prop) end
+			end))
 		end
 	end
 
@@ -2648,7 +2695,7 @@ local function main()
 		Explorer.SearchFilters.Specific.loadedmodules = nil
 	end
 
-	Explorer.BuildSearchFunc = function(query)
+	Explorer.BuildSearchFunc = function(query, resultMap, expandMap, specificMap)
 		local specFilterList,specMap = {},{}
 		local finalPredicate = ""
 		local rep = string.rep
@@ -2910,37 +2957,35 @@ local function main()
 		local template = [==[
 local searchResults = searchResults
 local nodes = nodes
-local expandTable = Explorer.SearchExpanded
+local expandTable = expandTable
 local specResults = specResults
 local service = service
 
 %s
-local function search(root)	
+local function search(root, step, flat)
 %s
-	
-	local expandedpar = false
 	for i = 1,#root do
+		if step and not step() then return false end
 		local node = root[i]
+		if not node or node.Del then continue end
 		local obj = node.Obj
-		
+
 %s
-		
+
 		if %s then
-			expandTable[node] = 0
+			if not expandTable[node] then expandTable[node] = 0 end
 			searchResults[node] = true
-			if not expandedpar then
-				local parnode = node.Parent
-				while parnode and (not searchResults[parnode] or expandTable[parnode] == 0) do
-					expandTable[parnode] = true
-					searchResults[parnode] = true
-					parnode = parnode.Parent
-				end
-				expandedpar = true
+			local parnode = node.Parent
+			while parnode and (not searchResults[parnode] or expandTable[parnode] == 0) do
+				expandTable[parnode] = true
+				searchResults[parnode] = true
+				parnode = parnode.Parent
 			end
 		end
-		
-		if #node > 0 then search(node) end
+
+		if not flat and #node > 0 and search(node, step) == false then return false end
 	end
+	return true
 end
 return search]==]
 
@@ -2948,97 +2993,141 @@ return search]==]
 		local s,func = pcall(loadstring,funcStr)
 		if not s or not func then return nil,specFilterList end
 
-		local env = setmetatable({["searchResults"] = searchResults, ["nodes"] = nodes, ["Explorer"] = Explorer, ["specResults"] = specResults,
+		local env = setmetatable({["searchResults"] = resultMap or searchResults, ["nodes"] = nodes,
+			["expandTable"] = expandMap or Explorer.SearchExpanded, ["specResults"] = specificMap or specResults,
 			["service"] = service},{__index = getfenv()})
 		setfenv(func,env)
 
 		return func(),specFilterList
 	end
 
-	Explorer.DoSearch = function(query)
-		table.clear(Explorer.SearchExpanded)
-		table.clear(searchResults)
-		expanded = (#query == 0 and Explorer.Expanded or Explorer.SearchExpanded)
-		searchFunc = nil
-
-		if #query > 0 then	
-			local expandTable = Explorer.SearchExpanded
-			local specFilters
-
-			local lower = string.lower
-			local find = string.find
-			local tostring = tostring
-
-			local lowerQuery = lower(query)
-
-			local function defaultSearch(root)
-				local expandedpar = false
-				for i = 1,#root do
-					local node = root[i]
-					local obj = node.Obj
-
-					if find(lower(tostring(obj)),lowerQuery,1,true) then
-						expandTable[node] = 0
-						searchResults[node] = true
-						if not expandedpar then
-							local parnode = node.Parent
-							while parnode and (not searchResults[parnode] or expandTable[parnode] == 0) do
-								expanded[parnode] = true
-								searchResults[parnode] = true
-								parnode = parnode.Parent
-							end
-							expandedpar = true
-						end
-					end
-
-					if #node > 0 then defaultSearch(node) end
+	local function snapshotSearch(root, out)
+		local stack = {root}
+		while #stack > 0 do
+			local parent = table.remove(stack)
+			for i = 1,#parent do
+				local node = parent[i]
+				if not node.Del then
+					out[#out + 1] = node
+					if #node > 0 then stack[#stack + 1] = node end
 				end
-			end
-
-			if Main.Elevated then
-				local start = tick()
-				searchFunc,specFilters = Explorer.BuildSearchFunc(query)
-				--print("BUILD SEARCH",tick()-start)
-			else
-				searchFunc = defaultSearch
-			end
-
-			if specFilters then
-				table.clear(specResults)
-				for i = 1,#specFilters do -- Specific search filers that returns list of matches
-					local resMap = {}
-					specResults[i] = resMap
-					local objs = specFilters[i]()
-					for c = 1,#objs do
-						local node = nodes[objs[c]]
-						if node then
-							resMap[node] = true
-						end
-					end
-				end
-			end
-
-			if searchFunc then
-				local start = tick()
-				if isPinnedEnabled() then
-					rebuildPinnedNodes()
-					searchFunc(pinnedNode)
-				end
-				searchFunc(nodes[game])
-				if isNilSearchEnabled() then
-					searchFunc(nilNode)
-				end
-				--warn(tick()-start)
 			end
 		end
+	end
 
+	Explorer.DoSearch = function(query)
+		searchEdit += 1
+		searchRun += 1
+		local run = searchRun
+		searchPending = nil
+
+		if #query == 0 then
+			searchFunc = nil
+			searchResults = {}
+			specResults = {}
+			Explorer.SearchExpanded = {}
+			expanded = Explorer.Expanded
+			Explorer.ForceUpdate()
+			return
+		end
+
+		local results, expandTable, specifics = {}, {}, {}
+		local pending = {}
+		searchPending = pending
+		local func, specFilters
+		local lowerQuery = string.lower(query)
+
+		local function defaultSearch(root, step, flat)
+			for i = 1,#root do
+				if step and not step() then return false end
+				local node = root[i]
+				if not node or node.Del then continue end
+				if string.find(string.lower(tostring(node.Obj)), lowerQuery, 1, true) then
+					if not expandTable[node] then expandTable[node] = 0 end
+					results[node] = true
+					local parent = node.Parent
+					while parent and (not results[parent] or expandTable[parent] == 0) do
+						expandTable[parent] = true
+						results[parent] = true
+						parent = parent.Parent
+					end
+				end
+				if not flat and #node > 0 and defaultSearch(node, step) == false then return false end
+			end
+			return true
+		end
+
+		if Main.Elevated then
+			func,specFilters = Explorer.BuildSearchFunc(query, results, expandTable, specifics)
+		else
+			func = defaultSearch
+		end
+
+		local deadline = os.clock() + 0.004
+		local count = 0
+		local function step()
+			count += 1
+			if count % 128 == 0 and os.clock() >= deadline then
+				task.wait()
+				deadline = os.clock() + 0.004
+			end
+			return run == searchRun and not Main.__DexExiting
+		end
+
+		local function collect()
+			if specFilters then
+				for i = 1,#specFilters do
+					local map = {}
+					specifics[i] = map
+					for _, obj in specFilters[i]() do
+						if not step() then return false end
+						local node = nodes[obj]
+						if node then map[node] = true end
+					end
+				end
+			end
+
+			if not func then return true end
+			local snapshot = {}
+			if isPinnedEnabled() then
+				rebuildPinnedNodes()
+				snapshotSearch(pinnedNode, snapshot)
+			end
+			snapshotSearch(nodes[game], snapshot)
+			if isNilSearchEnabled() then snapshotSearch(nilNode, snapshot) end
+
+			if not func(snapshot, step, true) then return false end
+			local i = 1
+			while i <= #pending do
+				if not step() or not func({pending[i]}, step) then return false end
+				i += 1
+			end
+			return true
+		end
+
+		local ok, done = pcall(collect)
+		if searchPending == pending then searchPending = nil end
+		if not ok then error(done, 0) end
+		if not done or run ~= searchRun or Main.__DexExiting then return end
+
+		searchFunc = func
+		searchResults = results
+		specResults = specifics
+		Explorer.SearchExpanded = expandTable
+		expanded = expandTable
 		Explorer.ForceUpdate()
 	end
 
 	Explorer.ClearSearch = function()
 		Explorer.GuiElems.SearchBar.Text = ""
+		searchEdit += 1
+		searchRun += 1
+		searchPending = nil
 		expanded = Explorer.Expanded
 		searchFunc = nil
+		searchResults = {}
+		specResults = {}
+		Explorer.SearchExpanded = {}
 	end
 
 	Explorer.InitSearch = function()
@@ -3277,7 +3366,15 @@ return search]==]
 		Main.Connect(searchBox:GetPropertyChangedSignal("Text"), function()
 			updateSuggestions()
 			if autoUpdateSearch then
-				Explorer.DoSearch(searchBox.Text)
+				searchEdit += 1
+				searchRun += 1
+				searchPending = nil
+				local edit = searchEdit
+				task.delay(0.15, function()
+					if edit == searchEdit and autoUpdateSearch then
+						Explorer.DoSearch(searchBox.Text)
+					end
+				end)
 			end
 		end)
 
@@ -3516,6 +3613,13 @@ return search]==]
 	Explorer.Destroy = function()
 		Explorer.Active = false
 		Explorer.Dragging = false
+		searchRun += 1
+		searchEdit += 1
+		searchPending = nil
+		searchFunc = nil
+		table.clear(searchResults)
+		table.clear(specResults)
+		table.clear(rowClasses)
 		if selection then
 			table.clear(selection.List)
 			table.clear(selection.Map)
@@ -3631,18 +3735,13 @@ return search]==]
 		scrollV.WheelIncrement = 3
 		scrollV.Gui.Position = UDim2.new(1,-16,0,23)
 		scrollV:SetScrollFrame(treeFrame)
-		Main.Connect(scrollV.Scrolled, function()
-			Explorer.Index = scrollV.Index
-			Explorer.Refresh()
-		end)
+		Main.Connect(scrollV.Scrolled, queueScrollRefresh)
 
 		scrollH = Lib.ScrollBar.new(true)
 		scrollH.Increment = 5
 		scrollH.WheelIncrement = Explorer.EntryIndent
 		scrollH.Gui.Position = UDim2.new(0,0,1,-16)
-		Main.Connect(scrollH.Scrolled, function()
-			Explorer.Refresh()
-		end)
+		Main.Connect(scrollH.Scrolled, queueScrollRefresh)
 
 		local window = Lib.Window.new({ignoreGuiInset = false})
 		Explorer.Window = window
@@ -3716,33 +3815,53 @@ return search]==]
 			nodes[nilNode.Obj] = nilNode
 		end
 
+		initialPending = {}
 		Explorer.SetupConnections()
 
 		local insts = getDescendants(game)
-		if Main.Elevated then
-			for i = 1,#insts do
-				local obj = insts[i]
-				local par = nodes[ffa(obj,"Instance")]
-				if not par then continue end
-				local newNode = {
-					Obj = obj,
-					Parent = par,
-				}
-				nodes[obj] = newNode
-				par[#par+1] = newNode
+		local deadline = os.clock() + 0.004
+		local function step(i)
+			if i % 128 == 0 and os.clock() >= deadline then
+				task.wait()
+				deadline = os.clock() + 0.004
 			end
-		else
-			for i = 1,#insts do
-				local obj = insts[i]
-				local s,parObj = pcall(ffa,obj,"Instance")
-				local par = nodes[parObj]
-				if not par then continue end
-				local newNode = {
-					Obj = obj,
-					Parent = par,
-				}
-				nodes[obj] = newNode
-				par[#par+1] = newNode
+			return not Main.__DexExiting
+		end
+
+		for i = 1,#insts do
+			if not step(i) then return end
+			local obj = insts[i]
+			if nodes[obj] then continue end
+			local parObj
+			if Main.Elevated then
+				parObj = ffa(obj,"Instance")
+			else
+				local ok, parent = pcall(ffa,obj,"Instance")
+				if not ok then continue end
+				parObj = parent
+			end
+			local par = nodes[parObj]
+			if not par then
+				if parObj then initialPending[obj] = true end
+				continue
+			end
+			local newNode = {Obj = obj, Parent = par}
+			nodes[obj] = newNode
+			par[#par+1] = newNode
+			par.Sorted = nil
+		end
+
+		local pending = initialPending
+		initialPending = nil
+		local count = 0
+		for obj in pending do
+			count += 1
+			if not step(count) then return end
+			if nodes[obj] then
+				moveObject(obj)
+			else
+				local ok, parent = pcall(ffa,obj,"Instance")
+				if ok and nodes[parent] then addObject(obj) end
 			end
 		end
 

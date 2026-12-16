@@ -2,7 +2,7 @@
 local _dex_boot = {
 	hostEnv = type(__NARootHost) == "table" and __NARootHost or ((getgenv and getgenv()) or _G or {}),
 	launch = getfenv(),
-	patch = "2026-12-04-player-init-1",
+	patch = "2026-12-16-explorer-perf-1",
 	kind = "modular",
 }
 _dex_boot.hostGetfenv = _dex_boot.hostEnv.getfenv or getfenv
@@ -822,8 +822,8 @@ Main = (function()
 	Main.ModuleHashData = {} -- prevent remote hash fetch; prefer local modules
 	Main.ModuleForceRefresh = false
 	Main.ForceRemoteModules = {Properties = true}
-	Main.ModuleCacheVersion = "2026-11-08-remote-caller-1"
-	Main.ForceRemoteModules = { SaveInstance = true, Explorer = true, RemoteCaller = true }
+	Main.ModuleCacheVersion = "2026-12-16-explorer-perf-1"
+	Main.ForceRemoteModules = { SaveInstance = true, Explorer = true, Properties = true, Lib = true, RemoteCaller = true }
 	Main.ModuleRefreshFlagFile = "DexPlusPlus/RefreshModules.txt"
 	Main.SettingsFile = "DexPlusSettings.json"
 	Main.UserSettingsFile = "DexPlusUserSettings.json"

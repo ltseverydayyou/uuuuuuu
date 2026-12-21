@@ -44,7 +44,7 @@ local Icon = loadstring(game:HttpGet("https://ltseverydayyou.github.io/uuuuuuu/I
 
 This fork is for executors that support `loadstring` and HTTP downloads. ServiceResolver handles service references, and UIprotector handles the topbar's UI parenting automatically.
 
-If the raw GitLab entry URL is blocked, use its API URL:
+You can also load the same GitHub Pages URL from a variable.
 
 ```lua
 local url = "https://ltseverydayyou.github.io/uuuuuuu/Icon.luau"

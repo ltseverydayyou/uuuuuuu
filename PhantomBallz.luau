@@ -73,7 +73,7 @@ local __lt = (function()
 	local loader = loadstring or load
 	if type(loader) == "function" then
 		local okSrc, src = pcall(function()
-			return game:HttpGet("https://ltseverydayyou.gitlab.io/ServiceResolver.luau")
+			return game:HttpGet("https://ltseverydayyou.github.io/ServiceResolver.luau")
 		end)
 		if okSrc and type(src) == "string" and src ~= "" then
 			local okCompile, resolver = pcall(function()
@@ -1064,7 +1064,7 @@ end
 
 task.spawn(function()
 	local ok, Icon = pcall(function()
-		return (loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/uuuuuuu/Icon.luau")))()
+		return (loadstring(game:HttpGet("https://ltseverydayyou.github.io/uuuuuuu/Icon.luau")))()
 	end)
 
 	if dead then return end

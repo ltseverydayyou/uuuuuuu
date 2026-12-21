@@ -2,7 +2,7 @@ if game.GameId ~= 2380077519 then
     return
 end
 
-local SR = loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/ServiceResolver.luau"))()
+local SR = loadstring(game:HttpGet("https://ltseverydayyou.github.io/ServiceResolver.luau"))()
 local Players = SR.cs("Players", cloneref)
 local Reps = SR.cs("ReplicatedStorage", cloneref)
 local Run = SR.gs("RunService")

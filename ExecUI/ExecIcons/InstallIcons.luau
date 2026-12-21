@@ -1,4 +1,4 @@
-local host = "https://ltseverydayyou.gitlab.io/uuuuuuu/ExecUI/ExecIcons/"
+local host = "https://ltseverydayyou.github.io/uuuuuuu/ExecUI/ExecIcons/"
 local dir = "ExecIcons"
 local ids = {
     "3926305904",

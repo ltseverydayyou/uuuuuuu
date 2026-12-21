@@ -9,7 +9,7 @@ end
 
 local function loadHelper(name)
     local ok, mod = pcall(function()
-        return loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/" .. name))()
+        return loadstring(game:HttpGet("https://ltseverydayyou.github.io/" .. name))()
     end)
     if ok and type(mod) == "table" then return mod end
     warn("[Arceus Customizer] " .. name .. " unavailable: " .. tostring(mod))

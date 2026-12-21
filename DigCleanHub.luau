@@ -4,7 +4,7 @@ local cloneref = cloneref or function(value)
 	return value
 end
 
-local SR = loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/ServiceResolver.luau"))()
+local SR = loadstring(game:HttpGet("https://ltseverydayyou.github.io/ServiceResolver.luau"))()
 
 local Players = SR.cs("Players", cloneref)
 local ReplicatedStorage = SR.cs("ReplicatedStorage", cloneref)
@@ -428,7 +428,7 @@ if type(QueueTeleport) ~= "function" and type(fluxus) == "table" then
 	QueueTeleport = fluxus.queue_on_teleport
 end
 
-local TELEPORT_LOADER_URL = "https://ltseverydayyou.gitlab.io/uuuuuuu/DigCleanHub.luau"
+local TELEPORT_LOADER_URL = "https://ltseverydayyou.github.io/uuuuuuu/DigCleanHub.luau"
 local TeleportQueueRegistered = env.__DigCleanHubTeleportQueueRegistered == true
 local TeleportBootstrap = ([=[
 local env = getgenv()

@@ -2,7 +2,7 @@ if game.GameId ~= 10768160184 then
     error("This script supports A Rhythm Game.")
 end
 
-local SR = loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/ServiceResolver.luau"))()
+local SR = loadstring(game:HttpGet("https://ltseverydayyou.github.io/ServiceResolver.luau"))()
 local function svc(name)
     return assert(SR.cs(name, SR.cr), "Unable to resolve " .. name)
 end

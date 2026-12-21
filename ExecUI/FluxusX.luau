@@ -12,7 +12,7 @@ local function assetImg(raw)
     local path = "ExecIcons/" .. id .. ".png"
     local ok, exists = pcall(isfile, path)
     if (not ok or not exists) and iconSrv and type(writefile) == "function" and type(makefolder) == "function" then
-        local got, data = pcall(game.HttpGet, game, "https://ltseverydayyou.gitlab.io/uuuuuuu/ExecUI/ExecIcons/" .. id .. ".png")
+        local got, data = pcall(game.HttpGet, game, "https://ltseverydayyou.github.io/uuuuuuu/ExecUI/ExecIcons/" .. id .. ".png")
         if got and type(data) == "string" and data:sub(1, 4) == "\137PNG" then
             pcall(function()
                 if type(isfolder) == "function" and not isfolder("ExecIcons") then

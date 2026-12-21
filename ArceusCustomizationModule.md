@@ -31,7 +31,7 @@ Changes save automatically in `ArceusCustom/Settings.json`. Named profiles are i
 **Hide** closes the panel. **Reset all** restores the native appearance and FPS cap and clears the saved customization. **Unload** restores the properties and FPS cap changed by the module, removes its UI and connections, and keeps the saved settings for the next run. Running the script again replaces the previous copy.
 
 ```luau
-local ACX = loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/uuuuuuu/ArceusCustomizationModule.luau"))()
+local ACX = loadstring(game:HttpGet("https://ltseverydayyou.github.io/uuuuuuu/ArceusCustomizationModule.luau"))()
 
 ACX.set("iconPixels", 64)
 ACX.set("iconRadius", 6)

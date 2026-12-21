@@ -149,7 +149,7 @@ local __lt = (function()
 	if type(loader) ~= "function" then
 		error("Service resolver loader unavailable");
 	end;
-	local resolver = loader(game:HttpGet("https://ltseverydayyou.gitlab.io/ServiceResolver.luau"), "@ServiceResolver.luau");
+	local resolver = loader(game:HttpGet("https://ltseverydayyou.github.io/ServiceResolver.luau"), "@ServiceResolver.luau");
 	if type(resolver) ~= "function" then
 		error("Service resolver failed to compile");
 	end;
@@ -177,7 +177,7 @@ local __NAUIProtector = (function()
 		return nil;
 	end;
 	local okSource, source = pcall(function()
-		return game:HttpGet("https://ltseverydayyou.gitlab.io/UIprotector.luau");
+		return game:HttpGet("https://ltseverydayyou.github.io/UIprotector.luau");
 	end);
 	if not okSource or type(source) ~= "string" or source == "" then
 		return nil;
@@ -853,7 +853,7 @@ Main = (function()
 		["rbxassetid://114851699900089"] = "Vanilla3.png",
 		["DexPlusIconDraft"] = "icondraft.png",
 	}
-	Main.IconSourceBaseUrl = "https://ltseverydayyou.gitlab.io/uuuuuuu/DexPlusIcons/"
+	Main.IconSourceBaseUrl = "https://ltseverydayyou.github.io/uuuuuuu/DexPlusIcons/"
 	Main.ResolvedAssetCache = {}
 	Main.IconFileReady = {}
 	Main.IconFoldersReady = false
@@ -1153,7 +1153,7 @@ Main = (function()
 	end
 
 	Main.FetchRepoFile = function(path)
-		local url = "https://ltseverydayyou.gitlab.io/uuuuuuu/" .. (path:gsub("[^%w%._~%%/%-]", function(char)
+		local url = "https://ltseverydayyou.github.io/uuuuuuu/" .. (path:gsub("[^%w%._~%%/%-]", function(char)
 			return ("%%%02X"):format(char:byte())
 		end))
 		local ok, body = pcall(oldgame.HttpGet, game, url)

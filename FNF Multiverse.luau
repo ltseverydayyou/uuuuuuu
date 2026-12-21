@@ -1,5 +1,5 @@
 local env = getgenv()
-local ServiceResolverURL = "https://ltseverydayyou.gitlab.io/ServiceResolver.luau"
+local ServiceResolverURL = "https://ltseverydayyou.github.io/ServiceResolver.luau"
 
 local function loadServiceResolver()
 	local cached = rawget(env, "__lt_service_resolver") or rawget(env, "ServiceResolver")

@@ -13,7 +13,7 @@ local __NAUIProtector = (function()
 		return nil;
 	end;
 	local okSource, source = pcall(function()
-		return game:HttpGet("https://ltseverydayyou.gitlab.io/UIprotector.luau");
+		return game:HttpGet("https://ltseverydayyou.github.io/UIprotector.luau");
 	end);
 	if not okSource or type(source) ~= "string" or source == "" then
 		return nil;
@@ -71,7 +71,7 @@ local rsv = (function()
 	if type(ld) ~= "function" then
 		error("Service resolver loader unavailable")
 	end
-	local ch = ld(game:HttpGet("https://ltseverydayyou.gitlab.io/ServiceResolver.luau"), "@ServiceResolver.luau")
+	local ch = ld(game:HttpGet("https://ltseverydayyou.github.io/ServiceResolver.luau"), "@ServiceResolver.luau")
 	if type(ch) ~= "function" then
 		error("Service resolver failed to compile")
 	end

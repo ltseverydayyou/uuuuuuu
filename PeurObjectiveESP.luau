@@ -3,7 +3,7 @@ local pg = plr:WaitForChild("PlayerGui")
 local rs = game:GetService("ReplicatedStorage")
 local gs = rs:WaitForChild("GameState")
 local hs = game:GetService("HttpService")
-local UIP = loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/UIprotector.luau"))()
+local UIP = loadstring(game:HttpGet("https://ltseverydayyou.github.io/UIprotector.luau"))()
 local parent = UIP.parent()
 
 if not parent then

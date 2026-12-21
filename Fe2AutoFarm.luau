@@ -110,7 +110,7 @@ local __lt = (function()
 		if type(ld) ~= "function" then
 			error("loader unavailable")
 		end
-		local src = game:HttpGet("https://ltseverydayyou.gitlab.io/ServiceResolver.luau")
+		local src = game:HttpGet("https://ltseverydayyou.github.io/ServiceResolver.luau")
 		local fn = ld(src, "@ServiceResolver.luau")
 		if type(fn) ~= "function" then
 			error("compile failed")
@@ -147,7 +147,7 @@ local __NAUIProtector = (function()
 		return nil;
 	end;
 	local okSource, source = pcall(function()
-		return game:HttpGet("https://ltseverydayyou.gitlab.io/UIprotector.luau");
+		return game:HttpGet("https://ltseverydayyou.github.io/UIprotector.luau");
 	end);
 	if not okSource or type(source) ~= "string" or source == "" then
 		return nil;
@@ -8171,7 +8171,7 @@ ctx.loadTopbar = function()
 	end
 	ctx.tmpSrc = nil
 	pcall(function()
-		ctx.tmpSrc = game:HttpGet("https://ltseverydayyou.gitlab.io/uuuuuuu/Icon.luau")
+		ctx.tmpSrc = game:HttpGet("https://ltseverydayyou.github.io/uuuuuuu/Icon.luau")
 	end)
 	if type(ctx.tmpSrc) ~= "string" or ctx.tmpSrc == "" then
 		return nil

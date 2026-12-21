@@ -5,7 +5,7 @@ end
 
 local SR = shared.__lt_service_resolver
 if type(SR) ~= "table" or type(SR.cs) ~= "function" then
-    SR = assert(loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/ServiceResolver.luau"), "@ServiceResolver.luau"))()
+    SR = assert(loadstring(game:HttpGet("https://ltseverydayyou.github.io/ServiceResolver.luau"), "@ServiceResolver.luau"))()
     assert(type(SR) == "table" and type(SR.cs) == "function", "ServiceResolver failed to load")
     shared.__lt_service_resolver = SR
 end

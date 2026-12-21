@@ -12,7 +12,7 @@ local __lt = (function()
 	if type(loader) ~= "function" then
 		error("Service resolver loader unavailable");
 	end;
-	local resolver = loader(game:HttpGet("https://ltseverydayyou.gitlab.io/ServiceResolver.luau"), "@ServiceResolver.luau");
+	local resolver = loader(game:HttpGet("https://ltseverydayyou.github.io/ServiceResolver.luau"), "@ServiceResolver.luau");
 	if type(resolver) ~= "function" then
 		error("Service resolver failed to compile");
 	end;
@@ -40,7 +40,7 @@ local __NAUIProtector = (function()
 		return nil;
 	end;
 	local okSource, source = pcall(function()
-		return game:HttpGet("https://ltseverydayyou.gitlab.io/UIprotector.luau");
+		return game:HttpGet("https://ltseverydayyou.github.io/UIprotector.luau");
 	end);
 	if not okSource or type(source) ~= "string" or source == "" then
 		return nil;
@@ -85,7 +85,7 @@ local function __NAProtectUI(gui, options)
 end;
 
 local ui = nil;
-local Gui = (loadstring(game:HttpGet("https://ltseverydayyou.gitlab.io/uuuuuuu/srs%20UI.lua")))();
+local Gui = (loadstring(game:HttpGet("https://ltseverydayyou.github.io/uuuuuuu/srs%20UI.lua")))();
 local connect, copyCon, fireCon, smallButton = nil, nil, nil, nil;
 local con = nil;
 local con1 = nil;

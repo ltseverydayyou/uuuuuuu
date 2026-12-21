@@ -18,7 +18,7 @@ The obsolete interface key/whitelist services and Trigon's old startup request h
 
 Codex, Trigon, Vega X and Fluxus X use `assetImg()` for their numeric Roblox image IDs. They prefer local `getcustomasset("ExecIcons/<asset-id>.png")`. Missing files are fetched from:
 
-https://ltseverydayyou.gitlab.io/uuuuuuu/ExecUI/ExecIcons/<asset-id>.png
+https://ltseverydayyou.github.io/uuuuuuu/ExecUI/ExecIcons/<asset-id>.png
 
 The script saves the PNG to the executor's `ExecIcons` folder before using it. If filesystem access, downloading or custom asset loading fails, the original `rbxassetid://` URI is used.
 

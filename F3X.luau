@@ -3892,7 +3892,7 @@ end
 if not LTServiceResolver then
 	LTLoadHelperAsync(
 		"ServiceResolver",
-		"https://ltseverydayyou.gitlab.io/ServiceResolver.luau",
+		"https://ltseverydayyou.github.io/ServiceResolver.luau",
 		"__lt_service_resolver",
 		function(loaded)
 			LTServiceResolver = loaded
@@ -3902,7 +3902,7 @@ end
 if not LTUIProtector then
 	LTLoadHelperAsync(
 		"UIprotector",
-		"https://ltseverydayyou.gitlab.io/UIprotector.luau",
+		"https://ltseverydayyou.github.io/UIprotector.luau",
 		"__lt_ui_protector",
 		function(loaded)
 			LTUIProtector = loaded

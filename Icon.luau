@@ -1,4 +1,4 @@
-local BASE_URL = "https://ltseverydayyou.gitlab.io/uuuuuuu/Topbar/"
+local BASE_URL = "https://ltseverydayyou.github.io/uuuuuuu/Topbar/"
 local revision = 4
 local host = type(_G) == "table" and _G or {}
 local loader = rawget(host, "__TopbarHttpLoader")
@@ -96,7 +96,7 @@ local function fetch(path, project, file)
 	project = project or "uuuuuuu"
 	file = file or "Topbar/" .. path
 	local urls = {
-		"https://ltseverydayyou.gitlab.io/" .. (project == "ltseverydayyou.gitlab.io" and "" or project .. "/") .. encode(file),
+		"https://ltseverydayyou.github.io/" .. (project == "ltseverydayyou.gitlab.io" and "" or project .. "/") .. encode(file),
 	}
 	for attempt = 1, 2 do
 		for _, url in urls do

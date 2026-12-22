@@ -96,7 +96,7 @@ local function fetch(path, project, file)
 	project = project or "uuuuuuu"
 	file = file or "Topbar/" .. path
 	local urls = {
-		"https://ltseverydayyou.github.io/" .. (project == "ltseverydayyou.gitlab.io" and "" or project .. "/") .. encode(file),
+		"https://ltseverydayyou.github.io/" .. (project == "ltseverydayyou.github.io" and "" or project .. "/") .. encode(file),
 	}
 	for attempt = 1, 2 do
 		for _, url in urls do
@@ -147,11 +147,11 @@ end
 
 local function helper(name)
 	return once("@" .. name, function()
-		local src = fetch(nil, "ltseverydayyou.gitlab.io", name .. ".luau")
-		sourceCache["ltseverydayyou.gitlab.io/" .. name .. ".luau"] = nil
+		local src = fetch(nil, "ltseverydayyou.github.io", name .. ".luau")
+		sourceCache["ltseverydayyou.github.io/" .. name .. ".luau"] = nil
 		local fn, err = compile(src, "@" .. name .. ".luau")
 		if not fn then
-			sourceCache["ltseverydayyou.gitlab.io/" .. name .. ".luau"] = nil
+			sourceCache["ltseverydayyou.github.io/" .. name .. ".luau"] = nil
 			error("Topbar could not compile " .. name .. ": " .. tostring(err), 0)
 		end
 		local result = fn()

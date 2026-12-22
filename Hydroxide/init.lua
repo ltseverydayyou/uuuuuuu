@@ -81,7 +81,7 @@ local branch = "main"
 local importCache = {}
 
 local function getAssetUrl(asset)
-    return ("https://%s.gitlab.io/%s/%s/%s.lua"):format(user, repo, repoPath, asset)
+    return ("https://%s.github.io/%s/%s/%s.lua"):format(user, repo, repoPath, asset)
 end
 
 local function fetchAsset(asset)
@@ -269,9 +269,9 @@ end
 useMethods(globalMethods)
 
 local HttpService = __betterGetService("HttpService")
-local releaseInfo = { tag_name = "gitlab:" .. branch }
+local releaseInfo = { tag_name = "github:" .. branch }
 do
-    local api = "https://gitlab.com/api/v4/projects/" .. HttpService:UrlEncode(user .. "/" .. repo)
+    local api = "https://api.github.com/repos/" .. HttpService:UrlEncode(user) .. "/" .. HttpService:UrlEncode(repo)
 
     local function getLatest(url)
         local ok, result = pcall(function()
@@ -286,9 +286,9 @@ do
     if release and type(release.tag_name) == "string" then
         releaseInfo = release
     else
-        local commit = getLatest(api .. "/repository/commits?ref_name=" .. HttpService:UrlEncode(branch) .. "&path=" .. HttpService:UrlEncode(repoPath) .. "&per_page=1")
-        if commit and type(commit.id) == "string" then
-            releaseInfo.tag_name = commit.id
+        local commit = getLatest(api .. "/commits?sha=" .. HttpService:UrlEncode(branch) .. "&path=" .. HttpService:UrlEncode(repoPath) .. "&per_page=1")
+        if commit and type(commit.sha) == "string" then
+            releaseInfo.tag_name = commit.sha
         end
     end
 end
